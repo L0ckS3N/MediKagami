@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import { CheckCircle2, Download, ScanSearch, ShieldAlert, X } from 'lucide-react';
 import type { AnalysisResult } from '@/types/medilens';
+import { MediKagamiMark } from '@/components/brand/MediKagamiMark';
 import { cn, getRiskMeta } from '@/lib/utils';
 
 interface SharePosterModalProps {
@@ -74,8 +75,9 @@ export function SharePosterModal({ result, onClose }: SharePosterModalProps) {
                 </div>
                 <div className="leading-tight">
                   <p className="font-bold text-sm text-[#0F1916]">食药明鉴 · 家庭防坑快报</p>
-                  <p className="font-mono text-[10px] text-[#5B6B65]">
-                    MediLens AI · GB 2760-2024 &amp; 药典核验
+                  <p className="font-mono text-[10px] text-[#5B6B65] inline-flex items-center gap-1">
+                    <MediKagamiMark size="sm" />
+                    <span>· GB 2760-2024 &amp; 药典核验</span>
                   </p>
                 </div>
               </div>

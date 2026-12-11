@@ -616,7 +616,7 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
                               });
                               triggerFileDownload(
                                 ics,
-                                `medilens-${result.profileSnapshotName}-提醒.ics`,
+                                `medikagami-${result.profileSnapshotName}-提醒.ics`,
                                 'text/calendar;charset=utf-8'
                               );
                             }}

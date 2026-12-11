@@ -7,7 +7,7 @@ class MediLensDatabase extends Dexie {
   history!: Table<LocalHistoryRecord, string>;
 
   constructor() {
-    super('MediLensLocalPrivacyDB');
+    super('MediKagamiLocalPrivacyDB');
     this.version(1).stores({
       profiles: 'id, name, age',
       history: 'id, createdAt, mode, overallRisk',

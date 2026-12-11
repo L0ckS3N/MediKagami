@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMediLensStore } from '@/store/useMediLensStore';
+import { MediKagamiMark } from '@/components/brand/MediKagamiMark';
 import { cn } from '@/lib/utils';
 
 interface NavbarProps {
@@ -89,12 +90,12 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
                   <span className="font-semibold tracking-tight text-[15px] text-[#0F1916]">
                     食药明鉴
                   </span>
-                  <span className="font-mono text-[11px] font-medium text-emeraldLab-700 bg-emeraldLab-50 border border-emeraldLab-500/20 px-1.5 py-0.5 rounded-md">
-                    MediLens AI
+                  <span className="inline-flex items-center bg-emeraldLab-50/90 border border-emeraldLab-500/25 px-2 py-0.5 rounded-lg">
+                    <MediKagamiMark size="sm" />
                   </span>
                 </div>
                 <p className="hidden sm:block text-[11px] text-[#5B6B65]">
-                  家庭食药安全光学透镜 · GB 2760-2024
+                  家庭食药安全光学明镜 · GB 2760-2024
                 </p>
               </div>
             </Link>

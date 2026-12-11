@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { MediKagamiMark } from '@/components/brand/MediKagamiMark';
 
 export function HeroParallax() {
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -91,14 +92,27 @@ export function HeroParallax() {
               。
             </motion.h1>
 
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.7, delay: 0.12 }}
+              className="flex items-baseline gap-3 flex-wrap"
+            >
+              <MediKagamiMark size="lg" showPrismUnderline />
+              <span className="font-mono text-xs text-[#5B6B65] bg-ivory/90 border border-black/[0.08] px-2.5 py-1 rounded-full">
+                鏡 Kagami · 暗嵌 AI 光学明镜
+              </span>
+            </motion.div>
+
             <motion.p
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.7, delay: 0.16 }}
               className="max-w-xl text-base sm:text-[17px] leading-relaxed text-[#465650]"
             >
-              <strong className="font-semibold text-[#0F1916]">食药明鉴 · MediLens AI</strong>{' '}
-              是面向中国家庭的 AI Native 食药安全透镜。将
+              <strong className="font-semibold text-[#0F1916]">食药明鉴 · </strong>
+              <MediKagamiMark size="md" className="mx-0.5" />{' '}
+              是面向中国家庭的 AI Native 食药安全明镜。将
               <span className="text-[#0F1916] font-medium">「家庭数字孪生视角」</span>、
               <span className="text-[#0F1916] font-medium">「在服小药箱食药联动」</span>与
               <span className="text-[#0F1916] font-medium">「确定性 MCP 防幻觉引擎」</span>

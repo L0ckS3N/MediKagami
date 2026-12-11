@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
+import { MediKagamiMark } from '@/components/brand/MediKagamiMark';
 
 const ABLATION_DATA = [
   {
@@ -203,7 +204,7 @@ export function ArchitectureBento() {
 
                   {/* Baseline */}
                   <div className="flex items-center gap-2.5 text-[11px] font-mono">
-                    <span className="w-16 text-white/50 shrink-0">纯 LLM</span>
+                    <span className="w-24 text-white/50 shrink-0">纯 LLM</span>
                     <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
                       <motion.div
                         initial={{ width: 0 }}
@@ -219,10 +220,10 @@ export function ArchitectureBento() {
                     </span>
                   </div>
 
-                  {/* MediLens */}
+                  {/* MediKagami */}
                   <div className="flex items-center gap-2.5 text-[11px] font-mono">
-                    <span className="w-16 text-emerald-300 shrink-0 font-semibold">
-                      MediLens
+                    <span className="w-24 shrink-0">
+                      <MediKagamiMark size="sm" tone="dark" />
                     </span>
                     <div className="flex-1 h-2.5 rounded-full bg-white/10 overflow-hidden">
                       <motion.div

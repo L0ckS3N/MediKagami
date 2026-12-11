@@ -79,7 +79,7 @@ export function VerdictHeroCard({ result, onOpenPoster }: VerdictHeroCardProps) 
     });
     triggerFileDownload(
       ics,
-      `medilens-${result.profileSnapshotName}-服药提醒.ics`,
+      `medikagami-${result.profileSnapshotName}-服药提醒.ics`,
       'text/calendar;charset=utf-8'
     );
   };

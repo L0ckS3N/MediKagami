@@ -1,8 +1,8 @@
 {
-  "name": "medilens-ai",
+  "name": "medikagami",
   "version": "1.0.0",
   "private": true,
-  "description": "食药明鉴 · MediLens AI — 全国高校 AI Web 开发挑战赛（国赛）参赛作品",
+  "description": "食药明鉴 · MediKagami — 全国高校 AI Web 开发挑战赛（国赛）参赛作品",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

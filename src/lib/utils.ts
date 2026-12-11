@@ -83,7 +83,7 @@ export function buildMedicationIcs(params: {
       const endDate = `${y}${m}${d}T${endHour}${endMin}00`;
       return [
         'BEGIN:VEVENT',
-        `UID:medilens-${Date.now()}-${idx}@medilens.ai`,
+        `UID:medikagami-${Date.now()}-${idx}@medikagami.ai`,
         `DTSTAMP:${dtStamp}`,
         `DTSTART:${startDate}`,
         `DTEND:${endDate}`,
@@ -103,7 +103,7 @@ export function buildMedicationIcs(params: {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//MediLens AI//Medication Safety Schedule//CN',
+    'PRODID:-//MediKagami//Medication Safety Schedule//CN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     events,

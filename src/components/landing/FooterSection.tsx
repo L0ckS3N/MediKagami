@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { ScanSearch, ShieldCheck } from 'lucide-react';
+import { MediKagamiMark } from '@/components/brand/MediKagamiMark';
 
 export function FooterSection() {
   return (
@@ -13,8 +14,9 @@ export function FooterSection() {
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0F1916] text-emerald-400">
               <ScanSearch className="h-4 w-4" />
             </div>
-            <span className="font-semibold text-[#0F1916]">
-              食药明鉴 · MediLens AI
+            <span className="font-semibold text-[#0F1916] inline-flex items-center gap-1.5">
+              <span>食药明鉴 ·</span>
+              <MediKagamiMark size="md" />
             </span>
           </div>
           <p className="mt-2 text-xs text-[#5B6B65] max-w-md leading-relaxed">
