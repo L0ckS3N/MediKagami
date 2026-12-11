@@ -3,6 +3,7 @@ import {
   EMERGENCY_KEYWORDS,
   FOOD_DRUG_INTERACTION_DB,
   GB2760_ADDITIVES_DB,
+  OTC_DRUG_CATALOG,
   normalizeIngredientName,
 } from '@/data/knowledge-base';
 import type {
@@ -27,6 +28,39 @@ const RISK_WEIGHT: Record<RiskLevel, number> = {
 
 function elevateRisk(current: RiskLevel, incoming: RiskLevel): RiskLevel {
   return RISK_WEIGHT[incoming] > RISK_WEIGHT[current] ? incoming : current;
+}
+
+/**
+ * 将商品名或模糊药名自动拆解为标准活性成分列表（覆盖 52 种常见居家 OTC 与慢病药）
+ */
+export function expandDrugBrandToActives(token: string): {
+  brandName: string;
+  activeIngredients: string[];
+  matchedCatalogId?: string;
+} {
+  const cleaned = token.trim();
+  const lowered = cleaned.toLowerCase();
+
+  for (const entry of OTC_DRUG_CATALOG) {
+    if (
+      entry.brandNames.some(
+        (b) =>
+          lowered.includes(b.toLowerCase()) ||
+          b.toLowerCase().includes(lowered)
+      )
+    ) {
+      return {
+        brandName: entry.brandNames[0],
+        activeIngredients: entry.activeIngredients.map(normalizeIngredientName),
+        matchedCatalogId: entry.id,
+      };
+    }
+  }
+
+  return {
+    brandName: cleaned,
+    activeIngredients: [normalizeIngredientName(cleaned)],
+  };
 }
 
 /**
@@ -93,8 +127,332 @@ export function buildEmergencyResult(
 }
 
 /**
- * 确定性 MCP + 混合 RAG 分析引擎
- * 既支撑前端 <50ms 家庭视角瞬时重算，也与后端 MCP 工具规范一一对应。
+ * 确定性 MCP 核心工具纯函数集合（同时供 MCP Server 5 大工具与前端 <50ms 秒切引擎复用，零逻辑分叉）
+ */
+export function evaluateGb2760Additives(params: {
+  items: string[];
+  profileConditions?: string[];
+  profileAllergens?: string[];
+  profileName?: string;
+  itemTitle?: string;
+}) {
+  const {
+    items,
+    profileConditions = [],
+    profileAllergens = [],
+    profileName = '当前成员',
+    itemTitle = '待检食品',
+  } = params;
+
+  const parsedIngredients: ParsedIngredient[] = [];
+  const allergenConflicts: ConflictLink[] = [];
+  const ragRefs: RagReference[] = [];
+  let highestRisk: RiskLevel = 'SAFE';
+  let deterministicOverride = false;
+
+  for (const raw of items) {
+    const canonical = normalizeIngredientName(raw);
+    const matchedAdditive = GB2760_ADDITIVES_DB.find(
+      (rule) =>
+        rule.canonicalName === canonical ||
+        rule.aliases.some(
+          (a) =>
+            raw.toLowerCase() === a.toLowerCase() ||
+            canonical.toLowerCase() === a.toLowerCase() ||
+            (a.length >= 2 &&
+              (raw.toLowerCase().includes(a.toLowerCase()) ||
+                canonical.toLowerCase().includes(a.toLowerCase())))
+        )
+    );
+
+    if (matchedAdditive) {
+      let itemRisk: RiskLevel = matchedAdditive.riskLevel;
+      let reason = matchedAdditive.shortReason;
+
+      const isAllergenHit =
+        profileAllergens.some(
+          (al) =>
+            normalizeIngredientName(al) === matchedAdditive.canonicalName ||
+            raw.includes(al)
+        ) ||
+        (Boolean(matchedAdditive.isAllergen) &&
+          profileAllergens.some((al) =>
+            matchedAdditive.canonicalName.includes(al)
+          ));
+
+      if (isAllergenHit) {
+        itemRisk = 'FATAL';
+        reason = `命中「${profileName}」致命致敏原档案，绝对禁止食用！`;
+        deterministicOverride = true;
+        const ref: RagReference = {
+          code: matchedAdditive.gbCode,
+          title: matchedAdditive.title,
+          category: 'additive',
+          riskLevel: 'FATAL',
+          excerpt: matchedAdditive.excerpt,
+          newStandard2024: matchedAdditive.newStandard2024,
+          rrfScore: 0.99,
+        };
+        ragRefs.push(ref);
+        allergenConflicts.push({
+          id: `allergen-${matchedAdditive.canonicalName}`,
+          type: 'allergen-profile',
+          sourceNode: itemTitle,
+          targetNode: `${profileName} · 过敏原档案`,
+          sharedOrTriggerIngredient: matchedAdditive.canonicalName,
+          severity: 'FATAL',
+          headline: `致命过敏原命中：${matchedAdditive.canonicalName}`,
+          mechanism: matchedAdditive.excerpt,
+          actionAdvice: `严禁「${profileName}」接触或食用该食品，购买时请重点排查产线共用痕量提示。`,
+          ragRef: ref,
+        });
+      } else if (
+        matchedAdditive.sensitiveConditions?.some((c) =>
+          profileConditions.includes(c)
+        )
+      ) {
+        itemRisk = elevateRisk(itemRisk, 'HIGH');
+        reason = `针对「${profileConditions.join('/')}」人群风险升级：${matchedAdditive.shortReason}`;
+      }
+
+      if (matchedAdditive.riskLevel === 'FATAL') {
+        deterministicOverride = true;
+      }
+
+      const ref: RagReference = {
+        code: matchedAdditive.gbCode,
+        title: matchedAdditive.title,
+        category: 'additive',
+        riskLevel: itemRisk,
+        excerpt: matchedAdditive.excerpt,
+        newStandard2024: matchedAdditive.newStandard2024,
+        rrfScore: matchedAdditive.newStandard2024 ? 0.97 : 0.92,
+      };
+      ragRefs.push(ref);
+      highestRisk = elevateRisk(highestRisk, itemRisk);
+
+      parsedIngredients.push({
+        name: raw,
+        normalizedName: matchedAdditive.canonicalName,
+        category: isAllergenHit ? 'allergen' : 'additive',
+        riskLevel: itemRisk,
+        shortReason: reason,
+        ragRef: ref,
+      });
+    } else {
+      parsedIngredients.push({
+        name: raw,
+        normalizedName: canonical,
+        category: 'main',
+        riskLevel: 'SAFE',
+        shortReason: '常规基础食材配料（未命中高危添加剂或禁用清单）',
+      });
+    }
+  }
+
+  return {
+    highestRisk,
+    deterministicOverride,
+    ingredients: parsedIngredients,
+    allergenConflicts,
+    ragRefs,
+  };
+}
+
+export function evaluateDrugInteractions(params: {
+  scannedDrugs: Array<{ brandName: string; activeIngredients?: string[] }>;
+  cabinetDrugs?: Array<{ brandName: string; activeIngredients?: string[] }>;
+}) {
+  const expandPool = (
+    list: Array<{ brandName: string; activeIngredients?: string[] }>,
+    fromCabinet: boolean
+  ) =>
+    list.map((d) => {
+      const expanded =
+        d.activeIngredients && d.activeIngredients.length > 0
+          ? d.activeIngredients.map(normalizeIngredientName)
+          : expandDrugBrandToActives(d.brandName).activeIngredients;
+      return {
+        brandName: fromCabinet ? `小药箱：${d.brandName}` : d.brandName,
+        actives: Array.from(new Set(expanded)),
+        fromCabinet,
+      };
+    });
+
+  const combinedPool = [
+    ...expandPool(params.scannedDrugs, false),
+    ...expandPool(params.cabinetDrugs || [], true),
+  ];
+
+  const conflicts: ConflictLink[] = [];
+  let highestRisk: RiskLevel = 'SAFE';
+
+  for (let i = 0; i < combinedPool.length; i++) {
+    for (let j = i + 1; j < combinedPool.length; j++) {
+      const drugA = combinedPool[i];
+      const drugB = combinedPool[j];
+      if (drugA.fromCabinet && drugB.fromCabinet) continue;
+
+      for (const rule of DRUG_CONFLICT_DB) {
+        const hitOverlap =
+          rule.matchType === 'same_active_overlap' &&
+          drugA.actives.includes(rule.ingredientA) &&
+          drugB.actives.includes(rule.ingredientB);
+
+        const hitPair =
+          rule.matchType === 'pair_conflict' &&
+          ((drugA.actives.includes(rule.ingredientA) &&
+            drugB.actives.includes(rule.ingredientB)) ||
+            (drugA.actives.includes(rule.ingredientB) &&
+              drugB.actives.includes(rule.ingredientA)));
+
+        if (hitOverlap || hitPair) {
+          const conflictId = `${rule.id}-${drugA.brandName}-${drugB.brandName}`;
+          if (!conflicts.some((c) => c.id === conflictId)) {
+            highestRisk = elevateRisk(highestRisk, rule.severity);
+            conflicts.push({
+              id: conflictId,
+              type: 'drug-drug',
+              sourceNode: drugA.brandName,
+              targetNode: drugB.brandName,
+              sharedOrTriggerIngredient:
+                rule.matchType === 'same_active_overlap'
+                  ? `${rule.ingredientA}（成分重复叠加）`
+                  : `${rule.ingredientA} × ${rule.ingredientB}`,
+              severity: rule.severity,
+              headline: rule.headline,
+              mechanism: rule.mechanism,
+              actionAdvice: rule.actionAdvice,
+              ragRef: rule.ragRef,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    highestRisk,
+    deterministicOverride: conflicts.length > 0,
+    conflicts,
+    evaluatedDrugs: combinedPool.map((d) => ({
+      brandName: d.brandName,
+      activeIngredients: d.actives,
+    })),
+  };
+}
+
+export function evaluateFoodDrugInteractions(params: {
+  foodTitle?: string;
+  foodIngredients: string[];
+  activeMedications: Array<{ brandName: string; activeIngredients?: string[] }>;
+}) {
+  const normalizedFood = params.foodIngredients.map(normalizeIngredientName);
+  const profileDrugActives = params.activeMedications.flatMap((m) => {
+    const actives =
+      m.activeIngredients && m.activeIngredients.length > 0
+        ? m.activeIngredients.map(normalizeIngredientName)
+        : expandDrugBrandToActives(m.brandName).activeIngredients;
+    return actives.map((canonical) => ({
+      brandName: m.brandName,
+      canonical,
+    }));
+  });
+
+  const conflicts: ConflictLink[] = [];
+  let highestRisk: RiskLevel = 'SAFE';
+
+  for (const rule of FOOD_DRUG_INTERACTION_DB) {
+    const foodHit = normalizedFood.includes(rule.foodTrigger);
+    const drugHit = profileDrugActives.find(
+      (d) => d.canonical === rule.drugTrigger
+    );
+    if (foodHit && drugHit) {
+      highestRisk = elevateRisk(highestRisk, rule.severity);
+      conflicts.push({
+        id: `${rule.id}-${drugHit.brandName}`,
+        type: 'food-drug',
+        sourceNode: params.foodTitle || rule.foodTrigger,
+        targetNode: `小药箱：${drugHit.brandName}`,
+        sharedOrTriggerIngredient: `${rule.foodTrigger} × ${rule.drugTrigger}`,
+        severity: rule.severity,
+        headline: rule.headline,
+        mechanism: rule.mechanism,
+        actionAdvice: rule.actionAdvice,
+        ragRef: rule.ragRef,
+      });
+    }
+  }
+
+  return {
+    highestRisk,
+    deterministicOverride: conflicts.length > 0,
+    conflicts,
+  };
+}
+
+export function calculateNutritionNrv(params: {
+  nutrition: NutritionFacts;
+  dailyLimits: FamilyProfile['dailyLimits'];
+}) {
+  const { nutrition, dailyLimits } = params;
+  const calcStatus = (pct: number): RiskLevel => {
+    if (pct >= 80) return 'HIGH';
+    if (pct >= 35) return 'CAUTION';
+    return 'SAFE';
+  };
+
+  const sugarPct = Math.round((nutrition.sugarG / dailyLimits.sugarGrams) * 100);
+  const sodiumPct = Math.round((nutrition.sodiumMg / dailyLimits.sodiumMg) * 100);
+  const fatPct = Math.round((nutrition.fatG / dailyLimits.fatGrams) * 100);
+  const energyPct = Math.round((nutrition.energyKj / dailyLimits.energyKj) * 100);
+
+  const metrics: NonNullable<AnalysisResult['nrvMetrics']> = [
+    {
+      label: '游离糖',
+      value: nutrition.sugarG,
+      unit: 'g',
+      limit: dailyLimits.sugarGrams,
+      percent: sugarPct,
+      status: calcStatus(sugarPct),
+    },
+    {
+      label: '钠含量',
+      value: nutrition.sodiumMg,
+      unit: 'mg',
+      limit: dailyLimits.sodiumMg,
+      percent: sodiumPct,
+      status: calcStatus(sodiumPct),
+    },
+    {
+      label: '总脂肪',
+      value: nutrition.fatG,
+      unit: 'g',
+      limit: dailyLimits.fatGrams,
+      percent: fatPct,
+      status: calcStatus(fatPct),
+    },
+    {
+      label: '能量',
+      value: nutrition.energyKj,
+      unit: 'kJ',
+      limit: dailyLimits.energyKj,
+      percent: energyPct,
+      status: calcStatus(energyPct),
+    },
+  ];
+
+  let highestRisk: RiskLevel = 'SAFE';
+  for (const m of metrics) {
+    if (m.percent >= 100) highestRisk = elevateRisk(highestRisk, 'HIGH');
+    else if (m.percent >= 45) highestRisk = elevateRisk(highestRisk, 'CAUTION');
+  }
+
+  return { highestRisk, metrics };
+}
+
+/**
+ * 确定性 MCP + 混合 RAG 综合分析引擎
  */
 export function runDeterministicAnalysis(params: {
   mode: ScanMode;
@@ -119,7 +477,6 @@ export function runDeterministicAnalysis(params: {
     compressionStats,
   } = params;
 
-  const parsedIngredients: ParsedIngredient[] = [];
   const conflicts: ConflictLink[] = [];
   const ragMap = new Map<string, RagReference>();
   const mcpTrace: McpTraceStep[] = [];
@@ -127,7 +484,6 @@ export function runDeterministicAnalysis(params: {
   let overallRisk: RiskLevel = 'SAFE';
   let deterministicOverrideApplied = false;
 
-  // Step 1: 质检门控与实体提取记录
   mcpTrace.push({
     id: 'trace-guardrail',
     stage: 'guardrail',
@@ -143,100 +499,25 @@ export function runDeterministicAnalysis(params: {
     },
   });
 
-  // Step 2: 成分归一化 + GB 2760-2024 混合 RAG 匹配
-  const normalizedList = extractedItems.map((raw) => ({
-    raw,
-    canonical: normalizeIngredientName(raw),
-  }));
+  // 1. 添加剂与致敏原评估
+  const additiveEval = evaluateGb2760Additives({
+    items: extractedItems,
+    profileConditions: profile.conditions,
+    profileAllergens: profile.allergens,
+    profileName: profile.name,
+    itemTitle,
+  });
 
-  for (const { raw, canonical } of normalizedList) {
-    const matchedAdditive = GB2760_ADDITIVES_DB.find(
-      (rule) =>
-        rule.canonicalName === canonical ||
-        rule.aliases.some(
-          (a) =>
-            raw.toLowerCase().includes(a.toLowerCase()) ||
-            canonical.toLowerCase().includes(a.toLowerCase())
-        )
-    );
+  const parsedIngredients = additiveEval.ingredients.map((ing) =>
+    mode === 'drug' && ing.category === 'main'
+      ? { ...ing, category: 'active_drug' as const, shortReason: '药品有效活性或辅料成分' }
+      : ing
+  );
 
-    if (matchedAdditive) {
-      let itemRisk: RiskLevel = matchedAdditive.riskLevel;
-      let reason = matchedAdditive.shortReason;
-
-      // 过敏原硬拦截
-      const isAllergenHit =
-        profile.allergens.some(
-          (al) =>
-            normalizeIngredientName(al) === matchedAdditive.canonicalName ||
-            raw.includes(al)
-        ) ||
-        (matchedAdditive.isAllergen &&
-          profile.allergens.some((al) => matchedAdditive.canonicalName.includes(al)));
-
-      if (isAllergenHit) {
-        itemRisk = 'FATAL';
-        reason = `命中「${profile.name}」致命致敏原档案，绝对禁止食用！`;
-        deterministicOverrideApplied = true;
-        const ref: RagReference = {
-          code: matchedAdditive.gbCode,
-          title: matchedAdditive.title,
-          category: 'additive',
-          riskLevel: 'FATAL',
-          excerpt: matchedAdditive.excerpt,
-          newStandard2024: matchedAdditive.newStandard2024,
-          rrfScore: 0.99,
-        };
-        ragMap.set(ref.code, ref);
-        conflicts.push({
-          id: `allergen-${matchedAdditive.canonicalName}`,
-          type: 'allergen-profile',
-          sourceNode: itemTitle,
-          targetNode: `${profile.name} · 过敏原档案`,
-          sharedOrTriggerIngredient: matchedAdditive.canonicalName,
-          severity: 'FATAL',
-          headline: `致命过敏原命中：${matchedAdditive.canonicalName}`,
-          mechanism: matchedAdditive.excerpt,
-          actionAdvice: `严禁「${profile.name}」接触或食用该食品，购买时请重点排查产线共用痕量提示。`,
-          ragRef: ref,
-        });
-      } else if (
-        matchedAdditive.sensitiveConditions?.some((c) => profile.conditions.includes(c))
-      ) {
-        itemRisk = elevateRisk(itemRisk, 'HIGH');
-        reason = `针对「${profile.conditions.join('/')}」人群风险升级：${matchedAdditive.shortReason}`;
-      }
-
-      const ref: RagReference = {
-        code: matchedAdditive.gbCode,
-        title: matchedAdditive.title,
-        category: 'additive',
-        riskLevel: itemRisk,
-        excerpt: matchedAdditive.excerpt,
-        newStandard2024: matchedAdditive.newStandard2024,
-        rrfScore: matchedAdditive.newStandard2024 ? 0.97 : 0.92,
-      };
-      ragMap.set(ref.code, ref);
-      overallRisk = elevateRisk(overallRisk, itemRisk);
-
-      parsedIngredients.push({
-        name: raw,
-        normalizedName: matchedAdditive.canonicalName,
-        category: isAllergenHit ? 'allergen' : 'additive',
-        riskLevel: itemRisk,
-        shortReason: reason,
-        ragRef: ref,
-      });
-    } else {
-      parsedIngredients.push({
-        name: raw,
-        normalizedName: canonical,
-        category: mode === 'drug' ? 'active_drug' : 'main',
-        riskLevel: 'SAFE',
-        shortReason: mode === 'drug' ? '药品有效活性或辅料成分' : '常规基础食材配料',
-      });
-    }
-  }
+  overallRisk = elevateRisk(overallRisk, additiveEval.highestRisk);
+  if (additiveEval.deterministicOverride) deterministicOverrideApplied = true;
+  additiveEval.allergenConflicts.forEach((c) => conflicts.push(c));
+  additiveEval.ragRefs.forEach((r) => ragMap.set(r.code, r));
 
   if (mode === 'food') {
     mcpTrace.push({
@@ -253,7 +534,7 @@ export function runDeterministicAnalysis(params: {
         params: {
           name: 'query_gb2760_additive',
           arguments: {
-            items: normalizedList.map((i) => i.canonical),
+            items: parsedIngredients.map((i) => i.normalizedName),
             profileConditions: profile.conditions,
           },
         },
@@ -261,36 +542,19 @@ export function runDeterministicAnalysis(params: {
     });
   }
 
-  // Step 3: 食药跨界冲突检测（食品模式 + 家庭成员小药箱在服药物！）
+  // 2. 食药跨界冲突检测
   if (mode === 'food' && profile.medications.length > 0) {
-    const profileDrugActives = profile.medications.flatMap((m) =>
-      m.activeIngredients.map((ing) => ({
-        brandName: m.brandName,
-        canonical: normalizeIngredientName(ing),
-      }))
-    );
-
-    for (const rule of FOOD_DRUG_INTERACTION_DB) {
-      const foodHit = normalizedList.some((i) => i.canonical === rule.foodTrigger);
-      const drugHit = profileDrugActives.find((d) => d.canonical === rule.drugTrigger);
-      if (foodHit && drugHit) {
-        overallRisk = elevateRisk(overallRisk, rule.severity);
-        deterministicOverrideApplied = true;
-        ragMap.set(rule.ragRef.code, rule.ragRef);
-        conflicts.push({
-          id: `${rule.id}-${drugHit.brandName}`,
-          type: 'food-drug',
-          sourceNode: itemTitle,
-          targetNode: `小药箱：${drugHit.brandName}`,
-          sharedOrTriggerIngredient: `${rule.foodTrigger} × ${rule.drugTrigger}`,
-          severity: rule.severity,
-          headline: rule.headline,
-          mechanism: rule.mechanism,
-          actionAdvice: rule.actionAdvice,
-          ragRef: rule.ragRef,
-        });
-      }
-    }
+    const fdEval = evaluateFoodDrugInteractions({
+      foodTitle: itemTitle,
+      foodIngredients: extractedItems,
+      activeMedications: profile.medications,
+    });
+    overallRisk = elevateRisk(overallRisk, fdEval.highestRisk);
+    if (fdEval.deterministicOverride) deterministicOverrideApplied = true;
+    fdEval.conflicts.forEach((c) => {
+      conflicts.push(c);
+      ragMap.set(c.ragRef.code, c.ragRef);
+    });
 
     mcpTrace.push({
       id: 'trace-food-drug',
@@ -298,97 +562,52 @@ export function runDeterministicAnalysis(params: {
       title: 'Agent 自主跨界规划 · check_food_drug_interaction',
       toolName: 'check_food_drug_interaction',
       durationMs: 19,
-      status: conflicts.some((c) => c.type === 'food-drug') ? 'flagged' : 'done',
-      summary: conflicts.some((c) => c.type === 'food-drug')
-        ? `检测到「${profile.name}」小药箱含 ${profile.medications.length} 种在服药，触发食药跨界冲突硬拦截！`
-        : `已自动联动排查「${profile.name}」小药箱 ${profile.medications.length} 种在服药，未发现食药冲突`,
+      status: fdEval.conflicts.length > 0 ? 'flagged' : 'done',
+      summary:
+        fdEval.conflicts.length > 0
+          ? `检测到「${profile.name}」小药箱含 ${profile.medications.length} 种在服药，触发食药跨界冲突硬拦截！`
+          : `已自动联动排查「${profile.name}」小药箱 ${profile.medications.length} 种在服药，未发现食药冲突`,
       payloadPreview: {
         jsonrpc: '2.0',
         method: 'tools/call',
         params: {
           name: 'check_food_drug_interaction',
           arguments: {
-            foodEntities: normalizedList.map((i) => i.canonical),
-            activeCabinetMeds: profile.medications.map((m) => m.brandName),
+            foodIngredients: parsedIngredients.map((i) => i.normalizedName),
+            activeMedications: profile.medications.map((m) => m.brandName),
           },
         },
       },
     });
   }
 
-  // Step 4: 多药同服扫雷 + 与家庭小药箱增量碰撞
+  // 3. 多药同服扫雷 + 与家庭小药箱增量碰撞
   if (mode === 'drug') {
     const scannedDrugs =
       drugItems && drugItems.length > 0
         ? drugItems.map((d) => ({
             brandName: d.brandName,
-            actives: d.activeIngredients.map(normalizeIngredientName),
-            fromCabinet: false,
+            activeIngredients: d.activeIngredients,
           }))
         : [
             {
               brandName: itemTitle,
-              actives: normalizedList.map((i) => i.canonical),
-              fromCabinet: false,
+              activeIngredients: extractedItems,
             },
           ];
 
-    const cabinetDrugs = profile.medications.map((m) => ({
-      brandName: `小药箱：${m.brandName}`,
-      actives: m.activeIngredients.map(normalizeIngredientName),
-      fromCabinet: true,
-    }));
+    const drugEval = evaluateDrugInteractions({
+      scannedDrugs,
+      cabinetDrugs: profile.medications,
+    });
 
-    const combinedPool = [...scannedDrugs, ...cabinetDrugs];
+    overallRisk = elevateRisk(overallRisk, drugEval.highestRisk);
+    if (drugEval.deterministicOverride) deterministicOverrideApplied = true;
+    drugEval.conflicts.forEach((c) => {
+      conflicts.push(c);
+      ragMap.set(c.ragRef.code, c.ragRef);
+    });
 
-    for (let i = 0; i < combinedPool.length; i++) {
-      for (let j = i + 1; j < combinedPool.length; j++) {
-        const drugA = combinedPool[i];
-        const drugB = combinedPool[j];
-        // 避免两个小药箱已有药物自己互相报错，聚焦“本次扫描药”之间的碰撞及“扫描药 vs 小药箱”的增量碰撞
-        if (drugA.fromCabinet && drugB.fromCabinet) continue;
-
-        for (const rule of DRUG_CONFLICT_DB) {
-          const hitOverlap =
-            rule.matchType === 'same_active_overlap' &&
-            drugA.actives.includes(rule.ingredientA) &&
-            drugB.actives.includes(rule.ingredientB);
-
-          const hitPair =
-            rule.matchType === 'pair_conflict' &&
-            ((drugA.actives.includes(rule.ingredientA) &&
-              drugB.actives.includes(rule.ingredientB)) ||
-              (drugA.actives.includes(rule.ingredientB) &&
-                drugB.actives.includes(rule.ingredientA)));
-
-          if (hitOverlap || hitPair) {
-            const conflictId = `${rule.id}-${drugA.brandName}-${drugB.brandName}`;
-            if (!conflicts.some((c) => c.id === conflictId)) {
-              overallRisk = elevateRisk(overallRisk, rule.severity);
-              deterministicOverrideApplied = true;
-              ragMap.set(rule.ragRef.code, rule.ragRef);
-              conflicts.push({
-                id: conflictId,
-                type: 'drug-drug',
-                sourceNode: drugA.brandName,
-                targetNode: drugB.brandName,
-                sharedOrTriggerIngredient:
-                  rule.matchType === 'same_active_overlap'
-                    ? `${rule.ingredientA}（成分重复叠加）`
-                    : `${rule.ingredientA} × ${rule.ingredientB}`,
-                severity: rule.severity,
-                headline: rule.headline,
-                mechanism: rule.mechanism,
-                actionAdvice: rule.actionAdvice,
-                ragRef: rule.ragRef,
-              });
-            }
-          }
-        }
-      }
-    }
-
-    // 把命中冲突的活性成分同步标记到配料墙上
     for (const ing of parsedIngredients) {
       const hitConflict = conflicts.find((c) =>
         c.sharedOrTriggerIngredient.includes(ing.normalizedName)
@@ -406,10 +625,10 @@ export function runDeterministicAnalysis(params: {
       title: 'MCP 工具调用 · check_drug_interaction',
       toolName: 'check_drug_interaction',
       durationMs: 27,
-      status: conflicts.length > 0 ? 'flagged' : 'done',
+      status: drugEval.conflicts.length > 0 ? 'flagged' : 'done',
       summary:
-        conflicts.length > 0
-          ? `完成本次扫描药品与小药箱交叉碰撞，拦截 ${conflicts.length} 组高危/致命药物冲突！`
+        drugEval.conflicts.length > 0
+          ? `完成本次扫描药品与小药箱交叉碰撞，拦截 ${drugEval.conflicts.length} 组高危/致命药物冲突！`
           : '完成多药活性成分拆解与家庭小药箱比对，未发现已知禁忌冲突',
       payloadPreview: {
         jsonrpc: '2.0',
@@ -418,70 +637,26 @@ export function runDeterministicAnalysis(params: {
           name: 'check_drug_interaction',
           arguments: {
             scannedDrugs: scannedDrugs.map((d) => d.brandName),
-            cabinetMedsCount: cabinetDrugs.length,
-            conflictsFound: conflicts.length,
+            cabinetMedsCount: profile.medications.length,
+            conflictsFound: drugEval.conflicts.length,
           },
         },
       },
     });
   }
 
-  // Step 5: 营养 NRV% 精确计算（按当前家庭成员红线实时重算）
+  // 4. 营养 NRV% 精确计算
   let nrvMetrics: AnalysisResult['nrvMetrics'];
   if (nutrition) {
-    const calcStatus = (pct: number): RiskLevel => {
-      if (pct >= 80) return 'HIGH';
-      if (pct >= 35) return 'CAUTION';
-      return 'SAFE';
-    };
+    const nrvEval = calculateNutritionNrv({
+      nutrition,
+      dailyLimits: profile.dailyLimits,
+    });
+    nrvMetrics = nrvEval.metrics;
+    overallRisk = elevateRisk(overallRisk, nrvEval.highestRisk);
 
-    const sugarPct = Math.round((nutrition.sugarG / profile.dailyLimits.sugarGrams) * 100);
-    const sodiumPct = Math.round((nutrition.sodiumMg / profile.dailyLimits.sodiumMg) * 100);
-    const fatPct = Math.round((nutrition.fatG / profile.dailyLimits.fatGrams) * 100);
-    const energyPct = Math.round((nutrition.energyKj / profile.dailyLimits.energyKj) * 100);
-
-    nrvMetrics = [
-      {
-        label: '游离糖',
-        value: nutrition.sugarG,
-        unit: 'g',
-        limit: profile.dailyLimits.sugarGrams,
-        percent: sugarPct,
-        status: calcStatus(sugarPct),
-      },
-      {
-        label: '钠含量',
-        value: nutrition.sodiumMg,
-        unit: 'mg',
-        limit: profile.dailyLimits.sodiumMg,
-        percent: sodiumPct,
-        status: calcStatus(sodiumPct),
-      },
-      {
-        label: '总脂肪',
-        value: nutrition.fatG,
-        unit: 'g',
-        limit: profile.dailyLimits.fatGrams,
-        percent: fatPct,
-        status: calcStatus(fatPct),
-      },
-      {
-        label: '能量',
-        value: nutrition.energyKj,
-        unit: 'kJ',
-        limit: profile.dailyLimits.energyKj,
-        percent: energyPct,
-        status: calcStatus(energyPct),
-      },
-    ];
-
-    for (const metric of nrvMetrics) {
-      if (metric.percent >= 100) {
-        overallRisk = elevateRisk(overallRisk, 'HIGH');
-      } else if (metric.percent >= 45) {
-        overallRisk = elevateRisk(overallRisk, 'CAUTION');
-      }
-    }
+    const sugarPct = nrvMetrics.find((m) => m.label === '游离糖')?.percent ?? 0;
+    const sodiumPct = nrvMetrics.find((m) => m.label === '钠含量')?.percent ?? 0;
 
     mcpTrace.push({
       id: 'trace-nrv',
@@ -506,7 +681,7 @@ export function runDeterministicAnalysis(params: {
     });
   }
 
-  // Step 6: 混合 RAG 溯源与确定性安全校验终审
+  // 5. 混合 RAG 溯源与确定性终审
   const ragReferences = Array.from(ragMap.values());
   mcpTrace.push({
     id: 'trace-rag-verdict',
@@ -524,7 +699,6 @@ export function runDeterministicAnalysis(params: {
     },
   });
 
-  // 组装面向当前家庭成员的裁决文案与平替建议
   const sugarMetric = nrvMetrics?.find((m) => m.label === '游离糖');
   let verdictTitle = `经核验，对「${profile.name}」相对友好`;
   let verdictSummary = `未检出针对「${profile.name}」的已知高危冲突或禁添成分，按常规份量食用即可。`;
@@ -539,8 +713,8 @@ export function runDeterministicAnalysis(params: {
       verdictTitle = conflicts[0].headline;
       verdictSummary = conflicts[0].mechanism;
     } else if (parsedIngredients.some((i) => i.ragRef?.newStandard2024)) {
-      verdictTitle = `检出 GB 2760-2024 新国标禁用添加剂，强烈不建议「${profile.name}」食用`;
-      verdictSummary = `该烘焙制品含「脱氢乙酸钠」，已违反 2025 年实施的 GB 2760-2024 新国标烘焙禁令；同时叠加高脂高糖负荷，建议直接避坑。`;
+      verdictTitle = `检出 GB 2760-2024 新国标收紧/禁用添加剂，强烈不建议「${profile.name}」食用`;
+      verdictSummary = `配料命中 2025 年实施的 GB 2760-2024 新国标重点限制条款，建议直接避坑并优先选择清洁标签短保替代品。`;
     } else if (sugarMetric && sugarMetric.percent >= 100) {
       verdictTitle = `单份糖分高达「${profile.name}」全天红线的 ${sugarMetric.percent}%，强烈建议避开`;
       verdictSummary = `单份含糖 ${sugarMetric.value}g，已远超「${profile.name}」每日 ${sugarMetric.limit}g 控糖红线，易引发餐后血糖剧烈波动。`;
@@ -625,7 +799,7 @@ export function runDeterministicAnalysis(params: {
 }
 
 /**
- * 解析用户自由输入的文本/配料/药名并交由确定性引擎运算
+ * 解析用户自由输入的文本/配料/药名（自动覆盖 52 种居家 OTC 药拆解）
  */
 export function analyzeCustomTextInput(
   rawText: string,
@@ -643,55 +817,19 @@ export function analyzeCustomTextInput(
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 
-  // 智能将常见药名扩展为真实活性成分，确保用户手动输入“999感冒灵 + 泰诺”或“布洛芬”即可直接碰撞！
   const expandedDrugs: NonNullable<PresetSample['drugItems']> = [];
   const extractedItems: string[] = [];
 
   for (const token of tokens) {
-    if (token.includes('999') || token.includes('感冒灵')) {
+    if (mode === 'drug') {
+      const expanded = expandDrugBrandToActives(token);
       expandedDrugs.push({
-        brandName: '999 感冒灵颗粒',
-        activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '咖啡因'],
+        brandName: expanded.brandName,
+        activeIngredients: expanded.activeIngredients,
       });
-      extractedItems.push('对乙酰氨基酚', '马来酸氯苯那敏', '咖啡因');
-    } else if (token.includes('泰诺') || token.includes('感康') || token.includes('白加黑')) {
-      expandedDrugs.push({
-        brandName: token,
-        activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏'],
-      });
-      extractedItems.push('对乙酰氨基酚', '马来酸氯苯那敏');
-    } else if (token.includes('藿香正气')) {
-      expandedDrugs.push({
-        brandName: '藿香正气水（含乙醇）',
-        activeIngredients: ['食用酒精', '广藿香油'],
-      });
-      extractedItems.push('食用酒精', '广藿香油');
-    } else if (token.includes('头孢')) {
-      expandedDrugs.push({
-        brandName: token,
-        activeIngredients: ['头孢菌素类'],
-      });
-      extractedItems.push('头孢菌素类');
-    } else if (token.includes('布洛芬') || token.includes('芬必得') || token.includes('美林')) {
-      expandedDrugs.push({
-        brandName: token,
-        activeIngredients: ['布洛芬'],
-      });
-      extractedItems.push('布洛芬');
-    } else if (token.includes('阿司匹林')) {
-      expandedDrugs.push({
-        brandName: token,
-        activeIngredients: ['阿司匹林'],
-      });
-      extractedItems.push('阿司匹林');
+      extractedItems.push(...expanded.activeIngredients);
     } else {
       extractedItems.push(token);
-      if (mode === 'drug') {
-        expandedDrugs.push({
-          brandName: token,
-          activeIngredients: [normalizeIngredientName(token)],
-        });
-      }
     }
   }
 
@@ -700,10 +838,9 @@ export function analyzeCustomTextInput(
   return runDeterministicAnalysis({
     mode,
     itemTitle: rawText.length > 26 ? `${rawText.slice(0, 26)}…` : rawText || '自定义样本检测',
-    itemSubtitle:
-      imagePreviewDataUrl
-        ? '端侧 Canvas 压缩脱敏图 · 确定性规则 + 混合 RAG 实时分析'
-        : '自定义文本输入 · 别名归一化 + 确定性 MCP 实时分析',
+    itemSubtitle: imagePreviewDataUrl
+      ? '端侧 Canvas 压缩脱敏图 · 确定性规则 + 混合 RAG 实时分析'
+      : '自定义文本输入 · 别名归一化 + 确定性 MCP 实时分析',
     extractedItems: dedupedItems.length > 0 ? dedupedItems : ['水', '白砂糖'],
     drugItems: mode === 'drug' ? expandedDrugs : undefined,
     profile,
