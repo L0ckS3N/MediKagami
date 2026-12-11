@@ -30,28 +30,30 @@ export function NutritionGaugeChart({ result }: NutritionGaugeChartProps) {
   return (
     <div className="rounded-[26px] bg-ivory border border-black/10 p-5 sm:p-6 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h4 className="text-base font-bold text-[#0F1916]">
-            个性化营养 NRV% 仪表盘
-          </h4>
+        <div className="min-w-0">
+          <h4 className="text-base font-bold text-[#0F1916]">营养摄入占比</h4>
           <p className="text-xs text-[#5B6B65] mt-0.5">
-            按「{result.profileSnapshotName}」每日安全红线实时核算（基准：{result.nutrition.servingLabel}）
+            对照「{result.profileSnapshotName}」每日建议上限（{result.nutrition.servingLabel}）
           </p>
         </div>
-        <span className="font-mono text-[11px] rounded-lg bg-alabaster px-2.5 py-1 border border-black/[0.07] text-[#465650]">
-          100% 虚线 = 全天安全上限
+        <span className="text-[11px] rounded-lg bg-alabaster px-2.5 py-1 border border-black/[0.07] text-[#465650] shrink-0">
+          虚线 = 每日建议上限
         </span>
       </div>
 
-      {/* Recharts 动态柱状图 */}
-      <div className="h-[220px] w-full">
+      {/* 营养柱状图 */}
+      <div className="h-[210px] w-full min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
             data={chartData}
             layout="vertical"
-            margin={{ top: 6, right: 24, left: 6, bottom: 6 }}
+            margin={{ top: 6, right: 18, left: 0, bottom: 6 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(15,25,22,0.08)" horizontal={false} />
+            <CartesianGrid
+              strokeDasharray="3 3"
+              stroke="rgba(15,25,22,0.08)"
+              horizontal={false}
+            />
             <XAxis
               type="number"
               domain={[0, 180]}
@@ -62,7 +64,7 @@ export function NutritionGaugeChart({ result }: NutritionGaugeChartProps) {
             <YAxis
               type="category"
               dataKey="label"
-              width={62}
+              width={56}
               tick={{ fontSize: 12, fill: '#0F1916', fontWeight: 600 }}
               axisLine={false}
               tickLine={false}
@@ -73,7 +75,7 @@ export function NutritionGaugeChart({ result }: NutritionGaugeChartProps) {
                 const payload = item?.payload as (typeof chartData)[number] | undefined;
                 if (!payload) return ['', ''];
                 return [
-                  `${payload.value}${payload.unit} / 限额 ${payload.limit}${payload.unit}（${payload.percent}%）`,
+                  `${payload.value}${payload.unit} / 上限 ${payload.limit}${payload.unit}（${payload.percent}%）`,
                   payload.label,
                 ];
               }}
@@ -90,7 +92,7 @@ export function NutritionGaugeChart({ result }: NutritionGaugeChartProps) {
               strokeDasharray="4 4"
               strokeWidth={1.5}
             />
-            <Bar dataKey="cappedPercent" radius={[0, 10, 10, 0]} barSize={22}>
+            <Bar dataKey="cappedPercent" radius={[0, 10, 10, 0]} barSize={20}>
               {chartData.map((entry) => {
                 const fill =
                   entry.status === 'HIGH' || entry.status === 'FATAL'
@@ -112,13 +114,13 @@ export function NutritionGaugeChart({ result }: NutritionGaugeChartProps) {
           return (
             <div
               key={m.label}
-              className="rounded-2xl bg-alabaster border border-black/[0.06] p-3"
+              className="rounded-2xl bg-alabaster border border-black/[0.06] p-3 min-w-0"
             >
               <p className="text-[11px] text-[#5B6B65]">{m.label}</p>
               <p className={cn('mt-1 font-mono text-lg font-extrabold', meta.colorText)}>
                 {m.percent}%
               </p>
-              <p className="font-mono text-[10px] text-[#667771]">
+              <p className="font-mono text-[10px] text-[#667771] truncate">
                 {m.value}
                 {m.unit} / {m.limit}
                 {m.unit}

@@ -4,7 +4,7 @@ import { FooterSection } from '@/components/landing/FooterSection';
 import { WorkbenchShell } from '@/components/workbench/WorkbenchShell';
 
 export const metadata = {
-  title: '交互工作台 · 食药明鉴 MediKagami',
+  title: '检测工作台 · 食药明鉴 MediKagami',
 };
 
 export default function WorkbenchPage() {

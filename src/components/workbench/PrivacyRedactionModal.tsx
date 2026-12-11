@@ -9,10 +9,6 @@ interface PrivacyRedactionModalProps {
   onConfirm: (redactedDataUrl: string, wasRedacted: boolean) => void;
 }
 
-/**
- * 浏览器端 Canvas 隐私涂抹打码画板：
- * 允许用户在送检前用鼠标/触控笔涂抹遮蔽药盒或单据上的姓名、手机号等个人隐私。
- */
 export function PrivacyRedactionModal({
   imageUrl,
   onCancel,
@@ -99,39 +95,40 @@ export function PrivacyRedactionModal({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl rounded-3xl bg-ivory border border-black/15 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-black/10">
+      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-ivory border border-black/15 shadow-2xl">
+        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-black/10">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emeraldLab-700 font-semibold">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>端侧 Canvas 隐私脱敏 · 零云端留存</span>
+            <div className="inline-flex items-center gap-1.5 text-xs text-emeraldLab-700 font-medium">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>本地隐私保护 · 图片仅留存本机</span>
             </div>
             <h3 className="text-base font-bold text-[#0F1916] mt-0.5">
-              涂抹遮蔽姓名、病历号或隐私条码
+              可涂抹遮蔽姓名、病历号或隐私条码
             </h3>
           </div>
           <button
             type="button"
+            aria-label="关闭隐私涂抹"
             onClick={onCancel}
-            className="rounded-xl p-2 hover:bg-black/5 text-[#52625C]"
+            className="rounded-xl p-2 hover:bg-black/5 text-[#52625C] shrink-0"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="p-5 bg-[#121916] flex items-center justify-center max-h-[58vh] overflow-auto">
+        <div className="p-4 sm:p-5 bg-[#121916] flex items-center justify-center max-h-[55vh] overflow-auto">
           <canvas
             ref={canvasRef}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="max-w-full max-h-[50vh] rounded-xl cursor-crosshair touch-none shadow-lg border border-white/15"
+            className="max-w-full max-h-[48vh] rounded-xl cursor-crosshair touch-none shadow-lg border border-white/15"
           />
         </div>
 
-        <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3 bg-ivory">
-          <div className="flex items-center gap-3 text-xs text-[#465650]">
+        <div className="px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 bg-ivory">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[#465650]">
             <span className="inline-flex items-center gap-1 font-medium">
               <PaintBucket className="h-3.5 w-3.5 text-emeraldLab-700" />
               画笔粗细
@@ -150,7 +147,7 @@ export function PrivacyRedactionModal({
               className="inline-flex items-center gap-1 rounded-lg border border-black/10 bg-white px-2.5 py-1.5 font-medium hover:bg-alabaster"
             >
               <Eraser className="h-3.5 w-3.5" />
-              重置涂抹
+              重置
             </button>
           </div>
 
@@ -168,7 +165,7 @@ export function PrivacyRedactionModal({
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F1916] px-4 py-2 text-xs font-semibold text-white hover:bg-emeraldLab-700 transition-colors"
             >
               <Check className="h-3.5 w-3.5" />
-              <span>确认脱敏并分析</span>
+              <span>确认并分析</span>
             </button>
           </div>
         </div>

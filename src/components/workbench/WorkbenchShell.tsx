@@ -3,14 +3,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
-  AlertTriangle,
   Camera,
   Clock,
   FileText,
   ImagePlus,
   Pill,
   Send,
-  ShieldCheck,
   Sparkles,
   Utensils,
 } from 'lucide-react';
@@ -20,10 +18,15 @@ import {
   runDeterministicAnalysis,
 } from '@/lib/deterministic-engine';
 import { compressDataUrl, compressImageFile } from '@/lib/image-utils';
-import { buildMedicationIcs, cn, formatBytes, getRiskMeta, triggerFileDownload } from '@/lib/utils';
+import {
+  buildMedicationIcs,
+  cn,
+  formatBytes,
+  getRiskMeta,
+  triggerFileDownload,
+} from '@/lib/utils';
 import { useMediLensStore } from '@/store/useMediLensStore';
 import type { AnalysisResult, PresetSample, RagReference } from '@/types/medilens';
-import { AgentTraceCard } from './AgentTraceCard';
 import { CameraScannerModal } from './CameraScannerModal';
 import { ConflictGraph } from './ConflictGraph';
 import { FamilyDrawer } from './FamilyDrawer';
@@ -34,14 +37,13 @@ import { SharePosterModal } from './SharePosterModal';
 import { SpecimenGallery } from './SpecimenGallery';
 import { VerdictHeroCard } from './VerdictHeroCard';
 
-// 工程性能优化：Recharts 重图表组件按需动态懒加载，避免阻塞首屏与 SSR
 const NutritionGaugeChart = dynamic(
   () => import('./NutritionGaugeChart').then((m) => m.NutritionGaugeChart),
   {
     ssr: false,
     loading: () => (
-      <div className="h-[260px] rounded-[26px] bg-ivory border border-black/10 p-6 animate-pulse flex items-center justify-center text-xs font-mono text-[#667771]">
-        正在按需加载个性化营养 NRV% 仪表盘…
+      <div className="h-[240px] rounded-[26px] bg-ivory border border-black/10 p-6 animate-pulse flex items-center justify-center text-xs text-[#667771]">
+        正在加载营养占比图表…
       </div>
     ),
   }
@@ -57,7 +59,7 @@ type InputOrigin =
       compressionStats?: AnalysisResult['compressionStats'];
     };
 
-export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
+export function WorkbenchShell() {
   const {
     profiles,
     activeProfileId,
@@ -76,13 +78,11 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
   const [posterOpen, setPosterOpen] = useState(false);
   const [selectedCitation, setSelectedCitation] = useState<RagReference | null>(null);
 
-  // 当前选中的分析源（切换家庭成员时基于同一分析源 <50ms 瞬时重算，无需重新识图！）
   const [currentOrigin, setCurrentOrigin] = useState<InputOrigin>({
     type: 'sample',
     sample: PRESET_SAMPLES[0],
   });
 
-  // 文本输入与图片上传脱敏态
   const [customInput, setCustomInput] = useState('');
   const [pendingUpload, setPendingUpload] = useState<{
     dataUrl: string;
@@ -90,9 +90,7 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
     compressedBytes: number;
   } | null>(null);
   const [redactionOpen, setRedactionOpen] = useState(false);
-  const [isSimulatingScan, setIsSimulatingScan] = useState(false);
 
-  // 结果页多轮上下文追问
   const [followUpInput, setFollowUpInput] = useState('');
   const [followUpMessages, setFollowUpMessages] = useState<
     Array<{ role: 'user' | 'assistant'; text: string; actionIcs?: boolean }>
@@ -102,12 +100,27 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
     void hydrate();
   }, [hydrate]);
 
+  // 支持从首页带参跳转指定示例（例如 /workbench?sample=sample-cold-meds）
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const sampleId = params.get('sample');
+    if (!sampleId) return;
+    const matched = PRESET_SAMPLES.find((s) => s.id === sampleId);
+    if (matched) {
+      setActiveMode(matched.mode);
+      setCurrentOrigin({ type: 'sample', sample: matched });
+      if (matched.defaultFocusProfileId) {
+        setActiveProfileId(matched.defaultFocusProfileId);
+      }
+    }
+  }, [setActiveMode, setActiveProfileId]);
+
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === activeProfileId) || profiles[0],
     [profiles, activeProfileId]
   );
 
-  // <50ms 确定性实时重算：只要 currentOrigin 或 activeProfile 改变（含在服药箱增删！），瞬间得出最新结果
   const result: AnalysisResult = useMemo(() => {
     if (currentOrigin.type === 'sample') {
       const s = currentOrigin.sample;
@@ -130,16 +143,10 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
     );
   }, [currentOrigin, activeProfile]);
 
-  const triggerBriefScanPulse = () => {
-    setIsSimulatingScan(true);
-    window.setTimeout(() => setIsSimulatingScan(false), 380);
-  };
-
   const handleSelectSample = (sample: PresetSample) => {
     setActiveMode(sample.mode);
     setCurrentOrigin({ type: 'sample', sample });
     setFollowUpMessages([]);
-    triggerBriefScanPulse();
 
     const previewRes = runDeterministicAnalysis({
       mode: sample.mode,
@@ -161,7 +168,11 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
     });
   };
 
-  const handleCustomSubmit = (e?: React.FormEvent, presetText?: string, forceMode?: 'food' | 'drug') => {
+  const handleCustomSubmit = (
+    e?: React.FormEvent,
+    presetText?: string,
+    forceMode?: 'food' | 'drug'
+  ) => {
     if (e) e.preventDefault();
     const text = (presetText ?? customInput).trim();
     if (!text) return;
@@ -173,7 +184,6 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
       mode: modeToUse,
     });
     setFollowUpMessages([]);
-    triggerBriefScanPulse();
 
     const previewRes = analyzeCustomTextInput(text, modeToUse, activeProfile);
     void recordHistory({
@@ -243,7 +253,6 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
       compressionStats: stats,
     });
     setFollowUpMessages([]);
-    triggerBriefScanPulse();
 
     const previewRes = analyzeCustomTextInput(
       fallbackText,
@@ -256,7 +265,7 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
       id: `hist-img-${Date.now()}`,
       createdAt: Date.now(),
       mode: activeMode,
-      itemTitle: `实拍图：${previewRes.itemTitle}`,
+      itemTitle: `图片检测：${previewRes.itemTitle}`,
       profileName: activeProfile.name,
       overallRisk: previewRes.overallRisk,
       thumbnailDataUrl: finalDataUrl,
@@ -270,7 +279,6 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
     if (!q) return;
     setFollowUpInput('');
 
-    // 若追问命中急症 120 关键词，直接切换为主结果硬拦截红牌！
     if (
       q.includes('半瓶') ||
       q.includes('过量') ||
@@ -281,14 +289,15 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
       return;
     }
 
-    const asksSchedule = q.includes('提醒') || q.includes('日历') || q.includes('几点');
+    const asksSchedule =
+      q.includes('提醒') || q.includes('日历') || q.includes('几点');
     let reply = '';
     if (asksSchedule) {
-      reply = `已根据「${activeProfile.name}」的档案调用 MCP 工具 export_med_schedule_ics 准备好 7 日服药核对日程，点击下方按钮即可一键导入手机系统日历。`;
+      reply = `已为「${activeProfile.name}」准备好 7 日服药提醒日程，点击下方按钮即可直接导入手机系统日历。`;
     } else if (result.conflicts.length > 0) {
-      reply = `针对「${activeProfile.name}」，本品已命中【${result.conflicts[0].headline}】，确定性安全引擎已锁定红灯，切勿自行尝试减量同服，请优先采用平替方案：${result.saferAlternatives[0]}`;
+      reply = `针对「${activeProfile.name}」，本品存在【${result.conflicts[0].headline}】，不建议自行减量或间隔同服，建议优先选择更安全的替代方案：${result.saferAlternatives[0]}`;
     } else {
-      reply = `结合「${activeProfile.name}」的红线（每日糖 ≤${activeProfile.dailyLimits.sugarGrams}g、钠 ≤${activeProfile.dailyLimits.sodiumMg}mg），建议：${result.aiRecommendations[0]}`;
+      reply = `结合「${activeProfile.name}」的每日参考上限（糖 ≤${activeProfile.dailyLimits.sugarGrams}g、钠 ≤${activeProfile.dailyLimits.sodiumMg}mg），建议：${result.aiRecommendations[0]}`;
     }
 
     setFollowUpMessages((prev) => [
@@ -299,36 +308,9 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
   };
 
   return (
-    <section
-      id="workbench"
-      className={cn(
-        'relative',
-        embedded ? 'py-20 sm:py-24 bg-alabaster border-t border-black/10' : 'pt-24 pb-16'
-      )}
-    >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 space-y-6">
-        {/* Embedded Section Title */}
-        {embedded && (
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-emeraldLab-700 font-semibold">
-                CHAPTER 04 · LIVE INTERACTIVE WORKBENCH
-              </p>
-              <h2 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-[#0F1916]">
-                Generative UI 实时交互工作台
-              </h2>
-              <p className="mt-2 text-sm sm:text-base text-[#4D5D57]">
-                无需注册登录！立即点击下方 6 组真实案例、切换家庭角色、编辑小药箱或上传实拍图体验完整链路。
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-2 rounded-2xl bg-emeraldLab-50 border border-emeraldLab-500/20 px-4 py-2 text-xs text-emeraldLab-900">
-              <ShieldCheck className="h-4 w-4 text-emeraldLab-600 shrink-0" />
-              <span>确定性 MCP 引擎已就绪 · 实时响应</span>
-            </div>
-          </div>
-        )}
-
-        {/* 1. 顶部家庭数字孪生视角切换栏 */}
+    <section className="relative pt-24 pb-16">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 space-y-5 sm:space-y-6">
+        {/* 1. 顶部家庭成员切换栏 */}
         <FamilyProfileBar
           profiles={profiles}
           activeProfileId={activeProfile.id}
@@ -336,42 +318,42 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
           onOpenDrawer={() => setDrawerOpen(true)}
         />
 
-        {/* 2. 主双栏交互工作台 */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT COLUMN: 多模态输入舱 + 6 组预置样本 + 本地隐私历史 */}
-          <div className="lg:col-span-5 space-y-5">
-            <div className="rounded-[26px] bg-ivory border border-black/10 p-5 shadow-sm space-y-5">
-              {/* 模式切换 Tab */}
+        {/* 2. 主双栏工作台 */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+          {/* 左侧：输入与示例区 */}
+          <div className="lg:col-span-5 space-y-5 min-w-0">
+            <div className="rounded-[26px] bg-ivory border border-black/10 p-4 sm:p-5 shadow-sm space-y-5">
+              {/* 检测模式切换 */}
               <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-alabaster p-1.5 border border-black/[0.06]">
                 <button
                   type="button"
                   onClick={() => setActiveMode('food')}
                   className={cn(
-                    'inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition-all',
+                    'inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition-all',
                     activeMode === 'food'
                       ? 'bg-[#0F1916] text-white shadow-sm'
                       : 'text-[#4A5954] hover:text-[#0F1916]'
                   )}
                 >
-                  <Utensils className="h-4 w-4" />
-                  <span>食品配料排雷</span>
+                  <Utensils className="h-4 w-4 shrink-0" />
+                  <span>食品配料</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveMode('drug')}
                   className={cn(
-                    'inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-semibold transition-all',
+                    'inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition-all',
                     activeMode === 'drug'
                       ? 'bg-[#0F1916] text-white shadow-sm'
                       : 'text-[#4A5954] hover:text-[#0F1916]'
                   )}
                 >
-                  <Pill className="h-4 w-4" />
-                  <span>多药同服扫雷台</span>
+                  <Pill className="h-4 w-4 shrink-0" />
+                  <span>多药检测</span>
                 </button>
               </div>
 
-              {/* 图片上传 & 实时摄像头取景 */}
+              {/* 图片上传与拍照 */}
               <div className="grid grid-cols-2 gap-2.5">
                 <input
                   ref={fileInputRef}
@@ -383,45 +365,38 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-black/15 bg-alabaster/70 p-4 text-center hover:border-emeraldLab-600 hover:bg-emeraldLab-50/40 transition-all"
+                  className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-black/15 bg-alabaster/70 p-3.5 sm:p-4 text-center hover:border-emeraldLab-600 hover:bg-emeraldLab-50/40 transition-all"
                 >
                   <div className="h-9 w-9 rounded-xl bg-white border border-black/10 flex items-center justify-center text-emeraldLab-700 group-hover:scale-105 transition-transform">
                     <ImagePlus className="h-4 w-4" />
                   </div>
                   <span className="text-xs font-bold text-[#0F1916]">
-                    上传包装 / 药盒图
+                    上传包装 / 药盒
                   </span>
-                  <span className="text-[10px] text-[#667771]">
-                    Canvas 压缩 + 隐私打码
-                  </span>
+                  <span className="text-[11px] text-[#667771]">支持本地涂抹隐私</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setCameraOpen(true)}
-                  className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-black/15 bg-alabaster/70 p-4 text-center hover:border-emeraldLab-600 hover:bg-emeraldLab-50/40 transition-all"
+                  className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-black/15 bg-alabaster/70 p-3.5 sm:p-4 text-center hover:border-emeraldLab-600 hover:bg-emeraldLab-50/40 transition-all"
                 >
                   <div className="h-9 w-9 rounded-xl bg-[#0F1916] flex items-center justify-center text-emerald-400 group-hover:scale-105 transition-transform">
                     <Camera className="h-4 w-4" />
                   </div>
                   <span className="text-xs font-bold text-[#0F1916]">
-                    实时摄像头取景
+                    摄像头拍照
                   </span>
-                  <span className="text-[10px] text-[#667771]">
-                    光学对焦框 · 即拍即扫
-                  </span>
+                  <span className="text-[11px] text-[#667771]">对准配料或药盒</span>
                 </button>
               </div>
 
-              {/* 文本直输 / 增量扫雷 / 120 急症拦截体验 */}
+              {/* 手动输入检测 */}
               <form onSubmit={handleCustomSubmit} className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <label className="font-semibold text-[#0F1916] inline-flex items-center gap-1">
-                    <FileText className="h-3.5 w-3.5 text-emeraldLab-700" />
-                    直接输入配料或药名测试
-                  </label>
-                  <span className="text-[10px] text-[#667771]">支持别名自动归一化</span>
-                </div>
+                <label className="font-semibold text-xs text-[#0F1916] inline-flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0" />
+                  输入配料或药品名称
+                </label>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -429,46 +404,46 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
                     onChange={(e) => setCustomInput(e.target.value)}
                     placeholder={
                       activeMode === 'drug'
-                        ? '例：布洛芬（自动碰撞爷爷阿司匹林）'
-                        : '例：脱氢乙酸钠、西柚汁、安赛蜜'
+                        ? '输入药名，如：布洛芬缓释胶囊'
+                        : '输入配料，如：脱氢乙酸钠、西柚汁'
                     }
-                    className="flex-1 rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-xs focus:border-emeraldLab-600 focus:outline-none"
+                    className="flex-1 min-w-0 rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-xs focus:border-emeraldLab-600 focus:outline-none"
                   />
                   <button
                     type="submit"
                     className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#0F1916] px-4 py-2.5 text-xs font-semibold text-white hover:bg-emeraldLab-700 transition-colors"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
                     检测
                   </button>
                 </div>
 
-                {/* 评委一键测试芯片 */}
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {/* 快捷填入提示 */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#667771]">
+                  <span>快捷输入：</span>
                   <button
                     type="button"
                     onClick={() => {
                       setCustomInput('布洛芬缓释胶囊');
                       handleCustomSubmit(undefined, '布洛芬缓释胶囊', 'drug');
                     }}
-                    className="rounded-lg bg-amber-50 border border-amber-200 px-2 py-1 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+                    className="rounded-lg bg-alabaster border border-black/10 px-2 py-0.5 text-[#2E3C37] hover:bg-white transition-colors"
                   >
-                    💊 测增量碰撞：单扫「布洛芬」撞爷爷阿司匹林
+                    布洛芬缓释胶囊
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      setCustomInput('误服了半瓶安眠药且呼吸困难');
+                      setCustomInput('脱氢乙酸钠、果葡糖浆、安赛蜜');
                       handleCustomSubmit(
                         undefined,
-                        '误服了半瓶安眠药且呼吸困难',
-                        'drug'
+                        '脱氢乙酸钠、果葡糖浆、安赛蜜',
+                        'food'
                       );
                     }}
-                    className="rounded-lg bg-rose-50 border border-rose-200 px-2 py-1 text-[10px] font-medium text-rose-800 hover:bg-rose-100 inline-flex items-center gap-1"
+                    className="rounded-lg bg-alabaster border border-black/10 px-2 py-0.5 text-[#2E3C37] hover:bg-white transition-colors"
                   >
-                    <AlertTriangle className="h-2.5 w-2.5" />
-                    测安全护栏：120 急症拦截
+                    脱氢乙酸钠 · 安赛蜜
                   </button>
                 </div>
               </form>
@@ -484,32 +459,39 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
               </div>
             </div>
 
-            {/* 本地 IndexedDB 最近检测历史（纯端侧） */}
+            {/* 本地最近检测记录 */}
             {history.length > 0 && (
               <div className="rounded-[24px] bg-ivory border border-black/10 p-4 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-[#0F1916] inline-flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 text-emeraldLab-700" />
-                    本地 IndexedDB 检测记录（仅存本机）
+                    <Clock className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0" />
+                    最近记录
                   </span>
-                  <span className="font-mono text-[10px] text-[#667771]">
-                    {history.length} 条
-                  </span>
+                  <span className="text-[11px] text-[#667771]">仅保存在本机</span>
                 </div>
                 <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
                   {history.slice(0, 5).map((item) => {
                     const meta = getRiskMeta(item.overallRisk);
+                    const matchedSample = item.sampleId
+                      ? PRESET_SAMPLES.find((s) => s.id === item.sampleId)
+                      : undefined;
                     return (
-                      <div
+                      <button
                         key={item.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-alabaster px-3 py-2 text-xs border border-black/[0.05]"
+                        type="button"
+                        disabled={!matchedSample}
+                        onClick={() => matchedSample && handleSelectSample(matchedSample)}
+                        className={cn(
+                          'w-full text-left flex items-center justify-between gap-2 rounded-xl bg-alabaster px-3 py-2 text-xs border border-black/[0.05] transition-colors',
+                          matchedSample && 'hover:bg-white hover:border-black/15'
+                        )}
                       >
                         <div className="min-w-0">
                           <p className="font-medium text-[#0F1916] truncate">
                             {item.itemTitle}
                           </p>
                           <p className="text-[10px] text-[#667771]">
-                            视角：{item.profileName}
+                            成员：{item.profileName}
                           </p>
                         </div>
                         <span
@@ -521,7 +503,7 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
                         >
                           {meta.shortLabel}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -529,68 +511,56 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
             )}
           </div>
 
-          {/* RIGHT COLUMN: Generative UI 实时结果画布 */}
-          <div className="lg:col-span-7 space-y-5">
-            {/* 若上传了本地脱敏图，展示本地缩略预览 */}
+          {/* 右侧：检测报告区 */}
+          <div className="lg:col-span-7 space-y-5 min-w-0">
+            {/* 本地上传图缩略预览 */}
             {result.imagePreviewDataUrl && (
               <div className="rounded-2xl bg-ivory border border-black/10 p-3 flex items-center gap-3.5 shadow-sm">
                 <img
                   src={result.imagePreviewDataUrl}
-                  alt="端侧脱敏压缩预览图"
-                  className="h-16 w-16 rounded-xl object-cover border border-black/10 shrink-0"
+                  alt="已上传图片预览"
+                  className="h-14 w-14 rounded-xl object-cover border border-black/10 shrink-0"
                 />
                 <div className="min-w-0 text-xs space-y-0.5">
-                  <p className="font-bold text-[#0F1916]">
-                    端侧脱敏实拍图（仅保存在本机 IndexedDB）
+                  <p className="font-semibold text-[#0F1916]">
+                    已上传图片（仅保存在本机）
                   </p>
                   {result.compressionStats && (
-                    <p className="font-mono text-[11px] text-[#5B6B65]">
-                      压缩前 {formatBytes(result.compressionStats.originalBytes)} → 压缩后{' '}
-                      <strong className="text-emeraldLab-700">
-                        {formatBytes(result.compressionStats.compressedBytes)}
-                      </strong>
+                    <p className="text-[11px] text-[#5B6B65]">
+                      {result.compressionStats.redacted ? '已完成隐私涂抹 · ' : ''}
+                      大小 {formatBytes(result.compressionStats.compressedBytes)}
                     </p>
                   )}
                 </div>
               </div>
             )}
 
-            {/* 1. AI 思维链与 MCP 工具执行进度卡 */}
-            <AgentTraceCard steps={result.mcpTrace} isRunning={isSimulatingScan} />
-
-            {/* 2. 红绿黄灯大裁决卡（含 120 急症拦截） */}
+            {/* 1. 核心安全结论卡 */}
             <VerdictHeroCard
               result={result}
               onOpenPoster={() => setPosterOpen(true)}
             />
 
-            {/* 3. 多药同服 / 食药跨界 / 过敏原冲突警戒连线图 */}
+            {/* 2. 冲突风险提醒 */}
             <ConflictGraph
               conflicts={result.conflicts}
               onSelectCitation={(ref) => setSelectedCitation(ref)}
             />
 
-            {/* 4. 营养 NRV% 仪表盘（Recharts 动态懒加载） */}
+            {/* 3. 营养摄入占比 */}
             <NutritionGaugeChart result={result} />
 
-            {/* 5. 红绿灯配料拆解墙 + 国标/药典 RAG 原文弹窗 */}
+            {/* 4. 配料与成分明细 */}
             <IngredientWall
               ingredients={result.ingredients}
               selectedCitation={selectedCitation}
               onSelectCitation={setSelectedCitation}
             />
 
-            {/* 6. 当前结果多轮 Agent 上下文追问 */}
+            {/* 5. 针对当前报告继续提问 */}
             {!result.emergencyIntercept?.triggered && (
               <div className="rounded-[24px] bg-ivory border border-black/10 p-5 shadow-sm space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-[#0F1916]">
-                    针对当前检测结果继续追问 Agent
-                  </h4>
-                  <span className="font-mono text-[10px] text-[#667771]">
-                    Multi-Turn Tool Calling
-                  </span>
-                </div>
+                <h4 className="text-sm font-bold text-[#0F1916]">继续提问</h4>
 
                 {followUpMessages.length > 0 && (
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -600,8 +570,8 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
                         className={cn(
                           'rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed',
                           msg.role === 'user'
-                            ? 'bg-[#0F1916] text-white ml-8'
-                            : 'bg-alabaster border border-black/[0.07] text-[#25342F] mr-6'
+                            ? 'bg-[#0F1916] text-white ml-6 sm:ml-10'
+                            : 'bg-alabaster border border-black/[0.07] text-[#25342F] mr-4 sm:mr-8'
                         )}
                       >
                         <p>{msg.text}</p>
@@ -622,7 +592,7 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
                             }}
                             className="mt-2 inline-flex items-center gap-1 rounded-lg bg-emeraldLab-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emeraldLab-600"
                           >
-                            一键下载 .ics 手机提醒日历
+                            下载手机提醒日历 (.ics)
                           </button>
                         )}
                       </div>
@@ -635,15 +605,15 @@ export function WorkbenchShell({ embedded = false }: { embedded?: boolean }) {
                     type="text"
                     value={followUpInput}
                     onChange={(e) => setFollowUpInput(e.target.value)}
-                    placeholder={`例：“${activeProfile.name}隔两小时后能吃吗？” 或 “帮我生成一周服药提醒”`}
-                    className="flex-1 rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-xs focus:border-emeraldLab-600 focus:outline-none"
+                    placeholder={`例：“${activeProfile.name}隔两小时后能吃吗？” 或 “生成一周服药提醒”`}
+                    className="flex-1 min-w-0 rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-xs focus:border-emeraldLab-600 focus:outline-none"
                   />
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldLab-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emeraldLab-600 transition-colors"
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emeraldLab-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emeraldLab-600 transition-colors"
                   >
-                    <Send className="h-3.5 w-3.5" />
-                    追问
+                    <Send className="h-3.5 w-3.5 shrink-0" />
+                    提问
                   </button>
                 </form>
               </div>

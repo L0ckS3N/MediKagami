@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Lock, Pill, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import type { ActiveMedication, FamilyProfile } from '@/types/medilens';
@@ -77,6 +77,15 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) || profiles[0];
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   const toggleCondition = async (cond: string) => {
     if (!activeProfile) return;
     const exists = activeProfile.conditions.includes(cond);
@@ -117,7 +126,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
       brandName: customMedName.trim(),
       activeIngredients: actives,
       dosageNote: '按说明书服用',
-      scheduleHint: '已加入家庭小药箱自动联动扫雷',
+      scheduleHint: '已加入家庭药箱自动核对',
     });
     setCustomMedName('');
     setCustomMedActive('');
@@ -143,7 +152,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
         fatGrams: 50,
         energyKj: 7500,
       },
-      summaryNote: '自定义本地隐私健康档案',
+      summaryNote: '家庭成员健康档案',
     };
     await upsertProfile(created);
     setActiveProfileId(created.id);
@@ -167,29 +176,30 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-            className="relative z-10 w-full max-w-lg bg-ivory h-full overflow-y-auto shadow-2xl border-l border-black/10 p-6 flex flex-col gap-6"
+            className="relative z-10 w-full max-w-lg bg-ivory h-full overflow-y-auto shadow-2xl border-l border-black/10 p-5 sm:p-6 flex flex-col gap-6"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 pb-4 border-b border-black/10">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emeraldLab-700 font-semibold">
-                  <Lock className="h-3.5 w-3.5" />
-                  <span>IndexedDB 本地加密存储 · 绝不上传云端</span>
+                <div className="inline-flex items-center gap-1.5 text-xs text-emeraldLab-700 font-medium">
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  <span>仅保存在本机浏览器，不上传云端</span>
                 </div>
-                <h3 className="mt-1 text-xl font-bold text-[#0F1916]">
-                  家庭健康档案 &amp; 小药箱管理
+                <h3 className="mt-1 text-lg sm:text-xl font-bold text-[#0F1916]">
+                  家庭档案与常备药箱
                 </h3>
               </div>
               <button
                 type="button"
+                aria-label="关闭档案管理"
                 onClick={onClose}
-                className="rounded-xl p-2 hover:bg-black/5 text-[#52625C]"
+                className="rounded-xl p-2 hover:bg-black/5 text-[#52625C] shrink-0"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* 选择要编辑的成员 */}
+            {/* 选择成员 */}
             <div className="flex flex-wrap gap-2">
               {profiles.map((p) => (
                 <button
@@ -213,18 +223,18 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
               <>
                 {/* 慢病与健康标签 */}
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-semibold text-[#0F1916]">
-                      健康目标与慢病标签（{activeProfile.name}）
+                      健康状况（{activeProfile.name}）
                     </h4>
                     {profiles.length > 1 && (
                       <button
                         type="button"
                         onClick={() => void removeProfile(activeProfile.id)}
-                        className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:underline shrink-0"
                       >
                         <Trash2 className="h-3 w-3" />
-                        删除此成员
+                        删除成员
                       </button>
                     )}
                   </div>
@@ -251,10 +261,10 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   </div>
                 </div>
 
-                {/* 过敏原红线 */}
+                {/* 过敏原 */}
                 <div className="space-y-2.5">
                   <h4 className="text-sm font-semibold text-[#0F1916]">
-                    致敏原硬拦截红线
+                    过敏原禁忌
                   </h4>
                   <div className="flex flex-wrap gap-2">
                     {ALLERGEN_OPTIONS.map((al) => {
@@ -279,22 +289,21 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   </div>
                 </div>
 
-                {/* 家庭小药箱：当前在服药物（食药联动核心！） */}
+                {/* 常备药箱 */}
                 <div className="rounded-2xl bg-amber-50/70 border border-amber-200/90 p-4 space-y-3.5">
                   <div className="flex items-center gap-2">
-                    <Pill className="h-4 w-4 text-amber-700" />
+                    <Pill className="h-4 w-4 text-amber-700 shrink-0" />
                     <h4 className="text-sm font-bold text-[#0F1916]">
-                      家庭小药箱（当前在服药 · 自动食药联动）
+                      常备药箱（当前在服药物）
                     </h4>
                   </div>
                   <p className="text-xs text-[#5E4A24] leading-relaxed">
-                    加入此处的药物会在您扫描任何零食/饮品或新买药盒时，由 MCP 工具自动做跨界冲突扫雷。
+                    添加后，在检测食品或新购药品时会自动比对是否存在药物或食药冲突。
                   </p>
 
-                  {/* 已添加药物 */}
                   {activeProfile.medications.length === 0 ? (
                     <p className="rounded-xl bg-white/80 px-3 py-2.5 text-xs text-[#667771] border border-dashed border-amber-300">
-                      当前暂无在服药，点击下方快捷药盒即可秒添测试！
+                      当前暂无在服药，可点击下方快速添加或手动输入。
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -304,11 +313,11 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                           className="flex items-center justify-between gap-2 rounded-xl bg-white px-3.5 py-2.5 border border-amber-200/80"
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#0F1916] truncate">
+                            <p className="text-xs font-semibold text-[#0F1916] break-words">
                               {med.brandName}
                             </p>
                             <p className="text-[11px] text-[#5B6B65]">
-                              活性成分：{med.activeIngredients.join('、')} · {med.dosageNote}
+                              主要成分：{med.activeIngredients.join('、')} · {med.dosageNote}
                             </p>
                           </div>
                           <button
@@ -317,7 +326,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                               void removeMedicationFromProfile(activeProfile.id, med.id)
                             }
                             className="shrink-0 rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
-                            title="移出小药箱"
+                            title="移出药箱"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -326,10 +335,10 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                     </div>
                   )}
 
-                  {/* 一键快捷加入常用药 */}
+                  {/* 常用药快速添加 */}
                   <div className="pt-1">
                     <p className="text-[11px] font-medium text-[#5E4A24] mb-1.5">
-                      一键加入常见常备药：
+                      快速添加常用药：
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_MED_PRESETS.map((preset) => (
@@ -339,25 +348,28 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                           onClick={() => void handleQuickAddMed(preset)}
                           className="inline-flex items-center gap-1 rounded-lg bg-white border border-amber-300/80 px-2.5 py-1 text-[11px] font-medium text-[#4A3512] hover:bg-amber-100/70 transition-colors"
                         >
-                          <Plus className="h-3 w-3" />
+                          <Plus className="h-3 w-3 shrink-0" />
                           {preset.brandName.split('（')[0]}
                         </button>
                       ))}
                     </div>
                   </div>
 
-                  {/* 自定义新增在服药 */}
-                  <form onSubmit={handleAddCustomMed} className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
+                  {/* 手动添加药物 */}
+                  <form
+                    onSubmit={handleAddCustomMed}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1"
+                  >
                     <input
                       type="text"
-                      placeholder="药名（如：布洛芬）"
+                      placeholder="药品名称（如：布洛芬）"
                       value={customMedName}
                       onChange={(e) => setCustomMedName(e.target.value)}
                       className="sm:col-span-5 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emeraldLab-600"
                     />
                     <input
                       type="text"
-                      placeholder="活性成分（可选）"
+                      placeholder="有效成分（可选）"
                       value={customMedActive}
                       onChange={(e) => setCustomMedActive(e.target.value)}
                       className="sm:col-span-5 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emeraldLab-600"
@@ -379,16 +391,16 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
               className="rounded-2xl bg-alabaster border border-black/10 p-4 space-y-3"
             >
               <div className="flex items-center gap-2 text-sm font-semibold text-[#0F1916]">
-                <UserPlus className="h-4 w-4 text-emeraldLab-700" />
-                <span>新增家庭成员档案</span>
+                <UserPlus className="h-4 w-4 text-emeraldLab-700 shrink-0" />
+                <span>新增家庭成员</span>
               </div>
-              <div className="grid grid-cols-12 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <input
                   type="text"
-                  placeholder="称呼（如：备孕妈妈 / 痛风爸爸）"
+                  placeholder="称呼（如：妈妈 / 爸爸）"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  className="col-span-7 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emeraldLab-600"
+                  className="sm:col-span-6 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emeraldLab-600"
                 />
                 <input
                   type="number"
@@ -397,13 +409,13 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   placeholder="年龄"
                   value={newAge}
                   onChange={(e) => setNewAge(e.target.value)}
-                  className="col-span-2 rounded-xl border border-black/15 bg-white px-2.5 py-2 text-xs font-mono focus:outline-none focus:border-emeraldLab-600"
+                  className="sm:col-span-3 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs font-mono focus:outline-none focus:border-emeraldLab-600"
                 />
                 <button
                   type="submit"
-                  className="col-span-3 rounded-xl bg-emeraldLab-700 text-white text-xs font-semibold py-2 hover:bg-emeraldLab-600"
+                  className="sm:col-span-3 rounded-xl bg-emeraldLab-700 text-white text-xs font-semibold py-2 hover:bg-emeraldLab-600"
                 >
-                  创建档案
+                  创建
                 </button>
               </div>
             </form>

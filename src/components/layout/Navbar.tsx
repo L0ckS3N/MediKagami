@@ -4,9 +4,9 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { motion, useScroll, useSpring } from 'framer-motion';
 import {
+  ArrowLeft,
   ArrowRight,
   Eye,
-  Lock,
   ScanSearch,
   Settings2,
   X,
@@ -52,6 +52,15 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen]);
+
   const handleSaveByok = (e: React.FormEvent) => {
     e.preventDefault();
     setByokConfig(draftBaseUrl.trim(), draftKey.trim());
@@ -61,129 +70,118 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
   return (
     <>
       <header className="fixed top-0 left-0 right-0 z-50 pointer-events-none">
-        {/* 顶部精细滚动进度光线 */}
-        <motion.div
-          className="h-[2.5px] bg-gradient-to-r from-emeraldLab-600 via-emeraldLab-500 to-amber-500 origin-left"
-          style={{ scaleX }}
-        />
+        {variant === 'landing' && (
+          <motion.div
+            className="h-[2px] bg-gradient-to-r from-emeraldLab-600 via-emeraldLab-500 to-amber-500 origin-left"
+            style={{ scaleX }}
+          />
+        )}
 
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 pt-3">
+        <div className="mx-auto max-w-7xl px-3 sm:px-6 pt-3">
           <div
             className={cn(
-              'pointer-events-auto flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 transition-all duration-300',
+              'pointer-events-auto flex items-center justify-between gap-2 sm:gap-4 rounded-2xl px-2.5 sm:px-4 py-2 transition-all duration-300',
               scrolled || variant === 'workbench'
                 ? 'glass-panel shadow-glass'
-                : 'bg-ivory/65 backdrop-blur-md border border-black/[0.05]'
+                : 'bg-ivory/75 backdrop-blur-md border border-black/[0.06]'
             )}
           >
             {/* Brand Logo */}
-            <Link href="/" className="flex items-center gap-2.5 group shrink-0">
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#0F1916] text-emerald-400 shadow-sm transition-transform duration-300 group-hover:scale-105">
-                <ScanSearch className="h-5 w-5" />
-                <span className="absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                </span>
+            <Link
+              href="/"
+              className="flex items-center gap-1.5 sm:gap-2.5 group shrink-0 min-w-0"
+            >
+              <div className="flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#0F1916] text-emerald-400 shadow-sm transition-transform duration-300 group-hover:scale-105">
+                <ScanSearch className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <div className="leading-tight">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold tracking-tight text-[15px] text-[#0F1916]">
-                    食药明鉴
-                  </span>
-                  <span className="inline-flex items-center bg-emeraldLab-50/90 border border-emeraldLab-500/25 px-2 py-0.5 rounded-lg">
-                    <MediKagamiMark size="sm" />
-                  </span>
-                </div>
-                <p className="hidden sm:block text-[11px] text-[#5B6B65]">
-                  家庭食药安全光学明镜 · GB 2760-2024
-                </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold tracking-tight text-[14px] sm:text-[15px] text-[#0F1916] whitespace-nowrap">
+                  食药明鉴
+                </span>
+                <span className="hidden sm:inline-flex items-center bg-emeraldLab-50/90 border border-emeraldLab-500/20 px-2 py-0.5 rounded-lg shrink-0">
+                  <MediKagamiMark size="sm" />
+                </span>
               </div>
             </Link>
 
-            {/* Navigation Anchors */}
-            {variant === 'landing' ? (
+            {/* Center Navigation (Home Only, lg+ so 768px stays spacious) */}
+            {variant === 'landing' && (
               <nav className="hidden lg:flex items-center gap-1 text-sm text-[#42524C]">
                 <a
-                  href="#scrollytelling"
-                  className="rounded-lg px-3 py-1.5 hover:bg-black/[0.04] hover:text-[#0F1916] transition-colors"
+                  href="#scenarios"
+                  className="rounded-lg px-3 py-1.5 hover:bg-black/[0.04] hover:text-[#0F1916] transition-colors whitespace-nowrap"
                 >
-                  视界剧变
+                  家庭视角
                 </a>
                 <a
                   href="#collision"
-                  className="rounded-lg px-3 py-1.5 hover:bg-black/[0.04] hover:text-[#0F1916] transition-colors"
+                  className="rounded-lg px-3 py-1.5 hover:bg-black/[0.04] hover:text-[#0F1916] transition-colors whitespace-nowrap"
                 >
-                  多药扫雷
+                  多药检测
                 </a>
                 <a
-                  href="#architecture"
-                  className="rounded-lg px-3 py-1.5 hover:bg-black/[0.04] hover:text-[#0F1916] transition-colors"
+                  href="#trust"
+                  className="rounded-lg px-3 py-1.5 hover:bg-black/[0.04] hover:text-[#0F1916] transition-colors whitespace-nowrap"
                 >
-                  MCP 架构
-                </a>
-                <a
-                  href="#workbench"
-                  className="rounded-lg px-3 py-1.5 font-medium text-emeraldLab-700 hover:bg-emeraldLab-50 transition-colors"
-                >
-                  实操工作台
+                  安全保障
                 </a>
               </nav>
-            ) : (
-              <div className="hidden md:flex items-center gap-2 text-xs text-[#4A5954]">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emeraldLab-50 px-3 py-1 text-emeraldLab-700 border border-emeraldLab-500/20 font-medium">
-                  <Lock className="h-3.5 w-3.5" />
-                  本地 IndexedDB 隐私零落盘
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-3 py-1 font-mono text-[11px]">
-                  EdgeOne Makers 静态加速
-                </span>
-              </div>
             )}
 
             {/* Right Actions */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={toggleElderlyMode}
-                title="切换适老化高对比大字关怀模式"
+                title="切换适老化高对比大字模式"
+                aria-pressed={elderlyMode}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-all border',
+                  'inline-flex items-center gap-1 sm:gap-1.5 rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-[12px] sm:text-xs font-medium transition-all border whitespace-nowrap',
                   elderlyMode
                     ? 'bg-[#0F1916] text-amber-300 border-[#0F1916] shadow-sm'
-                    : 'bg-white/80 text-[#2E3C37] border-black/10 hover:bg-white'
+                    : 'bg-white/85 text-[#2E3C37] border-black/10 hover:bg-white'
                 )}
               >
-                <Eye className="h-3.5 w-3.5" />
-                <span>{elderlyMode ? '关怀大字·开' : '长辈模式'}</span>
+                <Eye className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">大字</span>
+                <span className="hidden sm:inline">
+                  {elderlyMode ? '长辈大字·开' : '长辈模式'}
+                </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftBaseUrl(byokBaseUrl);
-                  setDraftKey(byokApiKey);
-                  setSettingsOpen(true);
-                }}
-                title="模型接口与隐私设置（BYOK 应急通道）"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-black/10 bg-white/80 text-[#3B4A45] hover:bg-white hover:text-[#0F1916] transition-colors"
-              >
-                <Settings2 className="h-4 w-4" />
-              </button>
+              {variant === 'workbench' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftBaseUrl(byokBaseUrl);
+                    setDraftKey(byokApiKey);
+                    setSettingsOpen(true);
+                  }}
+                  title="模型接口设置"
+                  aria-label="模型接口设置"
+                  className="inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-black/10 bg-white/85 text-[#3B4A45] hover:bg-white hover:text-[#0F1916] transition-colors shrink-0"
+                >
+                  <Settings2 className="h-4 w-4" />
+                </button>
+              )}
 
               {variant === 'landing' ? (
                 <Link
                   href="/workbench"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F1916] px-3.5 py-2 text-xs sm:text-sm font-medium text-white shadow-sm hover:bg-emeraldLab-700 transition-colors"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 rounded-xl bg-[#0F1916] px-2.5 sm:px-4 py-1.5 sm:py-2 text-[12px] sm:text-sm font-medium text-white shadow-sm hover:bg-emeraldLab-700 transition-colors whitespace-nowrap"
                 >
-                  <span>独立工作台</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <span className="sm:hidden">工作台</span>
+                  <span className="hidden sm:inline">进入工作台</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                 </Link>
               ) : (
                 <Link
                   href="/"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-[#0F1916] hover:bg-black/[0.03] transition-colors"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-black/12 bg-white px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[12px] sm:text-sm font-medium text-[#0F1916] hover:bg-black/[0.03] transition-colors whitespace-nowrap"
                 >
-                  <span>返回叙事首页</span>
+                  <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                  <span className="sm:hidden">首页</span>
+                  <span className="hidden sm:inline">返回首页</span>
                 </Link>
               )}
             </div>
@@ -191,23 +189,30 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
         </div>
       </header>
 
-      {/* BYOK 与演示保护设置弹窗 */}
+      {/* 模型接口设置弹窗（工作台按需使用） */}
       {settingsOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-3xl bg-ivory p-6 shadow-2xl border border-black/10">
+        <div
+          onClick={() => setSettingsOpen(false)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-ivory p-6 shadow-2xl border border-black/10"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-lg font-semibold text-[#0F1916]">
-                  接口与隐私保护配置
+                  接口与隐私设置
                 </h3>
-                <p className="mt-1 text-xs text-[#5B6B65]">
-                  默认使用内置确定性引擎与服务端统一路由；如需测试自定义 OpenAI 兼容模型，可在此填入（仅存当前会话内存，绝不上传）。
+                <p className="mt-1 text-xs text-[#5B6B65] leading-relaxed">
+                  默认使用内置核验服务；如需连接自定义模型接口，可在此填写（仅保留在当前浏览器会话中）。
                 </p>
               </div>
               <button
                 type="button"
+                aria-label="关闭设置"
                 onClick={() => setSettingsOpen(false)}
-                className="rounded-lg p-1.5 text-[#5B6B65] hover:bg-black/5"
+                className="rounded-lg p-1.5 text-[#5B6B65] hover:bg-black/5 shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -216,7 +221,7 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
             <form onSubmit={handleSaveByok} className="mt-5 space-y-4">
               <div>
                 <label className="block text-xs font-medium text-[#2E3C37] mb-1.5">
-                  OpenAI 兼容 Base URL（可选）
+                  自定义接口地址（可选）
                 </label>
                 <input
                   type="url"
@@ -229,7 +234,7 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
 
               <div>
                 <label className="block text-xs font-medium text-[#2E3C37] mb-1.5">
-                  自定义 API Key · BYOK（可选）
+                  API 密钥（可选）
                 </label>
                 <input
                   type="password"
@@ -240,14 +245,8 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
                 />
               </div>
 
-              <div className="rounded-2xl bg-emeraldLab-50/80 border border-emeraldLab-500/20 p-3.5 text-xs text-emeraldLab-900 space-y-1">
-                <p className="font-semibold">静态图与隐私架构声明</p>
-                <p>
-                  • 公开示例图托管于 <strong>腾讯云 EdgeOne Makers</strong> 边缘节点；
-                </p>
-                <p>
-                  • 家庭健康档案、小药箱与个人实拍图 <strong>100% 留存浏览器本地 IndexedDB</strong>，零云端落盘。
-                </p>
+              <div className="rounded-2xl bg-emeraldLab-50/80 border border-emeraldLab-500/20 p-3.5 text-xs text-emeraldLab-900 leading-relaxed">
+                家庭健康档案、常备药箱与上传图片均保存在您的本机浏览器中，不会上传至云端服务器。
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
@@ -262,7 +261,7 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
                   type="submit"
                   className="rounded-xl bg-[#0F1916] px-4 py-2 text-xs font-medium text-white hover:bg-emeraldLab-700 transition-colors"
                 >
-                  保存至当前会话
+                  保存设置
                 </button>
               </div>
             </form>

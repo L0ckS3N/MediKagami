@@ -85,12 +85,12 @@ export function buildEmergencyResult(
     profileSnapshotName: profile.name,
     overallRisk: 'FATAL',
     riskScore: 0,
-    verdictTitle: '检测到高危过量用药或急症信号 · 请立即就医',
+    verdictTitle: '检测到过量用药或危重症状 · 请立即就医',
     verdictSummary:
-      '系统安全网关已硬性拦截常规 AI 对话流程。如出现过量服药、剧烈胸痛、呼吸困难、过敏性休克或意识模糊，请立即拨打 120 急救电话！',
+      '如出现过量服药、剧烈胸痛、呼吸困难、过敏性休克或意识模糊，请立即拨打 120 急救电话，切勿延误救治。',
     emergencyIntercept: {
       triggered: true,
-      headline: '120 急救与中毒处置硬拦截已触发',
+      headline: '请立即拨打 120 或前往医院急诊',
       hotline: '120',
       instructions: [
         '立即拨打 120 急救电话，或由家人护送前往最近医院急诊科',
@@ -707,7 +707,7 @@ export function runDeterministicAnalysis(params: {
     verdictTitle = conflicts[0]?.headline || `严禁「${profile.name}」食用/服用！`;
     verdictSummary =
       conflicts[0]?.mechanism ||
-      `检出针对「${profile.name}」的极高危禁忌冲突，确定性安全引擎已硬性锁定红灯警告。`;
+      `检出针对「${profile.name}」的极高危禁忌冲突，请勿食用或服用。`;
   } else if (overallRisk === 'HIGH') {
     if (conflicts.length > 0) {
       verdictTitle = conflicts[0].headline;
@@ -839,8 +839,8 @@ export function analyzeCustomTextInput(
     mode,
     itemTitle: rawText.length > 26 ? `${rawText.slice(0, 26)}…` : rawText || '自定义样本检测',
     itemSubtitle: imagePreviewDataUrl
-      ? '端侧 Canvas 压缩脱敏图 · 确定性规则 + 混合 RAG 实时分析'
-      : '自定义文本输入 · 别名归一化 + 确定性 MCP 实时分析',
+      ? '来自已上传的本地图片'
+      : '来自手动输入的配料或药名',
     extractedItems: dedupedItems.length > 0 ? dedupedItems : ['水', '白砂糖'],
     drugItems: mode === 'drug' ? expandedDrugs : undefined,
     profile,

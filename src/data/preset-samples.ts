@@ -5,8 +5,8 @@ export const PRESET_SAMPLES: PresetSample[] = [
     id: 'sample-grapefruit-soda',
     mode: 'food',
     title: '鲜榨红西柚气泡饮',
-    subtitle: '食药跨界冲突高光案例 · 切「慢病爷爷」秒变红灯',
-    tag: '食药联动',
+    subtitle: '含红西柚浓缩汁与果葡糖浆',
+    tag: '食药冲突',
     badgeColor: 'rose',
     edgeOneFile: 'grapefruit-soda.webp',
     palette: {
@@ -37,8 +37,8 @@ export const PRESET_SAMPLES: PresetSample[] = [
     id: 'sample-yolk-pie',
     mode: 'food',
     title: '法式夹心蛋黄派（旧标）',
-    subtitle: '含 GB 2760-2024 禁用脱氢乙酸钠 + 酒精 + 花生痕量',
-    tag: '新国标 + 过敏',
+    subtitle: '含脱氢乙酸钠、酒精及花生痕量',
+    tag: '新国标 · 过敏',
     badgeColor: 'rose',
     edgeOneFile: 'yolk-pie.webp',
     palette: {
@@ -77,9 +77,9 @@ export const PRESET_SAMPLES: PresetSample[] = [
   {
     id: 'sample-boba-tea',
     mode: 'food',
-    title: '网红“轻负担”黑糖波波乳茶',
-    subtitle: '号称轻负担实则高糖高脂高钠 · 多视角差异对比',
-    tag: '控糖排雷',
+    title: '“轻负担”黑糖波波乳茶',
+    subtitle: '含植脂末、黑糖糖浆与代糖',
+    tag: '高糖留意',
     badgeColor: 'amber',
     edgeOneFile: 'boba-tea.webp',
     palette: {
@@ -109,9 +109,9 @@ export const PRESET_SAMPLES: PresetSample[] = [
   {
     id: 'sample-cold-meds',
     mode: 'drug',
-    title: '999 感冒灵颗粒 + 泰诺酚麻美敏片',
-    subtitle: '多药同服经典杀手① · 对乙酰氨基酚叠加过量伤肝',
-    tag: '成分叠加极危',
+    title: '999 感冒灵颗粒 + 泰诺',
+    subtitle: '常见复方感冒药组合检测',
+    tag: '成分叠加',
     badgeColor: 'rose',
     edgeOneFile: 'cold-meds.webp',
     palette: {
@@ -121,8 +121,8 @@ export const PRESET_SAMPLES: PresetSample[] = [
       accent: '#0D7A5A',
     },
     packagingMeta: {
-      brandMark: 'OTC · 双药扫雷',
-      netWeight: '复方感冒药 × 2 盒',
+      brandMark: 'OTC · 复方感冒药',
+      netWeight: '2 盒对照',
       highlightLine: '999感冒灵 (200mg) + 泰诺 (325mg)',
       barcode: '国药准字Z44021940',
     },
@@ -146,9 +146,9 @@ export const PRESET_SAMPLES: PresetSample[] = [
   {
     id: 'sample-cefixime-huoxiang',
     mode: 'drug',
-    title: '头孢克肟分散片 + 藿香正气水',
-    subtitle: '多药同服经典杀手② · 致命双硫仑样反应警报',
-    tag: '致命双硫仑',
+    title: '头孢克肟 + 藿香正气水',
+    subtitle: '头孢类抗生素与含醇中成药检测',
+    tag: '用药禁忌',
     badgeColor: 'rose',
     edgeOneFile: 'cefixime-huoxiang.webp',
     palette: {
@@ -158,7 +158,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
       accent: '#D92D20',
     },
     packagingMeta: {
-      brandMark: 'Rx + OTC 碰撞',
+      brandMark: '处方药 + OTC',
       netWeight: '抗生素 + 含醇中成药',
       highlightLine: '头孢菌素类 × 乙醇 (40%~50%)',
       barcode: '国药准字H20051289',
@@ -184,8 +184,8 @@ export const PRESET_SAMPLES: PresetSample[] = [
     id: 'sample-clean-oatmilk',
     mode: 'food',
     title: '零添加有机纯燕麦奶',
-    subtitle: '干净配料表正向样本 · 全家绿灯安全推荐',
-    tag: '全家绿灯',
+    subtitle: '配料精简的日常植物饮品',
+    tag: '配料干净',
     badgeColor: 'emerald',
     edgeOneFile: 'clean-oatmilk.webp',
     palette: {

@@ -5,18 +5,16 @@ import { FamilyScrollytelling } from '@/components/landing/FamilyScrollytelling'
 import { DrugCollisionStage } from '@/components/landing/DrugCollisionStage';
 import { ArchitectureBento } from '@/components/landing/ArchitectureBento';
 import { FooterSection } from '@/components/landing/FooterSection';
-import { WorkbenchShell } from '@/components/workbench/WorkbenchShell';
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-alabaster text-[#0F1916]">
+    <div className="min-h-screen bg-alabaster text-[#0F1916] flex flex-col">
       <Navbar variant="landing" />
-      <main>
+      <main className="flex-1">
         <HeroParallax />
         <FamilyScrollytelling />
         <DrugCollisionStage />
         <ArchitectureBento />
-        <WorkbenchShell embedded />
       </main>
       <FooterSection />
     </div>
