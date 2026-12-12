@@ -114,6 +114,41 @@ export interface PresetSample {
   defaultFocusProfileId?: string;
 }
 
+export type AiRuntimeMode = 'live-ai' | 'demo-protection' | 'guest-deterministic';
+
+export interface QualityRejection {
+  rejected: true;
+  imageQuality: 'blurry' | 'glare' | 'irrelevant' | 'unreadable';
+  reason: string;
+  retakeTips: string[];
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string | null;
+  displayName: string;
+  role: 'user' | 'demo' | 'admin';
+  dailyAiLimit: number;
+  createdAt: number;
+}
+
+export interface UserQuotaInfo {
+  usedToday: number;
+  limit: number;
+  remaining: number;
+  globalUsedToday: number;
+  globalLimit: number;
+  dateKey: string;
+}
+
+export interface ByokConfig {
+  baseUrl: string;
+  apiKey: string;
+  visionModel?: string;
+  chatModel?: string;
+}
+
 export interface AnalysisResult {
   id: string;
   timestamp: number;
@@ -132,6 +167,7 @@ export interface AnalysisResult {
     instructions: string[];
     hotline: string;
   };
+  qualityRejection?: QualityRejection;
   ingredients: ParsedIngredient[];
   conflicts: ConflictLink[];
   nutrition?: NutritionFacts;
@@ -145,6 +181,9 @@ export interface AnalysisResult {
   }>;
   aiRecommendations: string[];
   saferAlternatives: string[];
+  aiInsight?: string;
+  runtimeMode?: AiRuntimeMode;
+  runtimeNotice?: string;
   mcpTrace: McpTraceStep[];
   ragReferences: RagReference[];
   deterministicOverrideApplied: boolean;
@@ -166,4 +205,6 @@ export interface LocalHistoryRecord {
   overallRisk: RiskLevel;
   thumbnailDataUrl?: string; // 仅存本地 IndexedDB，绝不上传云端
   sampleId?: string;
+  summary?: string;
+  source?: 'local' | 'cloud';
 }

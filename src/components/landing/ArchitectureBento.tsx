@@ -21,9 +21,9 @@ const HIGHLIGHTS = [
   },
   {
     icon: Lock,
-    title: '家庭隐私只留本机',
+    title: '端云分层，原图不出端',
     description:
-      '成员健康档案、在服药箱与实拍图片均保存在本机浏览器，上传前支持手动涂抹遮蔽姓名等敏感信息。',
+      '登录后家庭档案与常备药箱自动跨端同步；您上传的实拍包装与药盒原图仅在浏览器压缩涂抹，绝不落盘云端服务器。',
     accent: 'bg-amber-50 text-amber-800 border-amber-200',
   },
   {

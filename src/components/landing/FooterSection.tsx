@@ -27,7 +27,7 @@ export function FooterSection() {
         <div className="flex flex-col sm:items-end gap-3 text-xs text-[#5B6B65]">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emeraldLab-50 px-3 py-1 text-emeraldLab-700 border border-emeraldLab-500/20 font-medium">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            <span>家庭数据仅存本机 · 保护个人隐私</span>
+            <span>实拍原图仅留本机 · 端云分层护隐私</span>
           </span>
           <div className="flex items-center gap-5">
             <Link href="/" className="hover:text-[#0F1916] transition-colors">

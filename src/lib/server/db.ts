@@ -1,0 +1,315 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __medikagamiSqliteDb: DatabaseSync | undefined;
+  // eslint-disable-next-line no-var
+  var __medikagamiSqlitePath: string | undefined;
+}
+
+const DEFAULT_DEMO_USER_ID = 'user-demo-judge';
+
+export function getTodayDateKey(now: Date = new Date()): string {
+  // 按 UTC+8（北京时间）自然日统计每日调用额度
+  const cstMs = now.getTime() + 8 * 60 * 60 * 1000;
+  const cstDate = new Date(cstMs);
+  const y = cstDate.getUTCFullYear();
+  const m = String(cstDate.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(cstDate.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function hashPasswordScrypt(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPasswordScrypt(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hashHex] = parts;
+  const expectedBuf = Buffer.from(hashHex, 'hex');
+  const actualBuf = crypto.scryptSync(password, salt, 64);
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
+
+function resolveDatabasePath(): string {
+  if (globalThis.__medikagamiSqlitePath) {
+    return globalThis.__medikagamiSqlitePath;
+  }
+  const envPath = process.env.DATABASE_PATH?.trim();
+  if (envPath) return envPath;
+  return path.join(process.cwd(), 'data', 'medikagami.db');
+}
+
+function initializeSchema(db: DatabaseSync, isMemory: boolean): void {
+  if (!isMemory) {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      email TEXT UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      daily_ai_limit INTEGER NOT NULL DEFAULT 20,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      user_agent TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+
+    CREATE TABLE IF NOT EXISTS family_profiles (
+      id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      role_label TEXT NOT NULL,
+      age INTEGER NOT NULL,
+      avatar_emoji TEXT NOT NULL DEFAULT '🙂',
+      accent_color TEXT NOT NULL DEFAULT '#0F766E',
+      conditions_json TEXT NOT NULL DEFAULT '[]',
+      allergens_json TEXT NOT NULL DEFAULT '[]',
+      daily_limits_json TEXT NOT NULL,
+      summary_note TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS medications (
+      id TEXT NOT NULL,
+      profile_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      brand_name TEXT NOT NULL,
+      active_ingredients_json TEXT NOT NULL DEFAULT '[]',
+      dosage_note TEXT NOT NULL DEFAULT '',
+      schedule_hint TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, id),
+      FOREIGN KEY (user_id, profile_id) REFERENCES family_profiles(user_id, id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_medications_profile ON medications(user_id, profile_id);
+
+    CREATE TABLE IF NOT EXISTS scan_history (
+      id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      item_title TEXT NOT NULL,
+      profile_name TEXT NOT NULL,
+      overall_risk TEXT NOT NULL,
+      sample_id TEXT,
+      summary TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_scan_history_user_time ON scan_history(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ai_usage_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT,
+      ip_address TEXT NOT NULL,
+      endpoint TEXT NOT NULL,
+      runtime_mode TEXT NOT NULL,
+      date_key TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_user_date ON ai_usage_logs(user_id, date_key);
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_date ON ai_usage_logs(date_key);
+  `);
+}
+
+export function seedStarterProfilesForUser(db: DatabaseSync, userId: string): void {
+  const existingCount = db
+    .prepare('SELECT COUNT(*) as cnt FROM family_profiles WHERE user_id = ?')
+    .get(userId) as { cnt: number } | undefined;
+
+  if (existingCount && existingCount.cnt > 0) return;
+
+  const now = Date.now();
+  const insertProfile = db.prepare(`
+    INSERT INTO family_profiles (
+      id, user_id, name, role_label, age, avatar_emoji, accent_color,
+      conditions_json, allergens_json, daily_limits_json, summary_note,
+      sort_order, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertMed = db.prepare(`
+    INSERT INTO medications (
+      id, profile_id, user_id, brand_name, active_ingredients_json,
+      dosage_note, schedule_hint, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  db.exec('BEGIN');
+  try {
+    DEFAULT_FAMILY_PROFILES.forEach((profile, index) => {
+      insertProfile.run(
+        profile.id,
+        userId,
+        profile.name,
+        profile.roleLabel,
+        profile.age,
+        profile.avatarEmoji,
+        profile.accentColor,
+        JSON.stringify(profile.conditions),
+        JSON.stringify(profile.allergens),
+        JSON.stringify(profile.dailyLimits),
+        profile.summaryNote,
+        index,
+        now,
+        now
+      );
+
+      for (const med of profile.medications) {
+        insertMed.run(
+          med.id,
+          profile.id,
+          userId,
+          med.brandName,
+          JSON.stringify(med.activeIngredients),
+          med.dosageNote,
+          med.scheduleHint,
+          now
+        );
+      }
+    });
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export function ensureDemoUserSeeded(db: DatabaseSync): string {
+  const existing = db
+    .prepare('SELECT id FROM users WHERE username = ?')
+    .get('demo') as { id: string } | undefined;
+
+  if (existing?.id) {
+    seedStarterProfilesForUser(db, existing.id);
+    return existing.id;
+  }
+
+  const now = Date.now();
+  const demoPassword = process.env.DEMO_USER_PASSWORD?.trim() || 'MediKagami2026!';
+  const demoLimit = Math.max(
+    5,
+    Number.parseInt(process.env.DEMO_DAILY_AI_LIMIT || '30', 10) || 30
+  );
+
+  db.prepare(`
+    INSERT INTO users (
+      id, username, email, display_name, password_hash, role, daily_ai_limit, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    DEFAULT_DEMO_USER_ID,
+    'demo',
+    'demo@medikagami.local',
+    '评委体验账号',
+    hashPasswordScrypt(demoPassword),
+    'demo',
+    demoLimit,
+    now,
+    now
+  );
+
+  seedStarterProfilesForUser(db, DEFAULT_DEMO_USER_ID);
+  return DEFAULT_DEMO_USER_ID;
+}
+
+export function getDb(): DatabaseSync {
+  const targetPath = resolveDatabasePath();
+  if (
+    globalThis.__medikagamiSqliteDb &&
+    globalThis.__medikagamiSqlitePath === targetPath
+  ) {
+    return globalThis.__medikagamiSqliteDb;
+  }
+
+  const isMemory = targetPath === ':memory:';
+  if (!isMemory) {
+    const dir = path.dirname(targetPath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  }
+
+  const db = new DatabaseSync(targetPath);
+  initializeSchema(db, isMemory);
+  if (process.env.ENABLE_DEMO_LOGIN !== 'false') {
+    ensureDemoUserSeeded(db);
+  }
+
+  globalThis.__medikagamiSqliteDb = db;
+  globalThis.__medikagamiSqlitePath = targetPath;
+  return db;
+}
+
+export function getDbStats(): {
+  path: string;
+  usersCount: number;
+  profilesCount: number;
+  historyCount: number;
+} {
+  const db = getDb();
+  const usersCount = (
+    db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number }
+  ).cnt;
+  const profilesCount = (
+    db.prepare('SELECT COUNT(*) as cnt FROM family_profiles').get() as { cnt: number }
+  ).cnt;
+  const historyCount = (
+    db.prepare('SELECT COUNT(*) as cnt FROM scan_history').get() as { cnt: number }
+  ).cnt;
+
+  return {
+    path: resolveDatabasePath() === ':memory:' ? ':memory:' : 'sqlite-local',
+    usersCount,
+    profilesCount,
+    historyCount,
+  };
+}
+
+/**
+ * 仅供 Vitest 自动化测试重置独立内存数据库使用
+ */
+export function resetDatabaseForTests(customPath = ':memory:'): DatabaseSync {
+  if (globalThis.__medikagamiSqliteDb) {
+    try {
+      globalThis.__medikagamiSqliteDb.close();
+    } catch {
+      // ignore close errors
+    }
+  }
+  globalThis.__medikagamiSqliteDb = undefined;
+  globalThis.__medikagamiSqlitePath = customPath;
+  return getDb();
+}

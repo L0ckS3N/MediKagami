@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Lock, Pill, Plus, Trash2, UserPlus, X } from 'lucide-react';
+import { Cloud, Lock, Pill, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import type { ActiveMedication, FamilyProfile } from '@/types/medilens';
 import { useMediLensStore } from '@/store/useMediLensStore';
 import { cn } from '@/lib/utils';
@@ -60,6 +60,8 @@ const ALLERGEN_OPTIONS = ['花生蛋白', '食用酒精', '牛奶', '坚果', '�
 
 export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   const {
+    user,
+    openAuthModal,
     profiles,
     activeProfileId,
     setActiveProfileId,
@@ -182,8 +184,27 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
             <div className="flex items-start justify-between gap-3 pb-4 border-b border-black/10">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-xs text-emeraldLab-700 font-medium">
-                  <Lock className="h-3.5 w-3.5 shrink-0" />
-                  <span>仅保存在本机浏览器，不上传云端</span>
+                  {user ? (
+                    <>
+                      <Cloud className="h-3.5 w-3.5 shrink-0" />
+                      <span>已同步至账号「{user.displayName}」（原图仍仅留本机）</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <span>当前仅存本机</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          openAuthModal('登录后即可将家庭健康档案与常备药箱云端多端同步。');
+                        }}
+                        className="ml-1 underline font-semibold hover:text-emeraldLab-900"
+                      >
+                        登录云同步
+                      </button>
+                    </>
+                  )}
                 </div>
                 <h3 className="mt-1 text-lg sm:text-xl font-bold text-[#0F1916]">
                   家庭档案与常备药箱
