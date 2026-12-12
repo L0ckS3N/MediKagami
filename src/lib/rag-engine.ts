@@ -31,8 +31,9 @@ export interface RagHit {
   doc: RagDocument;
   bm25Score: number;
   exactScore: number;
+  vectorScore?: number;
   rrfScore: number;
-  matchedChannel: 'exact+bm25' | 'bm25' | 'exact';
+  matchedChannel: 'exact+bm25+vector' | 'exact+bm25' | 'bm25+vector' | 'bm25' | 'exact' | 'vector';
 }
 
 export interface RagSearchResponse {
@@ -42,7 +43,14 @@ export interface RagSearchResponse {
   rejectedLowConfidence: boolean;
   corpusSize: number;
   elapsedMs: number;
+  vectorUsed?: boolean;
+  vectorTimedOut?: boolean;
 }
+
+export type RagVectorScorer = (
+  query: string,
+  candidates: RagDocument[]
+) => Promise<Map<string, number>>;
 
 /**
  * 中英文混合分词器（词元 + 中文 2-gram 切分），零外部依赖，极低内存，专为 2C4G 轻量环境优化
@@ -357,6 +365,171 @@ class HybridRagEngine {
       rejectedLowConfidence: hits.length === 0,
       corpusSize: this.docs.length,
       elapsedMs: Number((performance.now() - t0).toFixed(2)),
+    };
+  }
+
+  /**
+   * 异步三路混合检索（精确别名通道 + 中文 2-gram BM25 + 可选语义向量余弦相似度 RRF 融合）
+   * 若语义向量超时或异常，自动在 timeoutMs 内无感降级为纯精确+BM25 检索，永不阻塞主流程。
+   */
+  public async searchHybridAsync(
+    query: string,
+    options?: {
+      topK?: number;
+      categories?: RagCorpusCategory[];
+      minBm25Threshold?: number;
+      minVectorThreshold?: number;
+      vectorScorer?: RagVectorScorer | null;
+      timeoutMs?: number;
+    }
+  ): Promise<RagSearchResponse> {
+    const t0 = performance.now();
+    const topK = options?.topK ?? 5;
+    const minVectorThreshold = options?.minVectorThreshold ?? 0.58;
+    const timeoutMs = options?.timeoutMs ?? 1800;
+
+    // 先跑极速词法检索作为底座（取 top 12 供向量重排，或全量候选）
+    const lexicalRes = this.search(query, {
+      topK: Math.max(topK * 3, 12),
+      categories: options?.categories,
+      minBm25Threshold: options?.minBm25Threshold,
+    });
+
+    if (!options?.vectorScorer) {
+      return {
+        ...lexicalRes,
+        hits: lexicalRes.hits.slice(0, topK),
+        vectorUsed: false,
+        vectorTimedOut: false,
+      };
+    }
+
+    const allowedCategories = options?.categories
+      ? new Set(options.categories)
+      : null;
+    const candidateDocs =
+      lexicalRes.hits.length >= topK
+        ? lexicalRes.hits.map((h) => h.doc)
+        : this.docs
+            .filter((d) => !allowedCategories || allowedCategories.has(d.category))
+            .slice(0, 48);
+
+    let vectorScores: Map<string, number> | null = null;
+    let vectorTimedOut = false;
+
+    try {
+      const timeoutPromise = new Promise<null>((resolve) => {
+        setTimeout(() => {
+          vectorTimedOut = true;
+          resolve(null);
+        }, timeoutMs);
+      });
+      vectorScores = await Promise.race([
+        options.vectorScorer(lexicalRes.normalizedQuery || query, candidateDocs),
+        timeoutPromise,
+      ]);
+    } catch {
+      vectorScores = null;
+    }
+
+    if (!vectorScores || vectorScores.size === 0) {
+      return {
+        ...lexicalRes,
+        hits: lexicalRes.hits.slice(0, topK),
+        vectorUsed: false,
+        vectorTimedOut,
+        elapsedMs: Number((performance.now() - t0).toFixed(2)),
+      };
+    }
+
+    // 3 路 RRF 融合：Lexical RRF + Semantic Vector Rank
+    const vectorRanked = candidateDocs
+      .map((doc) => ({ doc, score: vectorScores?.get(doc.id) ?? 0 }))
+      .filter((item) => item.score >= minVectorThreshold)
+      .sort((a, b) => b.score - a.score);
+
+    const rrfK = 60;
+    const mergedMap = new Map<
+      string,
+      {
+        doc: RagDocument;
+        bm25Score: number;
+        exactScore: number;
+        vectorScore: number;
+        fusedRaw: number;
+      }
+    >();
+
+    lexicalRes.hits.forEach((hit, rank) => {
+      mergedMap.set(hit.doc.id, {
+        doc: hit.doc,
+        bm25Score: hit.bm25Score,
+        exactScore: hit.exactScore,
+        vectorScore: vectorScores?.get(hit.doc.id) ?? 0,
+        fusedRaw: (hit.exactScore > 0 ? 1.35 : 1.0) / (rrfK + rank + 1),
+      });
+    });
+
+    vectorRanked.forEach((item, rank) => {
+      const existing = mergedMap.get(item.doc.id);
+      if (existing) {
+        existing.vectorScore = item.score;
+        existing.fusedRaw += 1.15 / (rrfK + rank + 1);
+      } else {
+        mergedMap.set(item.doc.id, {
+          doc: item.doc,
+          bm25Score: 0,
+          exactScore: 0,
+          vectorScore: item.score,
+          fusedRaw: 1.15 / (rrfK + rank + 1),
+        });
+      }
+    });
+
+    const maxFused = 1.35 / (rrfK + 1) + 1.15 / (rrfK + 1);
+    const hits: RagHit[] = Array.from(mergedMap.values())
+      .map((entry) => {
+        const normalizedRrf = Math.min(
+          0.99,
+          Number((entry.fusedRaw / maxFused).toFixed(2))
+        );
+        const hasLex = entry.exactScore > 0 || entry.bm25Score > 0;
+        const hasVec = entry.vectorScore >= minVectorThreshold;
+        const matchedChannel: RagHit['matchedChannel'] =
+          entry.exactScore > 0 && hasVec
+            ? 'exact+bm25+vector'
+            : entry.bm25Score > 0 && hasVec
+            ? 'bm25+vector'
+            : hasLex
+            ? entry.exactScore > 0 && entry.bm25Score > 0
+              ? 'exact+bm25'
+              : entry.exactScore > 0
+              ? 'exact'
+              : 'bm25'
+            : 'vector';
+
+        return {
+          doc: entry.doc,
+          bm25Score: entry.bm25Score,
+          exactScore: entry.exactScore,
+          vectorScore:
+            entry.vectorScore > 0 ? Number(entry.vectorScore.toFixed(3)) : undefined,
+          rrfScore: Math.max(normalizedRrf, entry.exactScore >= 1 ? 0.97 : normalizedRrf),
+          matchedChannel,
+        };
+      })
+      .sort((a, b) => b.rrfScore - a.rrfScore || (b.vectorScore ?? 0) - (a.vectorScore ?? 0))
+      .slice(0, topK);
+
+    return {
+      query,
+      normalizedQuery: lexicalRes.normalizedQuery,
+      hits,
+      rejectedLowConfidence: hits.length === 0,
+      corpusSize: this.docs.length,
+      elapsedMs: Number((performance.now() - t0).toFixed(2)),
+      vectorUsed: true,
+      vectorTimedOut: false,
     };
   }
 

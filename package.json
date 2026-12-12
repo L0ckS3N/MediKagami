@@ -4,6 +4,7 @@
   "private": true,
   "description": "食药明鉴 · MediKagami — 全国高校 AI Web 开发挑战赛（国赛）参赛作品",
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -12,12 +13,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.105",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "ai": "^7.1.5",
     "clsx": "^2.1.1",
     "dexie": "^4.0.11",
     "dexie-react-hooks": "^4.2.0",
     "framer-motion": "^12.4.7",
     "html-to-image": "^1.11.13",
+    "jsonrepair": "^3.15.0",
     "lucide-react": "^0.475.0",
     "next": "^15.2.4",
     "react": "^19.0.0",

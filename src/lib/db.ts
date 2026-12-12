@@ -1,16 +1,58 @@
 import Dexie, { type Table } from 'dexie';
-import type { FamilyProfile, LocalHistoryRecord } from '@/types/medilens';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
+import type {
+  AnalysisResult,
+  FamilyProfile,
+  LocalHistoryRecord,
+  McpTraceStep,
+} from '@/types/medilens';
+
+export interface PersistedChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  streaming?: boolean;
+  emergency?: boolean;
+  citations?: Array<{ code: string; title: string }>;
+  ics?: {
+    filename: string;
+    icsContent: string;
+  } | null;
+}
+
+export interface PersistedReportCacheRow {
+  key: string;
+  result: AnalysisResult;
+  steps: McpTraceStep[];
+  cachedAt: number;
+}
+
+export interface PersistedChatCacheRow {
+  key: string;
+  messages: PersistedChatMessage[];
+  updatedAt: number;
+}
+
+const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 天自动过期清理
+const MAX_CACHE_ENTRIES = 40;
 
 class MediLensDatabase extends Dexie {
   profiles!: Table<FamilyProfile, string>;
   history!: Table<LocalHistoryRecord, string>;
+  reportCache!: Table<PersistedReportCacheRow, string>;
+  chatCache!: Table<PersistedChatCacheRow, string>;
 
   constructor() {
     super('MediKagamiLocalPrivacyDB');
     this.version(1).stores({
       profiles: 'id, name, age',
       history: 'id, createdAt, mode, overallRisk',
+    });
+    this.version(2).stores({
+      profiles: 'id, name, age',
+      history: 'id, createdAt, mode, overallRisk',
+      reportCache: 'key, cachedAt',
+      chatCache: 'key, updatedAt',
     });
   }
 }
@@ -68,5 +110,125 @@ export async function loadHistoryFromDb(): Promise<LocalHistoryRecord[]> {
     return await db.history.orderBy('createdAt').reverse().limit(12).toArray();
   } catch {
     return [];
+  }
+}
+
+export async function loadReportCacheFromDb(): Promise<
+  Record<string, { result: AnalysisResult; steps: McpTraceStep[]; cachedAt: number }>
+> {
+  if (!db) return {};
+  try {
+    const cutoff = Date.now() - CACHE_TTL_MS;
+    const rows = await db.reportCache.toArray();
+    const expiredKeys: string[] = [];
+    const map: Record<
+      string,
+      { result: AnalysisResult; steps: McpTraceStep[]; cachedAt: number }
+    > = {};
+
+    for (const row of rows) {
+      if (row.cachedAt < cutoff) {
+        expiredKeys.push(row.key);
+      } else {
+        map[row.key] = {
+          result: row.result,
+          steps: row.steps,
+          cachedAt: row.cachedAt,
+        };
+      }
+    }
+
+    if (expiredKeys.length > 0) {
+      await db.reportCache.bulkDelete(expiredKeys);
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveReportCacheToDb(
+  key: string,
+  entry: { result: AnalysisResult; steps: McpTraceStep[]; cachedAt: number }
+): Promise<void> {
+  if (!db) return;
+  try {
+    await db.reportCache.put({
+      key,
+      result: entry.result,
+      steps: entry.steps,
+      cachedAt: entry.cachedAt,
+    });
+    const ordered = await db.reportCache.orderBy('cachedAt').reverse().toArray();
+    if (ordered.length > MAX_CACHE_ENTRIES) {
+      await db.reportCache.bulkDelete(
+        ordered.slice(MAX_CACHE_ENTRIES).map((r) => r.key)
+      );
+    }
+  } catch {
+    // ignore in private mode
+  }
+}
+
+export async function deleteReportCacheFromDb(key: string): Promise<void> {
+  if (!db) return;
+  try {
+    await db.reportCache.delete(key);
+  } catch {
+    // ignore
+  }
+}
+
+export async function loadChatCacheFromDb(): Promise<
+  Record<string, PersistedChatMessage[]>
+> {
+  if (!db) return {};
+  try {
+    const cutoff = Date.now() - CACHE_TTL_MS;
+    const rows = await db.chatCache.toArray();
+    const expiredKeys: string[] = [];
+    const map: Record<string, PersistedChatMessage[]> = {};
+
+    for (const row of rows) {
+      if (row.updatedAt < cutoff) {
+        expiredKeys.push(row.key);
+      } else {
+        // 清理意外刷新残留的 streaming 标志
+        map[row.key] = row.messages.map((m) => ({ ...m, streaming: false }));
+      }
+    }
+
+    if (expiredKeys.length > 0) {
+      await db.chatCache.bulkDelete(expiredKeys);
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveChatCacheToDb(
+  key: string,
+  messages: PersistedChatMessage[]
+): Promise<void> {
+  if (!db) return;
+  try {
+    if (messages.length === 0) {
+      await db.chatCache.delete(key);
+      return;
+    }
+    await db.chatCache.put({
+      key,
+      messages: messages.map((m) => ({ ...m, streaming: false })),
+      updatedAt: Date.now(),
+    });
+    const ordered = await db.chatCache.orderBy('updatedAt').reverse().toArray();
+    if (ordered.length > MAX_CACHE_ENTRIES) {
+      await db.chatCache.bulkDelete(
+        ordered.slice(MAX_CACHE_ENTRIES).map((r) => r.key)
+      );
+    }
+  } catch {
+    // ignore
   }
 }
