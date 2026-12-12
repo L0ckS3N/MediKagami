@@ -26,3 +26,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local SQLite database files (NEVER commit user data!)
+/data/
+*.db
+*.db-wal
+*.db-shm

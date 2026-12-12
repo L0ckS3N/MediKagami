@@ -1,0 +1,17 @@
+services:
+  medikagami:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: medikagami-web
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - NODE_ENV=production
+      - DATABASE_PATH=/app/data/medikagami.db
+    volumes:
+      - ./data:/app/data
