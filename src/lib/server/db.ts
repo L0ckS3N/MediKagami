@@ -5,9 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 
 declare global {
-  // eslint-disable-next-line no-var
   var __medikagamiSqliteDb: DatabaseSync | undefined;
-  // eslint-disable-next-line no-var
   var __medikagamiSqlitePath: string | undefined;
 }
 
@@ -143,6 +141,33 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean): void {
 
     CREATE INDEX IF NOT EXISTS idx_ai_usage_user_date ON ai_usage_logs(user_id, date_key);
     CREATE INDEX IF NOT EXISTS idx_ai_usage_date ON ai_usage_logs(date_key);
+
+    CREATE TABLE IF NOT EXISTS daily_meal_logs (
+      id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      date_key TEXT NOT NULL,
+      profile_id TEXT NOT NULL,
+      profile_name TEXT NOT NULL,
+      meal_slot TEXT NOT NULL,
+      title TEXT NOT NULL,
+      calories_kcal INTEGER NOT NULL,
+      energy_kj INTEGER NOT NULL,
+      protein_g REAL NOT NULL,
+      fat_g REAL NOT NULL,
+      carb_g REAL NOT NULL,
+      sugar_g REAL NOT NULL,
+      sodium_mg REAL NOT NULL,
+      fiber_g REAL NOT NULL DEFAULT 0,
+      portion_multiplier REAL NOT NULL DEFAULT 1,
+      items_json TEXT NOT NULL DEFAULT '[]',
+      overall_risk TEXT NOT NULL DEFAULT 'SAFE',
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_daily_meal_logs_user_date
+      ON daily_meal_logs(user_id, date_key, profile_id, created_at DESC);
   `);
 }
 

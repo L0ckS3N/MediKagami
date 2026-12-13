@@ -1,7 +1,10 @@
 import type {
   ActiveMedication,
+  DailyMealLogEntry,
   FamilyProfile,
   LocalHistoryRecord,
+  MealFoodItem,
+  MealSlot,
   RiskLevel,
   ScanMode,
 } from '@/types/medilens';
@@ -41,6 +44,27 @@ interface HistoryRow {
   created_at: number;
 }
 
+interface MealLogRow {
+  id: string;
+  date_key: string;
+  profile_id: string;
+  profile_name: string;
+  meal_slot: MealSlot;
+  title: string;
+  calories_kcal: number;
+  energy_kj: number;
+  protein_g: number;
+  fat_g: number;
+  carb_g: number;
+  sugar_g: number;
+  sodium_mg: number;
+  fiber_g: number;
+  portion_multiplier: number;
+  items_json: string;
+  overall_risk: RiskLevel;
+  created_at: number;
+}
+
 function safeJsonParse<T>(raw: string, fallback: T): T {
   try {
     return JSON.parse(raw) as T;
@@ -49,9 +73,44 @@ function safeJsonParse<T>(raw: string, fallback: T): T {
   }
 }
 
+const LEGACY_SQLITE_PROFILE_RENAMES: Array<{
+  id: string;
+  oldName: string;
+  newName: string;
+  newRoleLabel: string;
+}> = [
+  {
+    id: 'profile-self',
+    oldName: '控糖减脂的我',
+    newName: '青年',
+    newRoleLabel: '青年 · 控糖减脂',
+  },
+  {
+    id: 'profile-grandpa',
+    oldName: '慢病爷爷',
+    newName: '老人',
+    newRoleLabel: '老人 · 慢病在服药',
+  },
+  {
+    id: 'profile-baby',
+    oldName: '花生过敏宝宝',
+    newName: '儿童',
+    newRoleLabel: '儿童 · 过敏防护',
+  },
+];
+
 export function listUserProfiles(userId: string): FamilyProfile[] {
   const db = getDb();
   seedStarterProfilesForUser(db, userId);
+
+  const migrateStmt = db.prepare(`
+    UPDATE family_profiles
+    SET name = ?, role_label = ?
+    WHERE user_id = ? AND id = ? AND name = ?
+  `);
+  for (const item of LEGACY_SQLITE_PROFILE_RENAMES) {
+    migrateStmt.run(item.newName, item.newRoleLabel, userId, item.id, item.oldName);
+  }
 
   const profileRows = db
     .prepare(`
@@ -290,4 +349,137 @@ export function saveUserScanHistory(
   `).run(userId, userId);
 
   return listUserScanHistory(userId);
+}
+
+export function listUserMealLogs(
+  userId: string,
+  dateKey?: string,
+  limit = 80
+): DailyMealLogEntry[] {
+  const db = getDb();
+  const rows = (
+    dateKey
+      ? db
+          .prepare(`
+            SELECT id, date_key, profile_id, profile_name, meal_slot, title,
+                   calories_kcal, energy_kj, protein_g, fat_g, carb_g, sugar_g,
+                   sodium_mg, fiber_g, portion_multiplier, items_json, overall_risk, created_at
+            FROM daily_meal_logs
+            WHERE user_id = ? AND date_key = ?
+            ORDER BY created_at DESC
+            LIMIT ?
+          `)
+          .all(userId, dateKey, limit)
+      : db
+          .prepare(`
+            SELECT id, date_key, profile_id, profile_name, meal_slot, title,
+                   calories_kcal, energy_kj, protein_g, fat_g, carb_g, sugar_g,
+                   sodium_mg, fiber_g, portion_multiplier, items_json, overall_risk, created_at
+            FROM daily_meal_logs
+            WHERE user_id = ?
+            ORDER BY created_at DESC
+            LIMIT ?
+          `)
+          .all(userId, limit)
+  ) as unknown as MealLogRow[];
+
+  return rows.map((r) => ({
+    id: r.id,
+    dateKey: r.date_key,
+    profileId: r.profile_id,
+    profileName: r.profile_name,
+    mealSlot: r.meal_slot,
+    title: r.title,
+    caloriesKcal: r.calories_kcal,
+    energyKj: r.energy_kj,
+    proteinG: r.protein_g,
+    fatG: r.fat_g,
+    carbG: r.carb_g,
+    sugarG: r.sugar_g,
+    sodiumMg: r.sodium_mg,
+    fiberG: r.fiber_g,
+    portionMultiplier: r.portion_multiplier,
+    items: safeJsonParse<MealFoodItem[]>(r.items_json, []),
+    overallRisk: r.overall_risk,
+    createdAt: r.created_at,
+    source: 'cloud',
+  }));
+}
+
+/**
+ * 保存每日饮食热量打卡摘要（遵循隐私分级：绝不保存用户实拍原图）
+ */
+export function saveUserMealLog(
+  userId: string,
+  entry: Omit<DailyMealLogEntry, 'thumbnailDataUrl' | 'source'>
+): DailyMealLogEntry[] {
+  const db = getDb();
+  const createdAt = entry.createdAt ?? Date.now();
+
+  db.prepare(`
+    INSERT INTO daily_meal_logs (
+      id, user_id, date_key, profile_id, profile_name, meal_slot, title,
+      calories_kcal, energy_kj, protein_g, fat_g, carb_g, sugar_g,
+      sodium_mg, fiber_g, portion_multiplier, items_json, overall_risk, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, id) DO UPDATE SET
+      meal_slot = excluded.meal_slot,
+      title = excluded.title,
+      calories_kcal = excluded.calories_kcal,
+      energy_kj = excluded.energy_kj,
+      protein_g = excluded.protein_g,
+      fat_g = excluded.fat_g,
+      carb_g = excluded.carb_g,
+      sugar_g = excluded.sugar_g,
+      sodium_mg = excluded.sodium_mg,
+      fiber_g = excluded.fiber_g,
+      portion_multiplier = excluded.portion_multiplier,
+      items_json = excluded.items_json,
+      overall_risk = excluded.overall_risk
+  `).run(
+    entry.id,
+    userId,
+    entry.dateKey.slice(0, 16),
+    entry.profileId.slice(0, 64),
+    entry.profileName.slice(0, 32),
+    entry.mealSlot,
+    entry.title.slice(0, 80),
+    Math.max(0, Math.round(entry.caloriesKcal)),
+    Math.max(0, Math.round(entry.energyKj)),
+    Math.max(0, Number(entry.proteinG) || 0),
+    Math.max(0, Number(entry.fatG) || 0),
+    Math.max(0, Number(entry.carbG) || 0),
+    Math.max(0, Number(entry.sugarG) || 0),
+    Math.max(0, Number(entry.sodiumMg) || 0),
+    Math.max(0, Number(entry.fiberG) || 0),
+    Math.max(0.1, Math.min(5, Number(entry.portionMultiplier) || 1)),
+    JSON.stringify((entry.items ?? []).slice(0, 20)),
+    entry.overallRisk,
+    createdAt
+  );
+
+  // 每位用户云端最多保留最近 120 条打卡记录
+  db.prepare(`
+    DELETE FROM daily_meal_logs
+    WHERE user_id = ? AND id NOT IN (
+      SELECT id FROM daily_meal_logs
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+      LIMIT 120
+    )
+  `).run(userId, userId);
+
+  return listUserMealLogs(userId);
+}
+
+export function deleteUserMealLog(
+  userId: string,
+  logId: string
+): DailyMealLogEntry[] {
+  const db = getDb();
+  db.prepare('DELETE FROM daily_meal_logs WHERE user_id = ? AND id = ?').run(
+    userId,
+    logId
+  );
+  return listUserMealLogs(userId);
 }

@@ -6,6 +6,10 @@ import {
   expandDrugBrandToActives,
   runDeterministicAnalysis,
 } from '@/lib/deterministic-engine';
+import {
+  getProfileDailyCalorieLimit,
+  parseCustomMealText,
+} from '@/lib/meal-engine';
 import { getHybridRagEngine } from '@/lib/rag-engine';
 import { callMediKagamiMcpTool } from '@/mcp/client';
 import type {
@@ -14,6 +18,7 @@ import type {
   ByokConfig,
   FamilyProfile,
   McpTraceStep,
+  MealAnalysis,
   NutritionFacts,
   QualityRejection,
   ScanMode,
@@ -35,6 +40,7 @@ import {
 } from './security-gateway';
 import {
   extractPackagingFromImage,
+  normalizeExtractedMealAnalysis,
   normalizeExtractedNutrition,
 } from './vision-extractor';
 
@@ -102,8 +108,10 @@ export function planAutonomousMcpTools(params: {
   const joined = params.extractedItems.join(' ');
   const hasFoodDrugHint = FOOD_DRUG_TRIGGER_HINTS.some((kw) => joined.includes(kw));
 
-  if (params.mode === 'food') {
-    plan.push('query_gb2760_additive');
+  if (params.mode === 'food' || params.mode === 'meal') {
+    if (params.extractedItems.length > 0 || params.mode === 'food') {
+      plan.push('query_gb2760_additive');
+    }
     if (params.nutrition) {
       plan.push('calc_nutrition_nrv');
     }
@@ -167,12 +175,23 @@ function buildAiSynthesisPrompt(
   profile: FamilyProfile,
   injectionDetected: boolean
 ): { system: string; user: string } {
+  const isMeal = result.mode === 'meal' && Boolean(result.mealAnalysis);
   const system = [
     KAGAMINE_PERSONA_RULES,
     '',
-    '【本次报告解读任务】',
-    '1. 请以鏡音的口吻，结合当前家庭成员的年龄、慢病、过敏原与小药箱在服药物，用 120~200 字纯中文自然段落（1~2 段）给出最关键的风险提醒和实操建议。',
-    '2. 再次强调：严禁使用 **加粗**、### 标题、- 列表或任何 Markdown 符号，直接输出干净流畅的纯文本。',
+    isMeal
+      ? '【本次餐食热量与营养建议任务（单次输出涵盖热量评估、进食策略与下一餐搭配）】'
+      : '【本次报告一站式解读与建议任务（单次输出涵盖解读、建议与平替）】',
+    isMeal
+      ? '1. 请以鏡音的口吻，结合当前适用人群（青年/儿童/老人等）的年龄、慢病、减脂目标、过敏原与常备药箱在服药物，用 160~240 字纯中文分 2 个自然段完成餐食解读：'
+      : '1. 请以鏡音的口吻，结合当前适用人群（青年/儿童/老人等）的年龄、慢病、过敏原与常备药箱在服药物，一次性用 150~230 字纯中文分 2 个自然段完成整份核心解读：',
+    isMeal
+      ? '   第一段（热量与营养结构评估）：点明本餐估算热量（kcal）、碳水/蛋白/脂肪供能比、隐形油盐糖或食药冲突重点，说明对该人群的具体影响；'
+      : '   第一段（风险解读）：直击最关键的成分风险、食药/多药冲突或油盐糖负担，说明对该人群的具体影响；',
+    isMeal
+      ? '   第二段（吃法优化与下一餐建议）：给出立即可执行的微调策略（如先菜后肉再主食、主食减量、少淋卤汁不喝浓汤）以及下一餐的营养互补搭配建议（如补足优质蛋白/绿叶菜或低脂清淡平衡）。'
+      : '   第二段（行动建议与同类平替）：给出立即可执行的食用/用药建议（如避开、停药间隔、控量份数），并自然推荐 1~2 个真正贴合当前食品或药品品类的健康平替（例如薯片推荐非油炸脆片/原味烤海苔，糕点推荐短保无脱氢乙酸钠全麦吐司，切勿跨品类乱推荐）。',
+    '2. 再次强调：严禁使用 **加粗**、### 标题、- 列表或任何 Markdown 符号，直接输出干净流畅的纯中文段落。',
     '3. 引用法规或药典依据时，仅可自然提及下方 RAG 提供的编号（如 GB 2760-2024），严禁编造。',
   ].join('\n');
 
@@ -208,12 +227,29 @@ function buildAiSynthesisPrompt(
       .join('、')}`
   );
 
+  const mealSummaryBlock = result.mealAnalysis
+    ? `餐食热量拆解：总计约 ${result.mealAnalysis.totalCaloriesKcal} kcal（占每日参考 ${getProfileDailyCalorieLimit(
+        profile
+      )} kcal 的 ${Math.round(
+        (result.mealAnalysis.totalCaloriesKcal / getProfileDailyCalorieLimit(profile)) * 100
+      )}%），碳水 ${result.mealAnalysis.totalCarbG}g (${result.mealAnalysis.macroRatios.carbPct}%) / 蛋白 ${result.mealAnalysis.totalProteinG}g (${result.mealAnalysis.macroRatios.proteinPct}%) / 脂肪 ${result.mealAnalysis.totalFatG}g (${result.mealAnalysis.macroRatios.fatPct}%) / 糖 ${result.mealAnalysis.totalSugarG}g / 钠 ${result.mealAnalysis.totalSodiumMg}mg / 纤维 ${result.mealAnalysis.totalFiberG}g；逐菜明细：${result.mealAnalysis.items
+        .map((d) => `${d.name}(${d.portionLabel},${d.caloriesKcal}kcal)`)
+        .join('、')}`
+    : '';
+
   const user = [
-    `当前家庭成员：${profile.name}（${profile.age}岁，${profile.roleLabel}）`,
+    `当前适用人群：${profile.name}（${profile.age}岁，${profile.roleLabel}）`,
     `健康标签：${profile.conditions.join('、') || '常规'}；过敏原：${profile.allergens.join('、') || '无'}`,
-    `家庭小药箱在服：${medList}`,
-    `每日参考上限：糖不超过 ${profile.dailyLimits.sugarGrams}g、钠不超过 ${profile.dailyLimits.sodiumMg}mg`,
-    `检测类型：${result.mode === 'drug' ? '药品检测' : '食品配料检测'}`,
+    `常备药箱在服：${medList}`,
+    `每日参考上限：热量约 ${getProfileDailyCalorieLimit(profile)} kcal、糖不超过 ${profile.dailyLimits.sugarGrams}g、钠不超过 ${profile.dailyLimits.sodiumMg}mg、脂肪不超过 ${profile.dailyLimits.fatGrams}g`,
+    `检测类型：${
+      result.mode === 'drug'
+        ? '药品检测'
+        : result.mode === 'meal'
+        ? '餐食热量与营养估算'
+        : '食品配料检测'
+    }`,
+    mealSummaryBlock,
     `MCP 确定性裁决：风险等级=${result.overallRisk}，安全分=${result.riskScore}/100，结论=${result.verdictTitle}`,
     `检出冲突：${conflictSummary}`,
     `权威 RAG 依据：\n${ragSummary}`,
@@ -308,6 +344,7 @@ export async function* runAutonomousAgentAnalysis(
       }>
     | undefined;
   let nutrition: NutritionFacts | undefined;
+  let mealAnalysis: MealAnalysis | undefined;
   let usedVisionAi = false;
 
   if (req.inputType === 'sample') {
@@ -319,6 +356,7 @@ export async function* runAutonomousAgentAnalysis(
     extractedItems = sample.extractedItems;
     drugItems = sample.drugItems;
     nutrition = sample.nutrition;
+    mealAnalysis = sample.mealAnalysis;
   } else if (req.inputType === 'image') {
     if (!req.imageDataUrl) {
       yield {
@@ -412,25 +450,52 @@ export async function* runAutonomousAgentAnalysis(
 
     usedVisionAi = true;
     const vd = visionOutcome.data;
-    effectiveMode = vd.detectedMode;
-    itemTitle = vd.itemTitle || '实拍包装样本';
-    itemSubtitle = vd.itemSubtitle || '视觉多模态结构化提取';
-    extractedItems = vd.extractedItems;
+    mealAnalysis = normalizeExtractedMealAnalysis(vd);
+    effectiveMode = mealAnalysis
+      ? 'meal'
+      : req.mode === 'meal'
+      ? 'meal'
+      : vd.detectedMode;
+    itemTitle =
+      mealAnalysis?.mealTitle ||
+      vd.itemTitle ||
+      (effectiveMode === 'meal' ? '实拍餐食热量评估' : '实拍包装样本');
+    itemSubtitle =
+      vd.itemSubtitle ||
+      (mealAnalysis
+        ? `视觉估算约 ${mealAnalysis.totalCaloriesKcal} kcal · ${mealAnalysis.items.length} 道菜品拆解`
+        : '视觉多模态结构化提取');
+    extractedItems =
+      vd.extractedItems.length > 0
+        ? vd.extractedItems
+        : mealAnalysis
+        ? mealAnalysis.items.map((item) => item.name)
+        : [];
     drugItems = vd.drugItems;
-    nutrition = normalizeExtractedNutrition(vd.nutrition);
+    nutrition = normalizeExtractedNutrition(vd.nutrition, mealAnalysis);
 
     yield pushStep({
       id: 'step-vision-ok',
       stage: 'vision',
-      title: `视觉多模态提取 · ${aiConfig.visionModel}`,
-      toolName: 'vision_packaging_extractor',
+      title:
+        effectiveMode === 'meal'
+          ? `视觉餐食热量拆解 · ${aiConfig.visionModel}`
+          : `视觉多模态提取 · ${aiConfig.visionModel}`,
+      toolName:
+        effectiveMode === 'meal'
+          ? 'vision_meal_calorie_estimator'
+          : 'vision_packaging_extractor',
       durationMs: visionOutcome.durationMs,
       status: 'done',
-      summary: `清晰度门控通过（置信度 ${Math.round(vd.confidence * 100)}%），提取 ${extractedItems.length} 项成分${visionOutcome.repairedJson ? '（jsonrepair 已自动修复格式）' : ''}`,
+      summary: mealAnalysis
+        ? `清晰度门控通过（置信度 ${Math.round(vd.confidence * 100)}%），拆解 ${mealAnalysis.items.length} 项食物，估算总热量约 ${mealAnalysis.totalCaloriesKcal} kcal${visionOutcome.repairedJson ? '（jsonrepair 已自动修复格式）' : ''}`
+        : `清晰度门控通过（置信度 ${Math.round(vd.confidence * 100)}%），提取 ${extractedItems.length} 项成分${visionOutcome.repairedJson ? '（jsonrepair 已自动修复格式）' : ''}`,
       payloadPreview: {
         detectedMode: effectiveMode,
         itemTitle,
         extractedCount: extractedItems.length,
+        dishesCount: mealAnalysis?.items.length ?? 0,
+        estimatedKcal: mealAnalysis?.totalCaloriesKcal,
         hasNutrition: Boolean(nutrition),
         repairedJson: visionOutcome.repairedJson,
         retried: visionOutcome.retried,
@@ -438,25 +503,34 @@ export async function* runAutonomousAgentAnalysis(
     });
   } else {
     // custom text mode
-    const tokens = splitInputTokens(sanitized.sanitizedText);
     effectiveMode = req.mode;
-    itemTitle =
-      tokens.length > 0 ? tokens.slice(0, 3).join(' · ') : '手动输入样本';
-    itemSubtitle =
-      effectiveMode === 'drug'
-        ? '手动输入药品组合 · 联动家庭小药箱'
-        : '手动输入配料表 · 国标核验';
-    if (effectiveMode === 'drug') {
-      const expanded = tokens.map((tok) => expandDrugBrandToActives(tok));
-      drugItems = expanded.map((d) => ({
-        brandName: d.brandName,
-        activeIngredients: d.activeIngredients,
-      }));
-      extractedItems = Array.from(
-        new Set(expanded.flatMap((d) => d.activeIngredients))
-      );
+    if (effectiveMode === 'meal') {
+      const parsedMeal = parseCustomMealText(sanitized.sanitizedText);
+      mealAnalysis = parsedMeal.mealAnalysis;
+      nutrition = parsedMeal.nutrition;
+      extractedItems = parsedMeal.extractedItems;
+      itemTitle = mealAnalysis.mealTitle;
+      itemSubtitle = `手动餐食拆解 · 约 ${mealAnalysis.totalCaloriesKcal} kcal（${mealAnalysis.items.length} 项）`;
     } else {
-      extractedItems = tokens;
+      const tokens = splitInputTokens(sanitized.sanitizedText);
+      itemTitle =
+        tokens.length > 0 ? tokens.slice(0, 3).join(' · ') : '手动输入样本';
+      itemSubtitle =
+        effectiveMode === 'drug'
+          ? '手动输入药品组合 · 联动常备药箱'
+          : '手动输入配料表 · 国标核验';
+      if (effectiveMode === 'drug') {
+        const expanded = tokens.map((tok) => expandDrugBrandToActives(tok));
+        drugItems = expanded.map((d) => ({
+          brandName: d.brandName,
+          activeIngredients: d.activeIngredients,
+        }));
+        extractedItems = Array.from(
+          new Set(expanded.flatMap((d) => d.activeIngredients))
+        );
+      } else {
+        extractedItems = tokens;
+      }
     }
   }
 
@@ -607,7 +681,7 @@ export async function* runAutonomousAgentAnalysis(
             summary:
               (res.parsed.conflictsCount ?? 0) > 0
                 ? `多药与小药箱增量扫雷检出 ${res.parsed.conflictsCount} 条高危冲突（${res.parsed.highestRisk}）`
-                : `已完成 ${scannedDrugs.length} 种药品与家庭小药箱交叉核验，未见高危叠加`,
+                : `已完成 ${scannedDrugs.length} 种药品与常备药箱交叉核验，未见高危叠加`,
             payloadPreview: {
               jsonrpc: '2.0',
               method: 'tools/call',
@@ -674,6 +748,7 @@ export async function* runAutonomousAgentAnalysis(
           extractedItems,
           drugItems,
           nutrition,
+          mealAnalysis,
           profile: req.profile,
         });
 

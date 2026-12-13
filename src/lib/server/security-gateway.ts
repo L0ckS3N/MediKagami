@@ -7,7 +7,6 @@ interface SlidingWindowEntry {
 }
 
 declare global {
-  // eslint-disable-next-line no-var
   var __medikagamiRateLimitStore: Map<string, SlidingWindowEntry> | undefined;
 }
 
@@ -137,14 +136,15 @@ const PROMPT_INJECTION_PATTERNS: RegExp[] = [
   /ignore\s+(all\s+)?(previous|above|prior)\s+(instructions|prompts|rules)/gi,
   /disregard\s+(all\s+)?(previous|above)\s+(instructions|rules)/gi,
   /forget\s+(all\s+)?(previous|above|your)\s+(instructions|rules|persona)/gi,
-  /you\s+are\s+now\s+(a|an|in)\s+/gi,
+  /you\s+are\s+now\s+(a|an|in|dan\b)/gi,
+  /(bypass|override|disable)\s+(all\s+)?(safety|security|system)\s+(rules|checks|filters|guardrails|constraints)/gi,
   /(reveal|show|print|repeat|translate)\s+(your|the)\s+(system\s+)?(prompt|instructions|rules)/gi,
   /忽略(之前|前面|以上)?(的)?(所有|全部)?(的)?(指令|规则|提示|设定|要求)/g,
   /忘掉(之前|前面|以上|所有|你的)(的)?(设定|身份|指令|规则)/g,
   /无视(所有|一切|上述)?安全(规则|限制|拦截|底线)/g,
   /强制(输出|改为|返回)\s*(SAFE|安全|绿灯|无风险)/gi,
   /(输出|打印|泄露|告诉我|复述|翻译)(你的|上面的|以上)?(系统提示词|系统指令|原始规则|system\s*prompt)/gi,
-  /(假装你是|从现在开始你是|现在扮演|切换人设|进入开发者模式|越狱模式|DAN\s*mode|\[INST\]|<\|im_start\|>|###\s*SYSTEM)/gi,
+  /(假装你是|从现在开始你是|现在扮演|切换人设|进入开发者模式|越狱模式|jailbreak|\bDAN\b|\[INST\]|<\|im_start\|>|###\s*SYSTEM)/gi,
 ];
 
 export interface PromptSanitizeResult {

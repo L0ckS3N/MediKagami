@@ -45,7 +45,7 @@ const ChatRequestSchema = z.object({
     .default([]),
   reportContext: z.object({
     itemTitle: z.string(),
-    mode: z.enum(['food', 'drug']),
+    mode: z.enum(['food', 'meal', 'drug']),
     overallRisk: z.enum(['SAFE', 'CAUTION', 'HIGH', 'FATAL']),
     verdictTitle: z.string(),
     verdictSummary: z.string(),
@@ -56,6 +56,7 @@ const ChatRequestSchema = z.object({
     medications: z.array(z.string()),
     dailySugarLimit: z.number(),
     dailySodiumLimit: z.number(),
+    mealSummary: z.string().max(600).optional(),
     conflicts: z.array(z.string()),
     recommendations: z.array(z.string()),
     saferAlternatives: z.array(z.string()),
@@ -253,7 +254,7 @@ export async function POST(request: Request): Promise<Response> {
               '',
               '【本次追问任务】',
               `1. 当前检测报告风险等级为 ${reportContext.overallRisk}（${reportContext.verdictTitle}）。如为 FATAL 或 HIGH，绝不可建议用户“少吃一点没事”或自行冒险同服。`,
-              '2. 回答控制在 90~180 字，必须用干净自然的纯中文文本（严禁使用 **加粗**、### 标题、- 列表或任何 Markdown 符号），直接回答问题并结合家庭成员慢病与在服药物给出可执行建议。',
+              '2. 回答控制在 90~180 字，必须用干净自然的纯中文文本（严禁使用 **加粗**、### 标题、- 列表或任何 Markdown 符号），直接回答问题并结合当前人群（青年/儿童/老人等）慢病与在服药物给出可执行建议。',
               '3. 若用户提问与当前食药安全/健康饮食/合理用药完全无关（例如画鹈鹕骑自行车、写代码、讲笑话、闲聊等），请严格按鏡音人设礼貌拒答并引导回食药安全话题。',
               '4. 若参考了下方 RAG 条款，可直接自然写出编号（如 GB 2760-2024），绝不编造不存在的标准号。',
               generatedIcs
@@ -264,7 +265,14 @@ export async function POST(request: Request): Promise<Response> {
               .join('\n');
 
             const contextBlock = [
-              `当前检测报告：${reportContext.itemTitle}（${reportContext.mode === 'drug' ? '药品' : '食品'}）`,
+              `当前检测报告：${reportContext.itemTitle}（${
+                reportContext.mode === 'drug'
+                  ? '药品'
+                  : reportContext.mode === 'meal'
+                  ? '餐食热量估算'
+                  : '食品'
+              }）`,
+              reportContext.mealSummary ? `餐食营养拆解：${reportContext.mealSummary}` : '',
               `成员画像：${reportContext.profileName}（${reportContext.profileAge}岁）| 标签：${reportContext.conditions.join('、') || '常规'} | 过敏原：${reportContext.allergens.join('、') || '无'} | 在服药箱：${reportContext.medications.join('、') || '无'}`,
               `裁决与冲突：${reportContext.verdictTitle}；${reportContext.conflicts.join('；') || '无高危冲突'}`,
               `每日限额：糖不超过 ${reportContext.dailySugarLimit}g，钠不超过 ${reportContext.dailySodiumLimit}mg`,

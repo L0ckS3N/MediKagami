@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -26,34 +25,36 @@ export function AgentTraceCard({ steps, isRunning = false }: AgentTraceCardProps
   const totalMs = steps.reduce((acc, s) => acc + s.durationMs, 0);
 
   return (
-    <div className="rounded-[22px] bg-[#0F1815] text-white border border-white/10 overflow-hidden shadow-sm">
+    <section className="dark-surface rounded-[4px] bg-[#0B1210] text-[#F6F5F0] border border-[rgba(246,245,240,0.16)] overflow-hidden">
+      <div aria-hidden="true" className="h-[2px] w-full bg-prism-bar-dark" />
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 text-left hover:bg-white/[0.03] transition-colors"
+        className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-[#101C18] transition-colors duration-150"
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">
-            <Cpu className={cn('h-4 w-4', isRunning && 'animate-spin')} />
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-[#101C18] text-emeraldLab-500 border border-emeraldLab-500/35">
+            <Cpu className={cn('h-4 w-4', isRunning && 'animate-spin')} strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs sm:text-sm font-semibold text-white">
+            <div className="flex items-baseline gap-2.5 flex-wrap">
+              <span className="text-[13px] font-semibold text-[#F6F5F0]">
                 {isRunning
-                  ? 'Agent 正在自主规划并调度 MCP / RAG…'
-                  : `Agent & MCP 确定性执行链（共 ${steps.length} 步）`}
+                  ? 'Agent 正在自主调度 MCP 与混合 RAG…'
+                  : `Agent 与 MCP 确定性执行链路（共 ${steps.length} 步）`}
               </span>
-              <span className="font-mono text-[10px] rounded-md bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 border border-emerald-400/25">
-                {totalMs}ms
+              <span className="font-mono text-[11px] tabular-num text-emeraldLab-500">
+                {totalMs} ms
               </span>
             </div>
-            <p className="text-[11px] text-white/55 truncate mt-0.5">
+            <p className="text-[12px] text-[rgba(246,245,240,0.72)] truncate mt-0.5">
               {steps[steps.length - 1]?.summary || '准备就绪'}
             </p>
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1 text-[11px] font-mono text-white/65 shrink-0">
+        <span className="inline-flex items-center gap-1 text-[12px] text-[rgba(246,245,240,0.78)] shrink-0">
           <span>{expanded ? '收起链路' : '展开核验'}</span>
           {expanded ? (
             <ChevronUp className="h-4 w-4" />
@@ -64,36 +65,33 @@ export function AgentTraceCard({ steps, isRunning = false }: AgentTraceCardProps
       </button>
 
       {expanded && (
-        <div className="px-4 sm:px-5 pb-4 pt-1 border-t border-white/10 space-y-2.5">
+        <div className="border-t border-[rgba(246,245,240,0.14)] divide-y divide-[rgba(246,245,240,0.1)]">
           {steps.map((step, idx) => {
             const payloadOpen = openPayloadId === step.id;
             return (
-              <motion.div
-                key={step.id}
-                initial={{ opacity: 0, x: -6 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.2, delay: idx * 0.04 }}
-                className="rounded-xl bg-white/[0.04] border border-white/10 p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
+              <div key={step.id} className="px-5 py-3.5 bg-[#0B1210]">
+                <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-2.5 min-w-0">
                     {step.status === 'intercepted' ? (
-                      <ShieldAlert className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                      <ShieldAlert className="h-4 w-4 text-[#FDA29B] shrink-0 mt-0.5" />
                     ) : step.status === 'flagged' ? (
-                      <AlertTriangle className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
+                      <AlertTriangle className="h-4 w-4 text-[#FCD34D] shrink-0 mt-0.5" />
                     ) : (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <CheckCircle2 className="h-4 w-4 text-emeraldLab-500 shrink-0 mt-0.5" />
                     )}
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-semibold text-white">
+                      <div className="flex items-baseline gap-2.5 flex-wrap">
+                        <span className="font-mono text-[11px] tabular-num text-[rgba(246,245,240,0.55)]">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span className="text-[13px] font-semibold text-[#F6F5F0]">
                           {step.title}
                         </span>
-                        <span className="font-mono text-[10px] text-white/45">
-                          {step.durationMs}ms
+                        <span className="font-mono text-[11px] tabular-num text-emeraldLab-500">
+                          {step.durationMs} ms
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] text-white/70 leading-relaxed">
+                      <p className="mt-1 text-[12px] text-[rgba(246,245,240,0.78)] leading-[1.55]">
                         {step.summary}
                       </p>
                     </div>
@@ -102,27 +100,28 @@ export function AgentTraceCard({ steps, isRunning = false }: AgentTraceCardProps
                   {step.payloadPreview && (
                     <button
                       type="button"
+                      aria-expanded={payloadOpen}
                       onClick={() =>
                         setOpenPayloadId(payloadOpen ? null : step.id)
                       }
-                      className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 font-mono text-[10px] text-emerald-300 hover:bg-white/15"
+                      className="shrink-0 inline-flex items-center gap-1 rounded-[3px] border border-[rgba(246,245,240,0.2)] bg-[#101C18] px-2.5 py-1 font-mono text-[11px] text-emeraldLab-500 hover:border-emeraldLab-500 transition-colors duration-150"
                     >
                       <Code2 className="h-3 w-3" />
-                      {payloadOpen ? '隐藏 JSON' : 'JSON-RPC'}
+                      <span>{payloadOpen ? '隐藏载荷' : 'JSON-RPC'}</span>
                     </button>
                   )}
                 </div>
 
                 {payloadOpen && step.payloadPreview && (
-                  <pre className="mt-2.5 overflow-x-auto rounded-lg bg-black/50 p-2.5 font-mono text-[10px] text-emerald-200/90 border border-white/10">
+                  <pre className="mt-3 overflow-x-auto rounded-[3px] bg-black/60 p-3 font-mono text-[11px] leading-[1.55] text-emeraldLab-100 border border-[rgba(246,245,240,0.12)]">
                     {JSON.stringify(step.payloadPreview, null, 2)}
                   </pre>
                 )}
-              </motion.div>
+              </div>
             );
           })}
         </div>
       )}
-    </div>
+    </section>
   );
 }

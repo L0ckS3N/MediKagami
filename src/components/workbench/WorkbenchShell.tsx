@@ -1,28 +1,51 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { motion } from 'framer-motion';
 import {
+  ArrowLeft,
+  ArrowUp,
   CalendarPlus,
   Camera,
-  Clock,
+  Check,
+  ChevronDown,
   Cloud,
-  FileText,
+  Flame,
+  HardDrive,
+  History,
   ImagePlus,
   Loader2,
   Lock,
   LogIn,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pill,
-  Send,
+  Plus,
+  Settings2,
+  ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
+  SquarePen,
   Utensils,
+  X,
 } from 'lucide-react';
+import { AuthModal } from '@/components/auth/AuthModal';
+import { KagamiSeal, MediKagamiMark } from '@/components/brand/MediKagamiMark';
+import { ByokSettingsModal } from '@/components/layout/ByokSettingsModal';
+import { RichText } from '@/components/ui/RichText';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
 import {
   analyzeCustomTextInput,
+  calculateNutritionNrv,
   runDeterministicAnalysis,
 } from '@/lib/deterministic-engine';
 import { compressDataUrl, compressImageFile } from '@/lib/image-utils';
+import {
+  getLocalDateKey,
+  mealAnalysisToNutritionFacts,
+} from '@/lib/meal-engine';
 import { consumeSseResponse } from '@/lib/sse-client';
 import {
   buildMedicationIcs,
@@ -31,7 +54,6 @@ import {
   getRiskMeta,
   triggerFileDownload,
 } from '@/lib/utils';
-import { RichText } from '@/components/ui/RichText';
 import {
   useMediLensStore,
   type CachedChatMessage,
@@ -40,53 +62,55 @@ import type {
   AiRuntimeMode,
   AnalysisResult,
   FamilyProfile,
+  LocalHistoryRecord,
   McpTraceStep,
+  MealAnalysis,
+  MealSlot,
   PresetSample,
   QualityRejection,
   RagReference,
+  ScanMode,
   UserQuotaInfo,
 } from '@/types/medilens';
 import { AgentTraceCard } from './AgentTraceCard';
 import { CameraScannerModal } from './CameraScannerModal';
 import { ConflictGraph } from './ConflictGraph';
+import { DailyCalorieTrackerCard } from './DailyCalorieTrackerCard';
 import { FamilyDrawer } from './FamilyDrawer';
-import { FamilyProfileBar } from './FamilyProfileBar';
+import { HorizontalModeSlider, WORKBENCH_MODES } from './HorizontalModeSlider';
 import { IngredientWall } from './IngredientWall';
+import { MealBreakdownCard } from './MealBreakdownCard';
+import { NutritionGaugeChart } from './NutritionGaugeChart';
 import { PrivacyRedactionModal } from './PrivacyRedactionModal';
 import { SharePosterModal } from './SharePosterModal';
-import { SpecimenGallery } from './SpecimenGallery';
+import { SamplePackagingVisual } from './SpecimenGallery';
 import { VerdictHeroCard } from './VerdictHeroCard';
-
-const NutritionGaugeChart = dynamic(
-  () => import('./NutritionGaugeChart').then((m) => m.NutritionGaugeChart),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-[240px] rounded-[26px] bg-ivory border border-black/10 p-6 animate-pulse flex items-center justify-center text-xs text-[#667771]">
-        正在加载营养占比图表…
-      </div>
-    ),
-  }
-);
 
 type InputOrigin =
   | { type: 'sample'; sample: PresetSample }
   | {
       type: 'custom';
       rawText: string;
-      mode: 'food' | 'drug';
+      mode: ScanMode;
     }
   | {
       type: 'image';
-      mode: 'food' | 'drug';
+      mode: ScanMode;
       imagePreviewDataUrl: string;
       userHint: string;
       compressionStats?: AnalysisResult['compressionStats'];
+    }
+  | {
+      type: 'history';
+      recordId: string;
+      snapshot: AnalysisResult;
+      summaryOnly?: boolean;
     };
 
 function buildOriginKey(origin: InputOrigin): string {
   if (origin.type === 'sample') return `sample:${origin.sample.id}`;
   if (origin.type === 'custom') return `custom:${origin.mode}:${origin.rawText.trim()}`;
+  if (origin.type === 'history') return `history:${origin.recordId}`;
   const tail = origin.imagePreviewDataUrl.slice(-48);
   return `image:${origin.mode}:${origin.imagePreviewDataUrl.length}:${tail}:${origin.userHint.trim()}`;
 }
@@ -106,27 +130,36 @@ function buildProfileFingerprint(profile: FamilyProfile): string {
   ].join('|');
 }
 
-export function WorkbenchShell() {
+interface WorkbenchShellProps {
+  availableLocalSamples?: string[];
+}
+
+export function WorkbenchShell({
+  availableLocalSamples = [],
+}: WorkbenchShellProps) {
   const {
     initialized,
     authChecked,
     user,
     quota,
     openAuthModal,
+    logout,
     setQuota,
     profiles,
     activeProfileId,
     activeMode,
     history,
+    mealLogs,
     hydrate,
     setActiveProfileId,
     setActiveMode,
     recordHistory,
+    addMealLog,
+    removeMealLog,
     byokBaseUrl,
     byokApiKey,
     byokVisionModel,
     byokChatModel,
-    reportCache,
     chatCache,
     setCachedReport,
     deleteCachedReport,
@@ -136,8 +169,23 @@ export function WorkbenchShell() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const analyzeAbortRef = useRef<AbortController | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
+  const reportScrollRef = useRef<HTMLDivElement | null>(null);
 
+  // 工作台壳层交互状态
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false); // 红框 3：默认折叠起来的记录区（含上传记录与内置示例两个分类）
+  const [recordCategory, setRecordCategory] = useState<'uploads' | 'samples'>(
+    'uploads'
+  );
+  const [viewStage, setViewStage] = useState<'welcome' | 'report'>('welcome');
+  const [bottomComposerMode, setBottomComposerMode] = useState<'followup' | 'analyze'>(
+    'followup'
+  );
+
+  // 弹窗与抽屉状态
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
   const [selectedCitation, setSelectedCitation] = useState<RagReference | null>(null);
@@ -148,6 +196,7 @@ export function WorkbenchShell() {
   });
 
   const [customInput, setCustomInput] = useState('');
+  const [portionMultiplier, setPortionMultiplier] = useState(1);
   const [pendingUpload, setPendingUpload] = useState<{
     dataUrl: string;
     originalBytes: number;
@@ -167,7 +216,7 @@ export function WorkbenchShell() {
     null
   );
 
-  // 多轮流式追问状态（按当前卡片 + 成员持久化于会话缓存，切卡回来绝不丢失）
+  // 多轮流式追问状态
   const [followUpInput, setFollowUpInput] = useState('');
   const [chatStreaming, setChatStreaming] = useState(false);
 
@@ -175,28 +224,71 @@ export function WorkbenchShell() {
     void hydrate();
   }, [hydrate]);
 
-  // 支持从首页带参跳转指定示例（例如 /workbench?sample=sample-cold-meds）
+  // 移动端抽屉按 Escape 关闭
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileSidebarOpen]);
+
+  // 支持从首页带参跳转指定示例或模式（例如 /workbench?sample=sample-cold-meds 或 /workbench?mode=meal）
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const sampleId = params.get('sample');
-    if (!sampleId) return;
-    const matched = PRESET_SAMPLES.find((s) => s.id === sampleId);
-    if (matched) {
-      setActiveMode(matched.mode);
-      setCurrentOrigin({ type: 'sample', sample: matched });
-      if (matched.defaultFocusProfileId) {
-        setActiveProfileId(matched.defaultFocusProfileId);
+    if (sampleId) {
+      const matched = PRESET_SAMPLES.find((s) => s.id === sampleId);
+      if (matched) {
+        setActiveMode(matched.mode);
+        setCurrentOrigin({ type: 'sample', sample: matched });
+        if (matched.defaultFocusProfileId) {
+          setActiveProfileId(matched.defaultFocusProfileId);
+        }
+        setViewStage('report');
+        return;
+      }
+    }
+    const modeParam = params.get('mode');
+    if (modeParam === 'food' || modeParam === 'meal' || modeParam === 'drug') {
+      setActiveMode(modeParam);
+      const matchedSample = PRESET_SAMPLES.find((s) => s.mode === modeParam);
+      if (matchedSample) {
+        setCurrentOrigin({ type: 'sample', sample: matchedSample });
       }
     }
   }, [setActiveMode, setActiveProfileId]);
+
+  const localSampleSet = useMemo(
+    () => new Set(availableLocalSamples),
+    [availableLocalSamples]
+  );
+
+  const orderedSamples = useMemo(
+    () => [
+      ...PRESET_SAMPLES.filter((s) => s.mode === activeMode),
+      ...PRESET_SAMPLES.filter((s) => s.mode !== activeMode),
+    ],
+    [activeMode]
+  );
 
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === activeProfileId) || profiles[0],
     [profiles, activeProfileId]
   );
 
+  const activeModeMeta = useMemo(
+    () => WORKBENCH_MODES.find((m) => m.id === activeMode) ?? WORKBENCH_MODES[0],
+    [activeMode]
+  );
+
   const originKey = useMemo(() => buildOriginKey(currentOrigin), [currentOrigin]);
+  useEffect(() => {
+    setPortionMultiplier(1);
+  }, [originKey]);
+
   const profileFingerprint = useMemo(
     () => buildProfileFingerprint(activeProfile),
     [activeProfile]
@@ -225,7 +317,7 @@ export function WorkbenchShell() {
     [setCachedChat]
   );
 
-  // <50ms 瞬时确定性计算底座（切换家庭成员时零等待立刻刷新红绿灯、冲突与 NRV 图表）
+  // <50ms 瞬时确定性计算底座
   const instantDeterministicResult: AnalysisResult = useMemo(() => {
     if (currentOrigin.type === 'sample') {
       const s = currentOrigin.sample;
@@ -236,6 +328,7 @@ export function WorkbenchShell() {
         extractedItems: s.extractedItems,
         drugItems: s.drugItems,
         nutrition: s.nutrition,
+        mealAnalysis: s.mealAnalysis,
         profile: activeProfile,
       });
     }
@@ -246,23 +339,54 @@ export function WorkbenchShell() {
         activeProfile
       );
     }
-    // 图片模式在视觉模型返回前的占位结构
+    if (currentOrigin.type === 'history') {
+      const snap = currentOrigin.snapshot;
+      if (
+        snap.profileId === activeProfile.id ||
+        (snap.ingredients.length === 0 && !snap.mealAnalysis)
+      ) {
+        return snap;
+      }
+      return runDeterministicAnalysis({
+        mode: snap.mode,
+        itemTitle: snap.itemTitle,
+        itemSubtitle: snap.itemSubtitle,
+        extractedItems: snap.ingredients.map((i) => i.name),
+        nutrition: snap.nutrition,
+        mealAnalysis: snap.mealAnalysis,
+        profile: activeProfile,
+        imagePreviewDataUrl: snap.imagePreviewDataUrl,
+        compressionStats: snap.compressionStats,
+      });
+    }
+    const isMealUpload = currentOrigin.mode === 'meal';
     return {
       id: `img-pending-${activeProfile.id}`,
       timestamp: Date.now(),
       mode: currentOrigin.mode,
-      itemTitle: '正在识别您上传的包装/药盒图片…',
-      itemSubtitle: '本地已压缩脱敏 · 正在执行视觉结构化提取与清晰度门控',
+      itemTitle: isMealUpload
+        ? '正在识别您上传的食物/餐盘图片…'
+        : '正在识别您上传的包装/药盒图片…',
+      itemSubtitle: isMealUpload
+        ? '本地已压缩 · 正在拆解菜品份量、估算热量与三大营养素'
+        : '本地已压缩脱敏 · 正在执行视觉结构化提取与清晰度门控',
       profileId: activeProfile.id,
       profileSnapshotName: activeProfile.name,
       overallRisk: 'CAUTION',
       riskScore: 60,
-      verdictTitle: '视觉多模态引擎正在解析成分…',
-      verdictSummary:
-        '系统正在核验图片清晰度并提取配料表 / 药品活性成分，完成后自动联动家庭小药箱与国标 RAG。',
+      verdictTitle: isMealUpload
+        ? '视觉营养师正在拆解菜品与估算热量…'
+        : '视觉多模态引擎正在解析成分…',
+      verdictSummary: isMealUpload
+        ? '系统正在识别画面中的每道食物、估算重量与烹调用油，并结合当前人群每日目标生成专属饮食建议。'
+        : '系统正在核验图片清晰度并提取配料表 / 药品活性成分，完成后自动联动常备药箱与国标 RAG。',
       ingredients: [],
       conflicts: [],
-      aiRecommendations: ['正在提取配料与活性成分，请稍候数秒…'],
+      aiRecommendations: [
+        isMealUpload
+          ? '正在拆解餐食热量与营养成分，请稍候数秒…'
+          : '正在提取配料与活性成分，请稍候数秒…',
+      ],
       saferAlternatives: ['核验完成后将为您展示针对性建议'],
       mcpTrace: [],
       ragReferences: [],
@@ -283,9 +407,6 @@ export function WorkbenchShell() {
     };
   }, [byokBaseUrl, byokApiKey, byokVisionModel, byokChatModel]);
 
-  /**
-   * 调用后端流式 /api/analyze（真实 InMemory MCP + 混合 RAG + 视觉质量门控 + 流式 AI 解读）
-   */
   const runServerAnalysis = useCallback(
     async (
       origin: InputOrigin,
@@ -297,7 +418,29 @@ export function WorkbenchShell() {
         analyzeAbortRef.current.abort();
       }
 
-      // 命中会话缓存 -> 0ms 瞬时恢复 AI 解读与执行链，不重复调用模型、不扣额度！
+      if (origin.type === 'history') {
+        const snap = origin.snapshot;
+        if (!forceRefresh && (origin.summaryOnly || snap.profileId === profileSnapshot.id)) {
+          setIsAnalyzing(false);
+          setIsStreamingAi(false);
+          setIsFromCache(Boolean(snap.aiInsight));
+          setStreamBanner(
+            origin.summaryOnly
+              ? '该条记录来自跨设备云端摘要同步（原图仅存拍摄设备本地），如需重测请重新拍照或输入配料。'
+              : null
+          );
+          setQualityRejection(null);
+          setServerResult(snap);
+          setLiveSteps(snap.mcpTrace || []);
+          setStreamedInsight(snap.aiInsight || '');
+          return;
+        }
+        if (origin.summaryOnly) {
+          setStreamBanner('跨设备云端摘要不包含原图与完整配料，请重新拍照或输入配料进行检测。');
+          return;
+        }
+      }
+
       if (!forceRefresh) {
         const cached = useMediLensStore.getState().reportCache[cacheKey];
         if (cached) {
@@ -343,6 +486,25 @@ export function WorkbenchShell() {
                 profile: profileSnapshot,
                 byok: byokPayload,
               }
+            : origin.type === 'history'
+            ? origin.snapshot.imagePreviewDataUrl &&
+              origin.snapshot.profileId === profileSnapshot.id
+              ? {
+                  inputType: 'image',
+                  mode: origin.snapshot.mode,
+                  imageDataUrl: origin.snapshot.imagePreviewDataUrl,
+                  profile: profileSnapshot,
+                  byok: byokPayload,
+                }
+              : {
+                  inputType: 'text',
+                  mode: origin.snapshot.mode,
+                  rawText:
+                    origin.snapshot.ingredients.map((i) => i.name).join('、') ||
+                    origin.snapshot.itemTitle,
+                  profile: profileSnapshot,
+                  byok: byokPayload,
+                }
             : {
                 inputType: 'image',
                 mode: origin.mode,
@@ -427,9 +589,17 @@ export function WorkbenchShell() {
               const merged: AnalysisResult = {
                 ...payload.result,
                 imagePreviewDataUrl:
-                  origin.type === 'image' ? origin.imagePreviewDataUrl : undefined,
+                  origin.type === 'image'
+                    ? origin.imagePreviewDataUrl
+                    : origin.type === 'history'
+                    ? origin.snapshot.imagePreviewDataUrl
+                    : undefined,
                 compressionStats:
-                  origin.type === 'image' ? origin.compressionStats : undefined,
+                  origin.type === 'image'
+                    ? origin.compressionStats
+                    : origin.type === 'history'
+                    ? origin.snapshot.compressionStats
+                    : undefined,
               };
               setServerResult(merged);
               if (merged.mcpTrace?.length) {
@@ -439,7 +609,6 @@ export function WorkbenchShell() {
                 setStreamedInsight(merged.aiInsight);
               }
 
-              // 写入会话级智能缓存：切走再切回 0ms 恢复，彻底杜绝重复耗额
               if (!merged.emergencyIntercept?.triggered) {
                 setCachedReport(cacheKey, {
                   result: merged,
@@ -448,20 +617,26 @@ export function WorkbenchShell() {
                 });
               }
 
-              // 本地保存带缩略图的历史（原图绝不上传云端）
+              const isPhotoOrigin =
+                origin.type === 'image' ||
+                (origin.type === 'history' && Boolean(origin.snapshot.imagePreviewDataUrl));
               void recordHistory({
                 id: merged.id,
                 createdAt: merged.timestamp,
                 mode: merged.mode,
-                itemTitle:
-                  origin.type === 'image'
-                    ? `实拍检测：${merged.itemTitle}`
-                    : merged.itemTitle,
+                itemTitle: isPhotoOrigin
+                  ? merged.itemTitle.startsWith('实拍检测：')
+                    ? merged.itemTitle
+                    : `实拍检测：${merged.itemTitle}`
+                  : merged.itemTitle,
+                profileId: merged.profileId,
                 profileName: merged.profileSnapshotName,
                 overallRisk: merged.overallRisk,
-                thumbnailDataUrl:
-                  origin.type === 'image' ? origin.imagePreviewDataUrl : undefined,
+                thumbnailDataUrl: merged.imagePreviewDataUrl,
                 sampleId: origin.type === 'sample' ? origin.sample.id : undefined,
+                rawText: origin.type === 'custom' ? origin.rawText : undefined,
+                cacheKey,
+                reportSnapshot: merged,
                 summary: merged.verdictTitle,
               });
             }
@@ -484,11 +659,24 @@ export function WorkbenchShell() {
     [byokPayload, openAuthModal, recordHistory, setCachedReport, setQuota, user]
   );
 
-  // 等待本地 IndexedDB 缓存加载与登录态检查完成后再决定命中缓存还是请求后端（杜绝刷新时误重复调 AI）
+  // 仅在报告视图激活时执行后端流式分析，欢迎首页零多余请求
   useEffect(() => {
+    if (viewStage !== 'report') return;
     if (!initialized || !authChecked) return;
     if (currentOrigin.type === 'image' && !user) return;
     if (currentOrigin.type === 'custom' && !user) return;
+    if (
+      currentOrigin.type === 'history' &&
+      !user &&
+      !currentOrigin.summaryOnly &&
+      currentOrigin.snapshot.profileId !== activeProfile.id
+    ) {
+      setServerResult(null);
+      setStreamedInsight('');
+      setLiveSteps([]);
+      setIsFromCache(false);
+      return;
+    }
     void runServerAnalysis(currentOrigin, activeProfile, analysisCacheKey, false);
 
     return () => {
@@ -497,6 +685,7 @@ export function WorkbenchShell() {
       }
     };
   }, [
+    viewStage,
     initialized,
     authChecked,
     currentOrigin,
@@ -523,7 +712,6 @@ export function WorkbenchShell() {
     user,
   ]);
 
-  // 合并最终用于 UI 渲染的报告（确保成员切换时 <50ms 无感立刻更新！）
   const displayResult: AnalysisResult = useMemo(() => {
     if (qualityRejection) {
       return {
@@ -537,19 +725,91 @@ export function WorkbenchShell() {
       serverResult && serverResult.profileId === activeProfile.id;
 
     const base = serverMatchesProfile ? serverResult : instantDeterministicResult;
-    return {
+    const merged: AnalysisResult = {
       ...base,
       aiInsight: streamedInsight || base.aiInsight,
       mcpTrace: liveSteps.length > 0 ? liveSteps : base.mcpTrace,
     };
+
+    if (merged.mealAnalysis && portionMultiplier !== 1) {
+      const scaledNutrition = mealAnalysisToNutritionFacts(
+        merged.mealAnalysis,
+        portionMultiplier
+      );
+      const scaledNrv = calculateNutritionNrv({
+        nutrition: scaledNutrition,
+        dailyLimits: activeProfile.dailyLimits,
+      });
+      return {
+        ...merged,
+        nutrition: scaledNutrition,
+        nrvMetrics: scaledNrv.metrics,
+      };
+    }
+
+    return merged;
   }, [
     qualityRejection,
     serverResult,
     activeProfile.id,
+    activeProfile.dailyLimits,
     instantDeterministicResult,
     streamedInsight,
     liveSteps,
+    portionMultiplier,
   ]);
+
+  const handleSwitchMode = (nextMode: ScanMode) => {
+    setActiveMode(nextMode);
+    if (
+      currentOrigin.type === 'sample' &&
+      currentOrigin.sample.mode !== nextMode
+    ) {
+      const matched = PRESET_SAMPLES.find((s) => s.mode === nextMode);
+      if (matched) {
+        setCurrentOrigin({ type: 'sample', sample: matched });
+      }
+    }
+  };
+
+  const handleNewSession = () => {
+    if (analyzeAbortRef.current) {
+      analyzeAbortRef.current.abort();
+    }
+    setViewStage('welcome');
+    setCustomInput('');
+    setMobileSidebarOpen(false);
+  };
+
+  const handleLogMealCheckIn = async (payload: {
+    mealSlot: MealSlot;
+    scaledMeal: MealAnalysis;
+    portionMultiplier: number;
+  }) => {
+    const { mealSlot, scaledMeal, portionMultiplier: mult } = payload;
+    await addMealLog({
+      id: `meal-log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      dateKey: getLocalDateKey(),
+      profileId: activeProfile.id,
+      profileName: activeProfile.name,
+      mealSlot,
+      title: scaledMeal.mealTitle || displayResult.itemTitle,
+      caloriesKcal: scaledMeal.totalCaloriesKcal,
+      energyKj: scaledMeal.totalEnergyKj,
+      proteinG: scaledMeal.totalProteinG,
+      fatG: scaledMeal.totalFatG,
+      carbG: scaledMeal.totalCarbG,
+      sugarG: scaledMeal.totalSugarG,
+      sodiumMg: scaledMeal.totalSodiumMg,
+      fiberG: scaledMeal.totalFiberG,
+      portionMultiplier: mult,
+      items: scaledMeal.items,
+      overallRisk: displayResult.overallRisk,
+      thumbnailDataUrl: displayResult.imagePreviewDataUrl,
+      createdAt: Date.now(),
+      source: user ? 'cloud' : 'local',
+    });
+  };
 
   const requireLoginForFeature = (reason: string): boolean => {
     if (user) return true;
@@ -560,12 +820,125 @@ export function WorkbenchShell() {
   const handleSelectSample = (sample: PresetSample) => {
     setActiveMode(sample.mode);
     setCurrentOrigin({ type: 'sample', sample });
+    setViewStage('report');
+    setBottomComposerMode('followup');
+    setMobileSidebarOpen(false);
+    reportScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectHistoryItem = (item: LocalHistoryRecord) => {
+    const matchedProfile =
+      (item.profileId && profiles.find((p) => p.id === item.profileId)) ||
+      profiles.find((p) => p.name === item.profileName);
+
+    setViewStage('report');
+    setBottomComposerMode('followup');
+    setMobileSidebarOpen(false);
+    reportScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (item.sampleId) {
+      const matchedSample = PRESET_SAMPLES.find((s) => s.id === item.sampleId);
+      if (matchedSample) {
+        if (matchedProfile) setActiveProfileId(matchedProfile.id);
+        setActiveMode(matchedSample.mode);
+        setCurrentOrigin({ type: 'sample', sample: matchedSample });
+        return;
+      }
+    }
+
+    const storeState = useMediLensStore.getState();
+    const cleanedTitle = item.itemTitle.replace(/^实拍检测：/, '').trim();
+    const cachedByKey = item.cacheKey
+      ? storeState.reportCache[item.cacheKey]?.result
+      : undefined;
+    const cachedByScan =
+      !item.reportSnapshot && !cachedByKey
+        ? Object.values(storeState.reportCache)
+            .sort((a, b) => b.cachedAt - a.cachedAt)
+            .find(
+              (entry) =>
+                entry.result.id === item.id ||
+                (entry.result.profileSnapshotName === item.profileName &&
+                  (entry.result.itemTitle === cleanedTitle ||
+                    entry.result.itemTitle === item.itemTitle))
+            )?.result
+        : undefined;
+
+    const restoredSnapshot = item.reportSnapshot || cachedByKey || cachedByScan;
+    if (restoredSnapshot) {
+      const hydratedSnapshot: AnalysisResult = {
+        ...restoredSnapshot,
+        imagePreviewDataUrl:
+          restoredSnapshot.imagePreviewDataUrl || item.thumbnailDataUrl,
+      };
+      if (matchedProfile) setActiveProfileId(matchedProfile.id);
+      setActiveMode(hydratedSnapshot.mode);
+      setCurrentOrigin({
+        type: 'history',
+        recordId: item.id,
+        snapshot: hydratedSnapshot,
+      });
+      return;
+    }
+
+    if (item.rawText) {
+      if (matchedProfile) setActiveProfileId(matchedProfile.id);
+      setActiveMode(item.mode);
+      setCurrentOrigin({
+        type: 'custom',
+        rawText: item.rawText,
+        mode: item.mode,
+      });
+      return;
+    }
+
+    if (matchedProfile) setActiveProfileId(matchedProfile.id);
+    setActiveMode(item.mode);
+    const summarySnapshot: AnalysisResult = {
+      id: item.id,
+      timestamp: item.createdAt,
+      mode: item.mode,
+      itemTitle: cleanedTitle || item.itemTitle,
+      itemSubtitle: '云端同步历史摘要（完整配料与实拍原图仅留存于原拍摄设备本机）',
+      profileId: matchedProfile?.id || activeProfile.id,
+      profileSnapshotName: item.profileName,
+      overallRisk: item.overallRisk,
+      riskScore:
+        item.overallRisk === 'FATAL'
+          ? 8
+          : item.overallRisk === 'HIGH'
+          ? 26
+          : item.overallRisk === 'CAUTION'
+          ? 64
+          : 95,
+      verdictTitle: item.summary || item.itemTitle,
+      verdictSummary:
+        '该记录来自账号云端摘要同步。出于“实拍原图不出端”的隐私保护设计，完整配料表与原始照片仅保存在当时检测设备的浏览器本地。',
+      ingredients: [],
+      conflicts: [],
+      aiRecommendations: [
+        '如需查看详细配料拆解或切换其他人群重算，可在原设备打开或在左侧重新拍照/输入配料名称。',
+      ],
+      saferAlternatives: [],
+      mcpTrace: [],
+      ragReferences: [],
+      deterministicOverrideApplied:
+        item.overallRisk === 'FATAL' || item.overallRisk === 'HIGH',
+      canExportSchedule: false,
+      imagePreviewDataUrl: item.thumbnailDataUrl,
+    };
+    setCurrentOrigin({
+      type: 'history',
+      recordId: item.id,
+      snapshot: summarySnapshot,
+      summaryOnly: true,
+    });
   };
 
   const handleCustomSubmit = (
     e?: React.FormEvent,
     presetText?: string,
-    forceMode?: 'food' | 'drug'
+    forceMode?: ScanMode
   ) => {
     if (e) e.preventDefault();
     const text = (presetText ?? customInput).trim();
@@ -586,12 +959,19 @@ export function WorkbenchShell() {
       rawText: text,
       mode: modeToUse,
     });
+    setViewStage('report');
+    setBottomComposerMode('followup');
+    setCustomInput('');
+    setMobileSidebarOpen(false);
+    reportScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleTriggerUpload = () => {
     if (
       !requireLoginForFeature(
-        '登录后即可解锁上传食品包装与药盒图片的视觉多模态识图（原图仅留本机，支持涂抹隐私）。'
+        activeMode === 'meal'
+          ? '登录后即可上传餐盘/食物照片，调用视觉大模型估算每道菜热量与营养明细（支持评委演示号一键登录）。'
+          : '登录后即可解锁上传食品包装与药盒图片的视觉多模态识图（原图仅留本机，支持涂抹隐私）。'
       )
     ) {
       return;
@@ -602,7 +982,9 @@ export function WorkbenchShell() {
   const handleTriggerCamera = () => {
     if (
       !requireLoginForFeature(
-        '登录后即可开启实时摄像头拍照识图与清晰度门控检测（支持评委演示号 1 秒一键登录）。'
+        activeMode === 'meal'
+          ? '登录后即可开启摄像头拍食物算热量，并生成专属营养建议与今日打卡（支持评委演示号 1 秒一键登录）。'
+          : '登录后即可开启实时摄像头拍照识图与清晰度门控检测（支持评委演示号 1 秒一键登录）。'
       )
     ) {
       return;
@@ -661,6 +1043,10 @@ export function WorkbenchShell() {
       compressionStats: stats,
     });
     setPendingUpload(null);
+    setViewStage('report');
+    setBottomComposerMode('followup');
+    setMobileSidebarOpen(false);
+    reportScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleFollowUp = async (e: React.FormEvent) => {
@@ -722,6 +1108,11 @@ export function WorkbenchShell() {
             ),
             dailySugarLimit: activeProfile.dailyLimits.sugarGrams,
             dailySodiumLimit: activeProfile.dailyLimits.sodiumMg,
+            mealSummary: displayResult.mealAnalysis
+              ? `估算总热量 ${displayResult.mealAnalysis.totalCaloriesKcal} kcal（蛋白 ${displayResult.mealAnalysis.totalProteinG}g、碳水 ${displayResult.mealAnalysis.totalCarbG}g、脂肪 ${displayResult.mealAnalysis.totalFatG}g、钠 ${displayResult.mealAnalysis.totalSodiumMg}mg），包含：${displayResult.mealAnalysis.items
+                  .map((i) => `${i.name}(${i.portionLabel},${i.caloriesKcal}kcal)`)
+                  .join('、')}`
+              : undefined,
             conflicts: displayResult.conflicts.map(
               (c) => `[${c.severity}] ${c.headline}：${c.actionAdvice}`
             ),
@@ -841,458 +1232,1347 @@ export function WorkbenchShell() {
     }
   };
 
-  return (
-    <section className="relative pt-24 pb-16">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 space-y-5 sm:space-y-6">
-        {/* 1. 顶部家庭成员切换栏 */}
-        <FamilyProfileBar
-          profiles={profiles}
-          activeProfileId={activeProfile.id}
-          onSelectProfile={setActiveProfileId}
-          onOpenDrawer={() => setDrawerOpen(true)}
-        />
+  // 按当前模式定制欢迎区标题与三条快捷提示
+  const welcomeCopy = useMemo(() => {
+    const sampleById = (id: string) => PRESET_SAMPLES.find((s) => s.id === id);
 
-        {/* 未登录访客引导条（模式 A：预设示例零门槛免费体验，登录解锁完整 AI 与多端同步） */}
-        {!user && (
-          <div className="rounded-2xl bg-gradient-to-r from-[#0F1916] via-[#132620] to-[#0F1916] text-white px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-emerald-400/20 shadow-sm">
-            <div className="flex items-start sm:items-center gap-2.5 text-xs leading-relaxed">
-              <Lock className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
-              <span>
-                <strong className="text-emerald-300">访客模式：</strong>
-                可直接免费体验下方 6 组常见示例与家庭视角秒切；登录后解锁
-                <strong> 真实拍照识图、自定义 AI 深度检测、多轮追问与云端档案同步</strong>
-                （提供评委一键体验号）。
-              </span>
-            </div>
+    if (activeMode === 'meal') {
+      const braised = sampleById('sample-meal-braised-pork');
+      const fitness = sampleById('sample-meal-fitness-bowl');
+      return {
+        prefix: '今天这顿饭想算算',
+        highlight: '热量与营养',
+        suffix: '？',
+        placeholder: '输入本餐菜品，如：红烧肉120g、白米饭、清炒西兰花…',
+        suggestions: [
+          {
+            label: '拆解「红烧肉盖饭配例汤」整餐热量与高血压控钠红线',
+            Icon: Flame,
+            action: () => braised && handleSelectSample(braised),
+          },
+          {
+            label: '评估「轻食鸡胸肉荞麦碗」蛋白质与膳食纤维配比',
+            Icon: Utensils,
+            action: () => fitness && handleSelectSample(fitness),
+          },
+          {
+            label: '快速估算：煎蛋 2 个、全麦吐司 2 片、无糖拿铁',
+            Icon: Sparkles,
+            action: () =>
+              handleCustomSubmit(
+                undefined,
+                '煎蛋2个、全麦吐司2片、拿铁',
+                'meal'
+              ),
+          },
+        ],
+      };
+    }
+
+    if (activeMode === 'drug') {
+      const coldMeds = sampleById('sample-cold-meds');
+      const cefixime = sampleById('sample-cefixime-huoxiang');
+      return {
+        prefix: '需要核查哪些药物的',
+        highlight: '冲突与叠服',
+        suffix: '？',
+        placeholder: '输入药名或活性成分，如：布洛芬缓释胶囊、999 感冒灵…',
+        suggestions: [
+          {
+            label: '多药叠加扫雷：999 感冒灵颗粒 × 泰诺酚麻美敏片',
+            Icon: Pill,
+            action: () => coldMeds && handleSelectSample(coldMeds),
+          },
+          {
+            label: '双硫仑硬锁核验：头孢克肟分散片 × 传统藿香正气水',
+            Icon: ShieldAlert,
+            action: () => cefixime && handleSelectSample(cefixime),
+          },
+          {
+            label: '按当前常备药箱自检：布洛芬缓释胶囊',
+            Icon: Sparkles,
+            action: () =>
+              handleCustomSubmit(undefined, '布洛芬缓释胶囊', 'drug'),
+          },
+        ],
+      };
+    }
+
+    const grapefruit = sampleById('sample-grapefruit-soda');
+    const yolkPie = sampleById('sample-yolk-pie');
+    return {
+      prefix: '需要我为你核验哪份',
+      highlight: '配料安全线',
+      suffix: '？',
+      placeholder: '输入配料表或添加剂名称，如：脱氢乙酸钠、西柚汁、安赛蜜…',
+      suggestions: [
+        {
+          label: '食药跨界核验：「鲜榨红西柚气泡饮」与慢病老人在服氨氯地平冲突',
+          Icon: ShieldAlert,
+          action: () => grapefruit && handleSelectSample(grapefruit),
+        },
+        {
+          label: '新国标禁添检查：「法式夹心蛋黄派（旧标）」脱氢乙酸钠与过敏原',
+          Icon: Utensils,
+          action: () => yolkPie && handleSelectSample(yolkPie),
+        },
+        {
+          label: '快速自检配料：脱氢乙酸钠、果葡糖浆、安赛蜜',
+          Icon: Sparkles,
+          action: () =>
+            handleCustomSubmit(
+              undefined,
+              '脱氢乙酸钠、果葡糖浆、安赛蜜',
+              'food'
+            ),
+        },
+      ],
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMode, user]);
+
+  // 左侧栏主体内容（桌面侧边栏与移动抽屉共用，严格对应三个红框分区）
+  const sidebarBody = (
+    <div className="flex h-full flex-col bg-[var(--bg-surface)] text-[var(--ink-primary)]">
+      {/* 顶部品牌抬头与折叠控制 */}
+      <div className="h-14 shrink-0 px-3.5 flex items-center justify-between gap-2 border-b border-[var(--border-hairline)]">
+        <Link
+          href="/"
+          className="flex items-center gap-2 min-w-0 group"
+          title="返回食药明鉴首页"
+        >
+          <KagamiSeal className="h-6 w-6 shrink-0 transition-transform duration-200 group-hover:scale-[1.03]" />
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-serif font-bold text-[14px] tracking-[-0.02em] text-[var(--ink-primary)] whitespace-nowrap">
+              食药明鉴
+            </span>
+            <span
+              aria-hidden="true"
+              className="h-3 w-px bg-[var(--border-strong)] shrink-0"
+            />
+            <MediKagamiMark
+              size="sm"
+              className="text-[12.5px]"
+              showPrismUnderline={false}
+            />
+          </div>
+        </Link>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={handleNewSession}
+            title="新建核验"
+            aria-label="新建核验"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+          >
+            <SquarePen className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (mobileSidebarOpen) {
+                setMobileSidebarOpen(false);
+              } else {
+                setSidebarOpen(false);
+              }
+            }}
+            title="收起侧边栏"
+            aria-label="收起侧边栏"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+          >
+            <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      </div>
+
+      {/* 【红框 1】横向拖动的三功能模式选择滑块 */}
+      <div className="shrink-0 px-3 pt-3 pb-3 border-b border-[var(--border-hairline)]">
+        <HorizontalModeSlider value={activeMode} onChange={handleSwitchMode} />
+      </div>
+
+      {/* 【红框 2】单张当前图片展示槽（通过下方记录切换不同图片） */}
+      <div className="shrink-0 px-3 py-3 border-b border-[var(--border-hairline)] space-y-2.5">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <span className="text-[11.5px] font-semibold text-[var(--ink-primary)]">
+            当前图片
+          </span>
+
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => openAuthModal()}
-              className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emeraldLab-500 px-3.5 py-2 text-xs font-bold text-[#06241B] hover:bg-emerald-400 transition-colors"
+              onClick={handleTriggerUpload}
+              title={activeMode === 'meal' ? '上传餐盘照片' : '上传包装或药盒照片'}
+              className="inline-flex items-center gap-1 h-6 px-2 rounded-[5px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[11px] font-medium text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700 transition-colors duration-150"
             >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>登录 / 演示一键体验</span>
+              <ImagePlus className="h-3 w-3 shrink-0" strokeWidth={1.85} />
+              <span>上传</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTriggerCamera}
+              title="摄像头实时拍照"
+              aria-label="摄像头实时拍照"
+              className="inline-flex items-center justify-center h-6 w-6 rounded-[5px] bg-[#0B1210] text-[#FBBF24] hover:bg-[#101C18] transition-colors duration-150"
+            >
+              <Camera className="h-3 w-3 shrink-0" strokeWidth={1.85} />
+            </button>
+          </div>
+        </div>
+
+        {/* 仅展示一张当前选中/上传图片 */}
+        {displayResult.imagePreviewDataUrl ? (
+          <button
+            type="button"
+            onClick={() => {
+              setViewStage('report');
+              setMobileSidebarOpen(false);
+            }}
+            className="group w-full text-left rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] overflow-hidden hover:border-[#0B1210] transition-colors duration-150"
+          >
+            <div className="relative aspect-[16/10] w-full bg-[#0B1210]/5">
+              <img
+                src={displayResult.imagePreviewDataUrl}
+                alt={displayResult.itemTitle}
+                className="h-full w-full object-cover outline outline-1 -outline-offset-1 outline-black/10"
+              />
+              <span className="absolute top-1.5 left-1.5 rounded-[3px] bg-[#0B1210]/88 px-1.5 py-0.5 text-[10px] font-semibold text-[#F6F5F0]">
+                实拍原图
+              </span>
+            </div>
+            <div className="px-2.5 py-2 flex items-center justify-between gap-2">
+              <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate">
+                {displayResult.itemTitle}
+              </p>
+              {displayResult.compressionStats && (
+                <span className="font-mono text-[10px] tabular-num text-[var(--ink-secondary)] shrink-0">
+                  {formatBytes(displayResult.compressionStats.compressedBytes)}
+                </span>
+              )}
+            </div>
+          </button>
+        ) : currentOrigin.type === 'sample' ? (
+          <button
+            type="button"
+            onClick={() => handleSelectSample(currentOrigin.sample)}
+            className="group w-full text-left rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] overflow-hidden hover:border-[#0B1210] transition-colors duration-150"
+          >
+            <div className="relative w-full">
+              <SamplePackagingVisual
+                sample={currentOrigin.sample}
+                hasLocalFile={localSampleSet.has(currentOrigin.sample.edgeOneFile)}
+                compact
+              />
+              <span className="absolute top-1.5 left-1.5 z-10 rounded-[3px] bg-[#0B1210]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#F6F5F0]">
+                内置示例
+              </span>
+            </div>
+            <div className="px-2.5 py-2 space-y-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate group-hover:text-emeraldLab-700 transition-colors duration-150">
+                  {currentOrigin.sample.title}
+                </p>
+                <span className="text-[10px] text-[var(--ink-secondary)] shrink-0">
+                  {currentOrigin.sample.tag}
+                </span>
+              </div>
+              <p className="text-[10.5px] text-[var(--ink-secondary)] truncate">
+                {currentOrigin.sample.subtitle}
+              </p>
+            </div>
+          </button>
+        ) : (
+          <div className="rounded-[6px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 px-3 py-5 text-center space-y-2">
+            <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate">
+              {displayResult.itemTitle}
+            </p>
+            <p className="text-[11px] text-[var(--ink-secondary)]">
+              当前为文本核验记录，暂无关联图片
+            </p>
+            <button
+              type="button"
+              onClick={handleTriggerUpload}
+              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[5px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--ink-primary)] hover:border-emeraldLab-600 transition-colors duration-150"
+            >
+              <ImagePlus className="h-3 w-3 text-emeraldLab-700" />
+              <span>上传实拍图片</span>
             </button>
           </div>
         )}
 
-        {/* 2. 主双栏工作台 */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-          {/* 左侧：输入与示例区 */}
-          <div className="lg:col-span-5 space-y-5 min-w-0">
-            <div className="rounded-[26px] bg-ivory border border-black/10 p-4 sm:p-5 shadow-sm space-y-5">
-              {/* 检测模式切换 */}
-              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-alabaster p-1.5 border border-black/[0.06]">
-                <button
-                  type="button"
-                  onClick={() => setActiveMode('food')}
-                  className={cn(
-                    'inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition-all',
-                    activeMode === 'food'
-                      ? 'bg-[#0F1916] text-white shadow-sm'
-                      : 'text-[#4A5954] hover:text-[#0F1916]'
-                  )}
-                >
-                  <Utensils className="h-4 w-4 shrink-0" />
-                  <span>食品配料</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveMode('drug')}
-                  className={cn(
-                    'inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition-all',
-                    activeMode === 'drug'
-                      ? 'bg-[#0F1916] text-white shadow-sm'
-                      : 'text-[#4A5954] hover:text-[#0F1916]'
-                  )}
-                >
-                  <Pill className="h-4 w-4 shrink-0" />
-                  <span>多药检测</span>
-                </button>
-              </div>
+        <div className="flex items-center justify-between px-0.5 text-[10.5px] text-[var(--ink-secondary)]">
+          <span>在下方记录中切换图片</span>
+          <button
+            type="button"
+            onClick={() => {
+              setRecordsOpen(true);
+              setRecordCategory('samples');
+            }}
+            className="font-medium text-emeraldLab-700 hover:underline underline-offset-2"
+          >
+            切换示例
+          </button>
+        </div>
+      </div>
 
-              {/* 图片上传与拍照 */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
+      {/* 【红框 3】默认折叠起来的记录区（内含「上传记录」与「内置示例」两个独立分类） */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-canvas)]/35">
+        <button
+          type="button"
+          aria-expanded={recordsOpen}
+          onClick={() => setRecordsOpen((prev) => !prev)}
+          className="shrink-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <History
+              className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0"
+              strokeWidth={1.85}
+            />
+            <span className="text-[12.5px] font-semibold text-[var(--ink-primary)] truncate">
+              上传记录
+            </span>
+            <span className="rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-1.5 py-0.5 font-mono text-[10px] tabular-num text-[var(--ink-secondary)]">
+              {history.length + orderedSamples.length}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0 text-[var(--ink-secondary)]">
+            {user ? (
+              <Cloud
+                className="h-3 w-3 text-emeraldLab-700"
+                aria-label="摘要云端同步"
+              />
+            ) : (
+              <HardDrive className="h-3 w-3" aria-label="仅存本机" />
+            )}
+            <ChevronDown
+              className={cn(
+                'h-4 w-4 transition-transform duration-200',
+                recordsOpen && 'rotate-180'
+              )}
+              strokeWidth={1.8}
+            />
+          </div>
+        </button>
+
+        {recordsOpen && (
+          <div className="flex-1 min-h-0 flex flex-col bg-[var(--bg-surface)] overflow-hidden">
+            {/* 记录内部分类：上传记录 / 内置示例 */}
+            <div
+              role="tablist"
+              aria-label="记录分类切换"
+              className="shrink-0 grid grid-cols-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/65"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={recordCategory === 'uploads'}
+                onClick={() => setRecordCategory('uploads')}
+                className={cn(
+                  'relative py-2 px-2 text-[11.5px] font-semibold transition-colors duration-150 flex items-center justify-center gap-1.5',
+                  recordCategory === 'uploads'
+                    ? 'text-[var(--ink-primary)] bg-[var(--bg-surface)]'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                )}
+              >
+                <span>我的上传</span>
+                <span className="font-mono text-[10px] tabular-num text-[var(--ink-secondary)]">
+                  {history.length}
+                </span>
+                {recordCategory === 'uploads' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={recordCategory === 'samples'}
+                onClick={() => setRecordCategory('samples')}
+                className={cn(
+                  'relative py-2 px-2 text-[11.5px] font-semibold transition-colors duration-150 flex items-center justify-center gap-1.5 border-l border-[var(--border-hairline)]',
+                  recordCategory === 'samples'
+                    ? 'text-[var(--ink-primary)] bg-[var(--bg-surface)]'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                )}
+              >
+                <span>内置示例</span>
+                <span className="font-mono text-[10px] tabular-num text-[var(--ink-secondary)]">
+                  {orderedSamples.length}
+                </span>
+                {recordCategory === 'samples' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar"
+                  />
+                )}
+              </button>
+            </div>
+
+            {/* 分类列表内容 */}
+            <div className="flex-1 min-h-0 overflow-y-auto overlay-scroll">
+              {recordCategory === 'uploads' ? (
+                history.length === 0 ? (
+                  <p className="px-3.5 py-5 text-[11.5px] text-[var(--ink-secondary)] leading-[1.55]">
+                    暂无上传与核验记录。上传实拍图片或完成检测后将自动归档于此。
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--border-hairline)]">
+                    {history.slice(0, 20).map((item) => {
+                      const meta = getRiskMeta(item.overallRisk);
+                      const isActiveHistory =
+                        viewStage === 'report' &&
+                        ((currentOrigin.type === 'history' &&
+                          currentOrigin.recordId === item.id) ||
+                          (currentOrigin.type === 'sample' &&
+                            Boolean(item.sampleId) &&
+                            currentOrigin.sample.id === item.sampleId &&
+                            activeProfile.name === item.profileName));
+
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectHistoryItem(item)}
+                          className={cn(
+                            'group w-full text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[11.5px] transition-colors duration-150',
+                            isActiveHistory
+                              ? 'bg-[var(--bg-canvas)] border-l-2 border-l-[#0B1210]'
+                              : 'hover:bg-[var(--bg-canvas)]/70'
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {item.thumbnailDataUrl ? (
+                              <img
+                                src={item.thumbnailDataUrl}
+                                alt={item.itemTitle}
+                                className="h-7 w-7 rounded-[3px] object-cover outline outline-1 -outline-offset-1 outline-black/10 shrink-0"
+                              />
+                            ) : (
+                              <span className="inline-flex h-7 w-7 items-center justify-center rounded-[3px] bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-[var(--ink-secondary)] shrink-0">
+                                {item.mode === 'drug' ? (
+                                  <Pill className="h-3.5 w-3.5" />
+                                ) : item.mode === 'meal' ? (
+                                  <Flame className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Utensils className="h-3.5 w-3.5" />
+                                )}
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-medium text-[var(--ink-primary)] truncate group-hover:text-emeraldLab-700 transition-colors duration-150">
+                                {item.itemTitle}
+                              </p>
+                              <p className="text-[10px] text-[var(--ink-secondary)] truncate">
+                                {item.profileName}
+                              </p>
+                            </div>
+                          </div>
+                          <span
+                            className={cn(
+                              'shrink-0 rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold',
+                              meta.colorBg,
+                              meta.colorText
+                            )}
+                          >
+                            {meta.shortLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )
+              ) : (
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  {orderedSamples.map((sample) => {
+                    const isSelected =
+                      currentOrigin.type === 'sample' &&
+                      currentOrigin.sample.id === sample.id;
+                    const dotClass =
+                      sample.badgeColor === 'rose'
+                        ? 'bg-risk-danger'
+                        : sample.badgeColor === 'amber'
+                        ? 'bg-risk-caution'
+                        : 'bg-risk-safe';
+
+                    return (
+                      <button
+                        key={sample.id}
+                        type="button"
+                        onClick={() => handleSelectSample(sample)}
+                        className={cn(
+                          'group w-full text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[11.5px] transition-colors duration-150',
+                          isSelected
+                            ? 'bg-[var(--bg-canvas)] border-l-2 border-l-[#0B1210]'
+                            : 'hover:bg-[var(--bg-canvas)]/70'
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-10 shrink-0">
+                            <SamplePackagingVisual
+                              sample={sample}
+                              hasLocalFile={localSampleSet.has(sample.edgeOneFile)}
+                              compact
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  'h-1.5 w-1.5 rounded-full shrink-0',
+                                  dotClass
+                                )}
+                              />
+                              <p className="font-medium text-[var(--ink-primary)] truncate group-hover:text-emeraldLab-700 transition-colors duration-150">
+                                {sample.title}
+                              </p>
+                            </div>
+                            <p className="text-[10px] text-[var(--ink-secondary)] truncate pl-3">
+                              {sample.tag}
+                            </p>
+                          </div>
+                        </div>
+
+                        {isSelected && (
+                          <Check
+                            className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0"
+                            strokeWidth={2.4}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 侧边栏底部：账号身份 / 登录入口 + BYOK 模型设置齿轮（对标参考图左下角） */}
+      <div className="shrink-0 border-t border-[var(--border-hairline)] px-3 py-2.5 flex items-center justify-between gap-2 bg-[var(--bg-surface)]">
+        {user ? (
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <span className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[12px] font-bold text-[#F6F5F0] ring-2 ring-emeraldLab-500/40">
+              {user.displayName.slice(0, 1).toUpperCase()}
+            </span>
+            <div className="min-w-0 leading-tight">
+              <p className="text-[12.5px] font-semibold text-[var(--ink-primary)] truncate">
+                {user.displayName}
+              </p>
+              <p className="text-[10.5px] font-mono tabular-num text-emeraldLab-700 truncate">
+                {quota ? `今日额度 ${quota.remaining}/${quota.limit}` : '已登录'}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openAuthModal()}
+            className="flex items-center gap-2.5 min-w-0 flex-1 rounded-[6px] px-1.5 py-1 text-left hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+          >
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[#FBBF24]">
+              <LogIn className="h-3.5 w-3.5" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0 leading-tight">
+              <p className="text-[12.5px] font-semibold text-[var(--ink-primary)] truncate">
+                登录 / 演示体验
+              </p>
+              <p className="text-[10.5px] text-[var(--ink-secondary)] truncate">
+                解锁拍照识图与云同步
+              </p>
+            </div>
+          </button>
+        )}
+
+        <div className="flex items-center gap-1 shrink-0">
+          {user && (
+            <button
+              type="button"
+              onClick={() => void logout()}
+              title="退出登录"
+              aria-label="退出登录"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-risk-danger transition-colors duration-150 enabled:active:scale-[0.96]"
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            title="模型接口与隐私设置"
+            aria-label="模型接口与隐私设置"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+          >
+            <Settings2 className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="relative flex h-full w-full overflow-hidden bg-[var(--bg-canvas)]">
+      {/* 隐藏文件上传控件（侧边栏与主输入栏共用） */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      {/* 桌面端可折叠左侧边栏 */}
+      <aside
+        aria-label="工作台侧边导航栏"
+        className={cn(
+          'hidden lg:block h-full shrink-0 border-r border-[var(--border-hairline)] transition-[width,opacity] duration-200 ease-out overflow-hidden',
+          sidebarOpen ? 'w-[288px] opacity-100' : 'w-0 opacity-0 border-r-0'
+        )}
+      >
+        <div className="w-[288px] h-full">{sidebarBody}</div>
+      </aside>
+
+      {/* 移动端滑出侧边栏抽屉 */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-[65] flex lg:hidden bg-[#0B1210]/55 backdrop-blur-[2px]"
+          onClick={() => setMobileSidebarOpen(false)}
+        >
+          <aside
+            aria-label="工作台侧边导航栏"
+            onClick={(e) => e.stopPropagation()}
+            className="w-[min(86vw,308px)] h-full shadow-specimen"
+          >
+            {sidebarBody}
+          </aside>
+        </div>
+      )}
+
+      {/* 右侧主画布 */}
+      <div className="relative flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        {/* 主区顶栏：与左侧品牌栏同高 h-14 齐平，底线无缝对齐 */}
+        <header className="h-14 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 backdrop-blur-sm z-20">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {/* 移动端始终显示、桌面端仅折叠时显示侧边栏展开按钮 */}
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="展开工作台侧边栏"
+              className="lg:hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150"
+            >
+              <PanelLeftOpen className="h-4 w-4" strokeWidth={1.8} />
+            </button>
+
+            {!sidebarOpen && (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                title="展开侧边栏"
+                aria-label="展开侧边栏"
+                className="hidden lg:inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150"
+              >
+                <PanelLeftOpen className="h-4 w-4" strokeWidth={1.8} />
+              </button>
+            )}
+
+            {/* 人群视角胶囊秒切条（<50ms 即时重算） */}
+            <div
+              role="tablist"
+              aria-label="适用人群健康视角切换"
+              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 min-w-0"
+            >
+              {profiles.map((profile) => {
+                const isActive = profile.id === activeProfile.id;
+                return (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveProfileId(profile.id)}
+                    className={cn(
+                      'relative overflow-hidden inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-[12px] font-medium whitespace-nowrap shrink-0 transition-[background-color,color,border-color,transform] duration-150 enabled:active:scale-[0.96]',
+                      isActive
+                        ? 'bg-[#0B1210] text-[#F6F5F0] border-[#0B1210]'
+                        : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                    )}
+                  >
+                    <span>{profile.name}</span>
+                    <span
+                      className={cn(
+                        'font-mono text-[10.5px] tabular-num',
+                        isActive ? 'text-[#FBBF24]' : 'text-[var(--ink-secondary)]'
+                      )}
+                    >
+                      {profile.age}岁
+                    </span>
+                    {profile.medications.length > 0 && (
+                      <span
+                        className={cn(
+                          'hidden sm:inline-flex items-center gap-0.5 font-mono text-[10px] tabular-num',
+                          isActive ? 'text-[#FB923C]' : 'text-risk-caution'
+                        )}
+                      >
+                        <Pill className="h-2.5 w-2.5" />
+                        {profile.medications.length}
+                      </span>
+                    )}
+                    {isActive && (
+                      <motion.span
+                        layoutId="workbenchActiveMemberRail"
+                        transition={{ type: 'spring', duration: 0.35, bounce: 0 }}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-2 bottom-0 h-[2px] bg-prism-bar-dark"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full border border-dashed border-[var(--border-strong)] bg-transparent text-[12px] font-medium text-[var(--ink-secondary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700 hover:bg-[var(--bg-surface)] whitespace-nowrap shrink-0 transition-colors duration-150"
+              >
+                <SlidersHorizontal className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+                <span className="hidden sm:inline">管理药箱</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 右上操作胶囊（呼应参考图右上角胶囊 + 快捷新建图标） */}
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[12.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-[border-color,transform] duration-150 whitespace-nowrap active:scale-[0.96]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+              <span className="hidden sm:inline">返回首页</span>
+            </Link>
+
+            {viewStage === 'report' && (
+              <button
+                type="button"
+                onClick={handleNewSession}
+                title="返回居中新建核验页"
+                aria-label="返回居中新建核验页"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+              >
+                <SquarePen className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* 状态 A：Gemini 风格居中欢迎与悬浮输入画布 */}
+        {viewStage === 'welcome' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto bg-prism-ambient-workbench flex flex-col justify-between px-4 sm:px-8 py-6">
+            <div className="flex-1 flex flex-col items-center justify-center max-w-[720px] w-full mx-auto py-6">
+              {/* 当前守护成员上下文提示 */}
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="mb-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-sm px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-emeraldLab-600 transition-colors duration-150"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emeraldLab-500" />
+                <span>
+                  当前适用人群：
+                  <strong className="font-semibold text-[var(--ink-primary)]">
+                    {activeProfile.name}
+                  </strong>
+                  （{activeProfile.age}岁
+                  {activeProfile.medications.length > 0
+                    ? ` · 在服 ${activeProfile.medications.length} 药`
+                    : ''}
+                  ）
+                </span>
+                <span className="text-[11px] font-mono tabular-num text-emeraldLab-700">
+                  糖≤{activeProfile.dailyLimits.sugarGrams}g / 钠≤
+                  {activeProfile.dailyLimits.sodiumMg}mg
+                </span>
+              </button>
+
+              {/* 主问候标题 */}
+              <h1 className="display-head text-center font-serif font-bold text-[26px] sm:text-[36px] leading-[1.2] tracking-[-0.02em] text-[var(--ink-primary)] mb-7">
+                {welcomeCopy.prefix}
+                <span className="text-prism-gradient">{welcomeCopy.highlight}</span>
+                {welcomeCopy.suffix}
+              </h1>
+
+              {/* 居中悬浮胶囊输入栏 */}
+              <form
+                onSubmit={(e) => handleCustomSubmit(e)}
+                className="w-full max-w-[660px]"
+              >
+                <div className="relative flex items-center gap-2 rounded-[28px] bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 py-2 shadow-[0_12px_36px_-14px_rgba(11,18,16,0.16)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75 transition-[border-color,box-shadow] duration-150">
+                  <button
+                    type="button"
+                    onClick={handleTriggerUpload}
+                    title={
+                      activeMode === 'meal'
+                        ? '上传餐盘照片'
+                        : '上传食品包装或药盒照片'
+                    }
+                    aria-label="上传图片"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                  >
+                    <Plus className="h-5 w-5" strokeWidth={1.9} />
+                  </button>
+
+                  <label htmlFor="welcome-workbench-input" className="sr-only">
+                    输入配料表、菜名或药品名称
+                  </label>
+                  <input
+                    id="welcome-workbench-input"
+                    name="customInput"
+                    type="text"
+                    value={customInput}
+                    onChange={(e) => setCustomInput(e.target.value)}
+                    placeholder={welcomeCopy.placeholder}
+                    className="flex-1 min-w-0 bg-transparent py-2 text-base sm:text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)]/80 focus:outline-none"
+                  />
+
+                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] shrink-0">
+                    <activeModeMeta.Icon className="h-3 w-3 text-emeraldLab-700" />
+                    <span>{activeModeMeta.label}</span>
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={handleTriggerCamera}
+                    title="摄像头实时拍照"
+                    aria-label="摄像头实时拍照"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                  >
+                    <Camera className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={isAnalyzing}
+                    aria-label="开始核验"
+                    className="relative overflow-hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[#F6F5F0] hover:bg-[#101C18] disabled:opacity-45 transition-[background-color,transform] duration-150 enabled:active:scale-[0.94]"
+                  >
+                    {isAnalyzing ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowUp className="h-4 w-4 text-[#FBBF24]" strokeWidth={2.2} />
+                    )}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar-dark"
+                    />
+                  </button>
+                </div>
+              </form>
+
+              {/* 胶囊下方快捷操作按钮组（对标参考图胶囊下方轻量双胶囊） */}
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={handleTriggerUpload}
-                  className="group relative flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-black/15 bg-alabaster/70 p-3.5 sm:p-4 text-center hover:border-emeraldLab-600 hover:bg-emeraldLab-50/40 transition-all"
+                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
                 >
-                  {!user && (
-                    <span className="absolute top-2 right-2 rounded-md bg-black/5 px-1.5 py-0.5 text-[9px] font-semibold text-[#5B6B65]">
-                      需登录
-                    </span>
-                  )}
-                  <div className="h-9 w-9 rounded-xl bg-white border border-black/10 flex items-center justify-center text-emeraldLab-700 group-hover:scale-105 transition-transform">
-                    <ImagePlus className="h-4 w-4" />
-                  </div>
-                  <span className="text-xs font-bold text-[#0F1916]">
-                    上传包装 / 药盒
+                  <ImagePlus className="h-3.5 w-3.5 text-emeraldLab-700" strokeWidth={1.85} />
+                  <span>
+                    {activeMode === 'meal' ? '上传餐盘照片' : '上传包装 / 药盒'}
                   </span>
-                  <span className="text-[11px] text-[#667771]">支持本地涂抹隐私</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleTriggerCamera}
-                  className="group relative flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-black/15 bg-alabaster/70 p-3.5 sm:p-4 text-center hover:border-emeraldLab-600 hover:bg-emeraldLab-50/40 transition-all"
+                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-prismOrange-600 transition-colors duration-150 enabled:active:scale-[0.96]"
                 >
-                  {!user && (
-                    <span className="absolute top-2 right-2 rounded-md bg-black/5 px-1.5 py-0.5 text-[9px] font-semibold text-[#5B6B65]">
-                      需登录
-                    </span>
-                  )}
-                  <div className="h-9 w-9 rounded-xl bg-[#0F1916] flex items-center justify-center text-emerald-400 group-hover:scale-105 transition-transform">
-                    <Camera className="h-4 w-4" />
-                  </div>
-                  <span className="text-xs font-bold text-[#0F1916]">
-                    摄像头拍照
-                  </span>
-                  <span className="text-[11px] text-[#667771]">对准配料或药盒</span>
+                  <Camera className="h-3.5 w-3.5 text-prismOrange-600" strokeWidth={1.85} />
+                  <span>实时拍照识图</span>
                 </button>
+
+                {activeMode === 'meal' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mealSample = PRESET_SAMPLES.find((s) => s.mode === 'meal');
+                      if (mealSample) {
+                        handleSelectSample(mealSample);
+                      } else {
+                        setViewStage('report');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
+                  >
+                    <Flame className="h-3.5 w-3.5 text-prismOrange-600" strokeWidth={1.85} />
+                    <span>打开今日热量账本</span>
+                  </button>
+                )}
               </div>
 
-              {/* 手动输入检测 */}
-              <form onSubmit={handleCustomSubmit} className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="font-semibold text-xs text-[#0F1916] inline-flex items-center gap-1.5">
-                    <FileText className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0" />
-                    输入配料或药品名称
-                  </label>
-                  {user && quota && (
-                    <span className="font-mono text-[10px] text-[#5B6B65]">
-                      今日 AI 剩余 {quota.remaining}/{quota.limit}
-                    </span>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={customInput}
-                    onChange={(e) => setCustomInput(e.target.value)}
-                    placeholder={
-                      activeMode === 'drug'
-                        ? '输入药名，如：布洛芬缓释胶囊'
-                        : '输入配料，如：脱氢乙酸钠、西柚汁'
-                    }
-                    className="flex-1 min-w-0 rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-xs focus:border-emeraldLab-600 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isAnalyzing}
-                    className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#0F1916] px-4 py-2.5 text-xs font-semibold text-white hover:bg-emeraldLab-700 disabled:opacity-60 transition-colors"
-                  >
-                    {isAnalyzing ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                    ) : (
-                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                    )}
-                    检测
-                  </button>
-                </div>
-
-                {/* 快捷填入提示 */}
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#667771]">
-                  <span>快捷输入：</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomInput('布洛芬缓释胶囊');
-                      handleCustomSubmit(undefined, '布洛芬缓释胶囊', 'drug');
-                    }}
-                    className="rounded-lg bg-alabaster border border-black/10 px-2 py-0.5 text-[#2E3C37] hover:bg-white transition-colors"
-                  >
-                    布洛芬缓释胶囊
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomInput('脱氢乙酸钠、果葡糖浆、安赛蜜');
-                      handleCustomSubmit(
-                        undefined,
-                        '脱氢乙酸钠、果葡糖浆、安赛蜜',
-                        'food'
-                      );
-                    }}
-                    className="rounded-lg bg-alabaster border border-black/10 px-2 py-0.5 text-[#2E3C37] hover:bg-white transition-colors"
-                  >
-                    脱氢乙酸钠 · 安赛蜜
-                  </button>
-                </div>
-              </form>
-
-              <div className="border-t border-black/[0.08] pt-4">
-                <SpecimenGallery
-                  samples={PRESET_SAMPLES}
-                  activeSampleId={
-                    currentOrigin.type === 'sample' ? currentOrigin.sample.id : null
-                  }
-                  onSelectSample={handleSelectSample}
-                />
+              {/* 三条简洁快捷示例行（对标参考图输入框下方三条推荐） */}
+              <div className="mt-7 w-full max-w-[540px] space-y-1">
+                {welcomeCopy.suggestions.map((sug) => {
+                  const SugIcon = sug.Icon;
+                  return (
+                    <button
+                      key={sug.label}
+                      type="button"
+                      onClick={sug.action}
+                      className="group w-full flex items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-left text-[13.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]/85 hover:text-[var(--ink-primary)] transition-colors duration-150"
+                    >
+                      <SugIcon
+                        className="h-4 w-4 shrink-0 text-[var(--ink-secondary)] group-hover:text-emeraldLab-700 transition-colors duration-150"
+                        strokeWidth={1.75}
+                      />
+                      <span className="truncate">{sug.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* 最近检测记录（登录同步摘要；原图缩略图只留本机） */}
-            {history.length > 0 && (
-              <div className="rounded-[24px] bg-ivory border border-black/10 p-4 shadow-sm space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#0F1916] inline-flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0" />
-                    最近记录
+            {/* 底部轻量访客与隐私提示 */}
+            <div className="shrink-0 max-w-[660px] w-full mx-auto pt-2 flex flex-wrap items-center justify-center gap-3 text-[12px] text-[var(--ink-secondary)]">
+              {!user ? (
+                <div className="inline-flex flex-wrap items-center justify-center gap-2.5 rounded-full bg-[#0B1210] text-[#F6F5F0] pl-3.5 pr-1.5 py-1 border border-[rgba(246,245,240,0.14)]">
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px]">
+                    <Lock className="h-3 w-3 text-[#FBBF24]" />
+                    <span>
+                      左侧 {PRESET_SAMPLES.length} 组标本免登录秒测；登录后解锁实拍识图与追问
+                    </span>
                   </span>
-                  <span className="text-[11px] text-[#667771] inline-flex items-center gap-1">
-                    {user ? (
-                      <>
-                        <Cloud className="h-3 w-3 text-emeraldLab-700" />
-                        摘要已同步账号
-                      </>
-                    ) : (
-                      '仅保存在本机'
-                    )}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal()}
+                    className="inline-flex items-center gap-1 h-7 px-3 rounded-full bg-prism-cta text-[11.5px] font-bold transition-[filter,transform] duration-150 enabled:active:scale-[0.96]"
+                  >
+                    <LogIn className="h-3 w-3" />
+                    <span>一键体验</span>
+                  </button>
                 </div>
-                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                  {history.slice(0, 6).map((item) => {
-                    const meta = getRiskMeta(item.overallRisk);
-                    const matchedSample = item.sampleId
-                      ? PRESET_SAMPLES.find((s) => s.id === item.sampleId)
-                      : undefined;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        disabled={!matchedSample}
-                        onClick={() => matchedSample && handleSelectSample(matchedSample)}
-                        className={cn(
-                          'w-full text-left flex items-center justify-between gap-2 rounded-xl bg-alabaster px-3 py-2 text-xs border border-black/[0.05] transition-colors',
-                          matchedSample && 'hover:bg-white hover:border-black/15'
-                        )}
-                      >
-                        <div className="min-w-0">
-                          <p className="font-medium text-[#0F1916] truncate">
-                            {item.itemTitle}
-                          </p>
-                          <p className="text-[10px] text-[#667771]">
-                            成员：{item.profileName}
-                          </p>
-                        </div>
-                        <span
-                          className={cn(
-                            'shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold',
-                            meta.colorBg,
-                            meta.colorText
-                          )}
-                        >
-                          {meta.shortLabel}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 右侧：检测报告区 */}
-          <div className="lg:col-span-7 space-y-5 min-w-0">
-            {streamBanner && (
-              <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900">
-                {streamBanner}
-              </div>
-            )}
-
-            {/* 本地上传图缩略预览 */}
-            {displayResult.imagePreviewDataUrl && (
-              <div className="rounded-2xl bg-ivory border border-black/10 p-3 flex items-center gap-3.5 shadow-sm">
-                <img
-                  src={displayResult.imagePreviewDataUrl}
-                  alt="已上传图片预览"
-                  className="h-14 w-14 rounded-xl object-cover border border-black/10 shrink-0"
-                />
-                <div className="min-w-0 text-xs space-y-0.5">
-                  <p className="font-semibold text-[#0F1916]">
-                    已上传实拍图（原图仅保留本机，不落盘服务器）
-                  </p>
-                  {displayResult.compressionStats && (
-                    <p className="text-[11px] text-[#5B6B65]">
-                      {displayResult.compressionStats.redacted ? '已完成隐私涂抹 · ' : ''}
-                      压缩后 {formatBytes(displayResult.compressionStats.compressedBytes)}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* 1. 核心安全结论卡（支持流式 AI 深度解读、会话缓存 & 图像质量门控拒答引导） */}
-            <VerdictHeroCard
-              result={displayResult}
-              isStreamingAi={isStreamingAi}
-              isFromCache={isFromCache}
-              onRefreshAi={user ? handleForceRefreshAi : undefined}
-              onOpenPoster={() => setPosterOpen(true)}
-              onRetakeCamera={handleTriggerCamera}
-              onReuploadImage={handleTriggerUpload}
-            />
-
-            {/* 非拒答且非急症拦截时渲染完整图谱 */}
-            {!displayResult.qualityRejection?.rejected &&
-              !displayResult.emergencyIntercept?.triggered && (
-                <>
-                  {/* 2. 冲突风险提醒 */}
-                  <ConflictGraph
-                    conflicts={displayResult.conflicts}
-                    onSelectCitation={(ref) => setSelectedCitation(ref)}
-                  />
-
-                  {/* 3. 营养摄入占比 */}
-                  <NutritionGaugeChart result={displayResult} />
-
-                  {/* 4. 配料与成分明细 */}
-                  <IngredientWall
-                    ingredients={displayResult.ingredients}
-                    selectedCitation={selectedCitation}
-                    onSelectCitation={setSelectedCitation}
-                  />
-
-                  {/* 5. 针对当前报告多轮 AI 追问（真实 SSE + MCP .ics 生成） */}
-                  <div className="rounded-[24px] bg-ivory border border-black/10 p-5 shadow-sm space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-sm font-bold text-[#0F1916]">
-                        向鏡音继续提问
-                      </h4>
-                      {!user ? (
-                        <span className="text-[11px] text-[#667771]">
-                          登录后解锁鏡音多轮追问与 MCP 服药日历
-                        </span>
-                      ) : followUpMessages.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => setCachedChat(chatScopeKey, [])}
-                          className="text-[11px] text-[#667771] hover:text-rose-700 transition-colors"
-                        >
-                          清空当前对话
-                        </button>
-                      ) : null}
-                    </div>
-
-                    {followUpMessages.length > 0 && (
-                      <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                        {followUpMessages.map((msg) => (
-                          <div
-                            key={msg.id}
-                            className={cn(
-                              'rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap',
-                              msg.role === 'user'
-                                ? 'bg-[#0F1916] text-white ml-6 sm:ml-10'
-                                : msg.emergency
-                                ? 'bg-rose-50 border border-rose-300 text-rose-900 font-semibold mr-4 sm:mr-8'
-                                : 'bg-alabaster border border-black/[0.07] text-[#25342F] mr-4 sm:mr-8'
-                            )}
-                          >
-                            {msg.role === 'assistant' ? (
-                              msg.text ? (
-                                <RichText
-                                  text={msg.text}
-                                  className={msg.emergency ? 'text-rose-900' : undefined}
-                                />
-                              ) : (
-                                <p className="text-[#5B6B65]">
-                                  {msg.streaming ? '鏡音正在结合报告与国标库整理回复…' : ''}
-                                </p>
-                              )
-                            ) : (
-                              <p>{msg.text}</p>
-                            )}
-
-                            {msg.citations && msg.citations.length > 0 && (
-                              <div className="mt-2 flex flex-wrap gap-1">
-                                {msg.citations.map((c) => (
-                                  <span
-                                    key={c.code}
-                                    className="rounded-md bg-white border border-black/10 px-1.5 py-0.5 font-mono text-[10px] text-emeraldLab-800"
-                                  >
-                                    [{c.code}]
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            {msg.ics && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const icsText =
-                                    msg.ics?.icsContent ||
-                                    buildMedicationIcs({
-                                      medTitle: displayResult.itemTitle,
-                                      profileName: displayResult.profileSnapshotName,
-                                      note: displayResult.verdictTitle,
-                                    });
-                                  triggerFileDownload(
-                                    icsText,
-                                    msg.ics?.filename ||
-                                      `medikagami-${displayResult.profileSnapshotName}-提醒.ics`,
-                                    'text/calendar;charset=utf-8'
-                                  );
-                                }}
-                                className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-emeraldLab-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emeraldLab-600"
-                              >
-                                <CalendarPlus className="h-3.5 w-3.5" />
-                                下载 MCP 生成的手机提醒日历 (.ics)
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <form onSubmit={(e) => void handleFollowUp(e)} className="flex gap-2">
-                      <input
-                        type="text"
-                        value={followUpInput}
-                        onChange={(e) => setFollowUpInput(e.target.value)}
-                        placeholder={`问问鏡音：“${activeProfile.name}隔两小时后能吃吗？” 或 “帮我生成一周服药提醒日历”`}
-                        className="flex-1 min-w-0 rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-xs focus:border-emeraldLab-600 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={chatStreaming}
-                        className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emeraldLab-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emeraldLab-600 disabled:opacity-60 transition-colors"
-                      >
-                        {chatStreaming ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                        ) : (
-                          <Send className="h-3.5 w-3.5 shrink-0" />
-                        )}
-                        提问
-                      </button>
-                    </form>
-                  </div>
-                </>
+              ) : (
+                <p className="text-[11.5px] text-[var(--ink-secondary)] text-center">
+                  实拍原图仅留存本机浏览器端侧 · 点击左侧任意标本图片或直接输入即可开始核验
+                </p>
               )}
-
-            {/* 6. 可折叠 Agent & MCP 执行链（默认收起，点击展开核验实时 JSON-RPC 载荷） */}
-            {displayResult.mcpTrace.length > 0 && (
-              <AgentTraceCard
-                steps={displayResult.mcpTrace}
-                isRunning={isAnalyzing}
-              />
-            )}
+            </div>
           </div>
-        </div>
+        ) : (
+          /* 状态 B：沉浸式检测报告流 + 底部悬浮胶囊输入栏 */
+          <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div
+              ref={reportScrollRef}
+              className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 pb-36"
+            >
+              <div className="mx-auto max-w-[880px] space-y-5">
+                {/* 当前成员红线快览条 */}
+                <div className="rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--ink-secondary)]">
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      {activeProfile.name}红线
+                    </span>
+                    <span>
+                      糖上限{' '}
+                      <strong className="font-mono tabular-num text-[var(--ink-primary)]">
+                        {activeProfile.dailyLimits.sugarGrams}g
+                      </strong>
+                    </span>
+                    <span>
+                      钠上限{' '}
+                      <strong className="font-mono tabular-num text-[var(--ink-primary)]">
+                        {activeProfile.dailyLimits.sodiumMg}mg
+                      </strong>
+                    </span>
+                    {activeProfile.medications.length > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[#854D0E] font-medium">
+                        <Pill className="h-3 w-3 text-risk-caution shrink-0" />
+                        <span>
+                          在服：
+                          {activeProfile.medications
+                            .map((m) => m.brandName.split('（')[0])
+                            .join('、')}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(true)}
+                    className="text-[12px] font-medium text-emeraldLab-700 hover:underline underline-offset-2 shrink-0"
+                  >
+                    调整档案与药箱
+                  </button>
+                </div>
+
+                {streamBanner && (
+                  <div
+                    role="status"
+                    className="rounded-[4px] bg-risk-cautionBg border-l-2 border-risk-caution px-4 py-2.5 text-[13px] text-[#854D0E]"
+                  >
+                    {streamBanner}
+                  </div>
+                )}
+
+                {/* 餐食热量模式：今日饮食热量账本 */}
+                {(activeMode === 'meal' || displayResult.mode === 'meal') && (
+                  <DailyCalorieTrackerCard
+                    profile={activeProfile}
+                    mealLogs={mealLogs}
+                    isLoggedIn={Boolean(user)}
+                    onDeleteLog={removeMealLog}
+                  />
+                )}
+
+                {/* 选中预置标本时的实拍档案抬头条 */}
+                {currentOrigin.type === 'sample' && !displayResult.imagePreviewDataUrl && (
+                  <div className="rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-4">
+                    <div className="w-full sm:w-40 shrink-0">
+                      <SamplePackagingVisual
+                        sample={currentOrigin.sample}
+                        hasLocalFile={localSampleSet.has(currentOrigin.sample.edgeOneFile)}
+                        compact
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-num text-[var(--ink-secondary)]">
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          {currentOrigin.sample.packagingMeta.brandMark}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-px bg-[var(--border-hairline)]"
+                        />
+                        <span>规格：{currentOrigin.sample.packagingMeta.netWeight}</span>
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-px bg-[var(--border-hairline)]"
+                        />
+                        <span>{currentOrigin.sample.packagingMeta.barcode}</span>
+                      </div>
+                      <p className="font-serif text-[16px] font-bold text-[var(--ink-primary)] leading-[1.3]">
+                        {currentOrigin.sample.title}
+                      </p>
+                      <p className="text-[12px] text-[var(--ink-secondary)] leading-[1.5]">
+                        关键成分特征：{currentOrigin.sample.packagingMeta.highlightLine}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* 本地实拍图缩略预览 */}
+                {displayResult.imagePreviewDataUrl && (
+                  <div className="rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-3.5 flex items-center gap-3.5">
+                    <img
+                      src={displayResult.imagePreviewDataUrl}
+                      alt="已上传图片预览"
+                      className="h-14 w-14 rounded-[3px] object-cover outline outline-1 -outline-offset-1 outline-black/10 shrink-0"
+                    />
+                    <div className="min-w-0 text-[13px] space-y-0.5">
+                      <p className="font-semibold text-[var(--ink-primary)]">
+                        已载入实拍原图（原图仅留存本机，不落盘云端）
+                      </p>
+                      {displayResult.compressionStats && (
+                        <p className="font-mono text-[11px] tabular-num text-[var(--ink-secondary)]">
+                          {displayResult.compressionStats.redacted
+                            ? '已完成局部隐私涂抹 | '
+                            : ''}
+                          压缩体积{' '}
+                          {formatBytes(displayResult.compressionStats.compressedBytes)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* 1. 核心安全裁决书 */}
+                <VerdictHeroCard
+                  result={displayResult}
+                  isStreamingAi={isStreamingAi}
+                  isFromCache={isFromCache}
+                  onRefreshAi={user ? handleForceRefreshAi : undefined}
+                  onOpenPoster={() => setPosterOpen(true)}
+                  onRetakeCamera={handleTriggerCamera}
+                  onReuploadImage={handleTriggerUpload}
+                />
+
+                {/* 非拒答且非急症拦截时展示完整临床图谱 */}
+                {!displayResult.qualityRejection?.rejected &&
+                  !displayResult.emergencyIntercept?.triggered && (
+                    <>
+                      {displayResult.mealAnalysis && (
+                        <MealBreakdownCard
+                          result={displayResult}
+                          profile={activeProfile}
+                          portionMultiplier={portionMultiplier}
+                          onChangePortionMultiplier={setPortionMultiplier}
+                          onLogMeal={handleLogMealCheckIn}
+                        />
+                      )}
+
+                      <ConflictGraph
+                        conflicts={displayResult.conflicts}
+                        onSelectCitation={(ref) => setSelectedCitation(ref)}
+                      />
+
+                      <NutritionGaugeChart result={displayResult} />
+
+                      <IngredientWall
+                        ingredients={displayResult.ingredients}
+                        selectedCitation={selectedCitation}
+                        onSelectCitation={setSelectedCitation}
+                      />
+
+                      {/* 多轮追问对话流（有追问记录时清晰呈现在报告下方） */}
+                      {followUpMessages.length > 0 && (
+                        <section className="rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">
+                          <div className="px-5 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">
+                            <h3 className="font-serif text-[15px] font-bold text-[var(--ink-primary)]">
+                              与鏡音的追问记录
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => setCachedChat(chatScopeKey, [])}
+                              className="inline-flex items-center gap-1 text-[12px] text-[var(--ink-secondary)] hover:text-risk-danger transition-colors duration-150"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>清空追问</span>
+                            </button>
+                          </div>
+
+                          <div className="divide-y divide-[var(--border-hairline)]">
+                            {followUpMessages.map((msg) => (
+                              <div
+                                key={msg.id}
+                                className={cn(
+                                  'px-5 py-3.5 text-[13px] leading-[1.6] whitespace-pre-wrap',
+                                  msg.role === 'user'
+                                    ? 'bg-[var(--bg-canvas)]/70 text-[var(--ink-primary)]'
+                                    : msg.emergency
+                                    ? 'bg-risk-dangerBg border-l-2 border-l-risk-danger text-[#991B1B] font-semibold'
+                                    : 'bg-[var(--bg-surface)] text-[var(--ink-primary)]'
+                                )}
+                              >
+                                <p className="text-[11px] font-semibold text-[var(--ink-secondary)] mb-1">
+                                  {msg.role === 'user' ? '我的提问' : '鏡音核验回复'}
+                                </p>
+                                {msg.role === 'assistant' ? (
+                                  msg.text ? (
+                                    <RichText
+                                      text={msg.text}
+                                      className={
+                                        msg.emergency ? 'text-[#991B1B]' : undefined
+                                      }
+                                    />
+                                  ) : (
+                                    <p className="text-[var(--ink-secondary)]">
+                                      {msg.streaming
+                                        ? '鏡音正在结合当前报告与国标库整理回复…'
+                                        : ''}
+                                    </p>
+                                  )
+                                ) : (
+                                  <p>{msg.text}</p>
+                                )}
+
+                                {msg.citations && msg.citations.length > 0 && (
+                                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                    {msg.citations.map((c) => (
+                                      <span
+                                        key={c.code}
+                                        className="rounded-[2px] bg-emeraldLab-50 border border-emeraldLab-600/25 px-1.5 py-0.5 font-mono text-[10px] text-emeraldLab-900"
+                                      >
+                                        [{c.code}]
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {msg.ics && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const icsText =
+                                        msg.ics?.icsContent ||
+                                        buildMedicationIcs({
+                                          medTitle: displayResult.itemTitle,
+                                          profileName:
+                                            displayResult.profileSnapshotName,
+                                          note: displayResult.verdictTitle,
+                                        });
+                                      triggerFileDownload(
+                                        icsText,
+                                        msg.ics?.filename ||
+                                          `medikagami-${displayResult.profileSnapshotName}-提醒.ics`,
+                                        'text/calendar;charset=utf-8'
+                                      );
+                                    }}
+                                    className="mt-3 inline-flex items-center gap-1.5 h-8 px-3 rounded-[4px] bg-emeraldLab-700 text-[12px] font-medium text-white hover:bg-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
+                                  >
+                                    <CalendarPlus className="h-3.5 w-3.5" />
+                                    <span>下载 MCP 生成的手机提醒日历 (.ics)</span>
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                    </>
+                  )}
+
+                {/* Agent & MCP 确定性执行链 */}
+                {displayResult.mcpTrace.length > 0 && (
+                  <AgentTraceCard
+                    steps={displayResult.mcpTrace}
+                    isRunning={isAnalyzing}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* 报告态底部悬浮胶囊输入栏（支持无缝追问鏡音或发起新文本/拍照核验） */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent px-4 sm:px-6 pt-6 pb-4">
+              <div className="pointer-events-auto mx-auto max-w-[740px]">
+                <form
+                  onSubmit={(e) => {
+                    if (bottomComposerMode === 'followup') {
+                      void handleFollowUp(e);
+                    } else {
+                      handleCustomSubmit(e);
+                    }
+                  }}
+                  className="flex items-center gap-2 rounded-[26px] bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 py-1.5 shadow-[0_10px_32px_-12px_rgba(11,18,16,0.18)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75 transition-[border-color,box-shadow] duration-150"
+                >
+                  <button
+                    type="button"
+                    onClick={handleTriggerUpload}
+                    title="上传新包装/餐盘/药盒图片"
+                    aria-label="上传新图片"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={2} />
+                  </button>
+
+                  {/* 移动端单按钮模式切换 */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBottomComposerMode((m) =>
+                        m === 'followup' ? 'analyze' : 'followup'
+                      )
+                    }
+                    className="sm:hidden inline-flex items-center h-7 px-2 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-[11px] font-semibold text-[var(--ink-primary)] shrink-0"
+                  >
+                    {bottomComposerMode === 'followup' ? '追问' : '新核验'}
+                  </button>
+
+                  {/* 追问当前报告 / 新核验 轻量切换 */}
+                  <div className="hidden sm:inline-flex items-center rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] p-0.5 shrink-0 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setBottomComposerMode('followup')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-full font-medium transition-colors duration-150',
+                        bottomComposerMode === 'followup'
+                          ? 'bg-[#0B1210] text-[#F6F5F0]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      )}
+                    >
+                      追问鏡音
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBottomComposerMode('analyze')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-full font-medium transition-colors duration-150',
+                        bottomComposerMode === 'analyze'
+                          ? 'bg-[#0B1210] text-[#F6F5F0]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      )}
+                    >
+                      新核验
+                    </button>
+                  </div>
+
+                  <label htmlFor="report-bottom-composer" className="sr-only">
+                    {bottomComposerMode === 'followup'
+                      ? '向鏡音追问当前报告'
+                      : '输入新配料、菜品或药名核验'}
+                  </label>
+                  <input
+                    id="report-bottom-composer"
+                    type="text"
+                    value={
+                      bottomComposerMode === 'followup' ? followUpInput : customInput
+                    }
+                    onChange={(e) =>
+                      bottomComposerMode === 'followup'
+                        ? setFollowUpInput(e.target.value)
+                        : setCustomInput(e.target.value)
+                    }
+                    placeholder={
+                      bottomComposerMode === 'followup'
+                        ? displayResult.mode === 'meal'
+                          ? `追问鏡音：“${activeProfile.name}主食减半少多少大卡？”`
+                          : `追问鏡音：“${activeProfile.name}隔两小时后能吃吗？”或“生成服药日历”`
+                        : welcomeCopy.placeholder
+                    }
+                    className="flex-1 min-w-0 bg-transparent py-1.5 text-base sm:text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)]/80 focus:outline-none"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={handleTriggerCamera}
+                    title="摄像头实时拍照"
+                    aria-label="摄像头实时拍照"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                  >
+                    <Camera className="h-4 w-4" strokeWidth={1.85} />
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={
+                      bottomComposerMode === 'followup' ? chatStreaming : isAnalyzing
+                    }
+                    aria-label={
+                      bottomComposerMode === 'followup' ? '发送追问' : '开始新核验'
+                    }
+                    className="relative overflow-hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[#F6F5F0] hover:bg-[#101C18] disabled:opacity-45 transition-[background-color,transform] duration-150 enabled:active:scale-[0.94]"
+                  >
+                    {(
+                      bottomComposerMode === 'followup' ? chatStreaming : isAnalyzing
+                    ) ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowUp className="h-4 w-4 text-[#FBBF24]" strokeWidth={2.2} />
+                    )}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar-dark"
+                    />
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 抽屉与弹窗 */}
+      <AuthModal />
+      <ByokSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
       <FamilyDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
 
       {cameraOpen && (
         <CameraScannerModal
+          mode={activeMode}
           onClose={() => setCameraOpen(false)}
           onCapture={(dataUrl) => void handleCameraCapture(dataUrl)}
         />
@@ -1314,6 +2594,6 @@ export function WorkbenchShell() {
           onClose={() => setPosterOpen(false)}
         />
       )}
-    </section>
+    </div>
   );
 }

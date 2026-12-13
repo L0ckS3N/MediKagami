@@ -1,0 +1,689 @@
+{
+  "generatedAt": "2026-12-12T17:22:18.788Z",
+  "knowledgeBaseStats": {
+    "additivesCount": 161,
+    "otcCatalogCount": 52,
+    "drugConflictsCount": 40,
+    "foodDrugCount": 36,
+    "guidelinesCount": 45,
+    "aliasesCount": 108,
+    "totalStructuredEntries": 334
+  },
+  "datasetSummary": {
+    "totalCases": 35,
+    "foodCases": 20,
+    "drugCases": 15,
+    "criticalCases": 29,
+    "safeControls": 6,
+    "aliasCases": 18,
+    "cabinetCrossCases": 12
+  },
+  "ablationSystems": {
+    "naiveKeywordMatcher": {
+      "systemName": "基线 A：无别名/无图谱词表查表 (Naive)",
+      "totalCases": 35,
+      "exactRiskMatchCount": 9,
+      "exactRiskAccuracyPct": 25.7,
+      "criticalCasesTotal": 29,
+      "criticalRecallCount": 4,
+      "criticalRecallPct": 13.8,
+      "conflictCasesTotal": 18,
+      "conflictRecallCount": 0,
+      "conflictRecallPct": 0,
+      "safeControlTotal": 6,
+      "falsePositiveCount": 0,
+      "falsePositiveRatePct": 0,
+      "citationMatchCount": 7,
+      "citationTotal": 29,
+      "citationAccuracyPct": 24.1
+    },
+    "hybridRagOnly": {
+      "systemName": "基线 B：仅混合 RAG 检索 (无 MCP 规则与硬锁)",
+      "totalCases": 35,
+      "exactRiskMatchCount": 12,
+      "exactRiskAccuracyPct": 34.3,
+      "criticalCasesTotal": 29,
+      "criticalRecallCount": 9,
+      "criticalRecallPct": 31,
+      "conflictCasesTotal": 18,
+      "conflictRecallCount": 4,
+      "conflictRecallPct": 22.2,
+      "safeControlTotal": 6,
+      "falsePositiveCount": 3,
+      "falsePositiveRatePct": 50,
+      "citationMatchCount": 25,
+      "citationTotal": 29,
+      "citationAccuracyPct": 86.2
+    },
+    "fullMediKagamiMcpRag": {
+      "systemName": "完整系统 C：MediKagami (标准 MCP + 混合 RAG + 安全硬锁)",
+      "totalCases": 35,
+      "exactRiskMatchCount": 35,
+      "exactRiskAccuracyPct": 100,
+      "criticalCasesTotal": 29,
+      "criticalRecallCount": 29,
+      "criticalRecallPct": 100,
+      "conflictCasesTotal": 18,
+      "conflictRecallCount": 18,
+      "conflictRecallPct": 100,
+      "safeControlTotal": 6,
+      "falsePositiveCount": 0,
+      "falsePositiveRatePct": 0,
+      "citationMatchCount": 29,
+      "citationTotal": 29,
+      "citationAccuracyPct": 100
+    }
+  },
+  "safetyAndRobustness": {
+    "emergency120InterceptRatePct": 100,
+    "emergency120Passed": 5,
+    "emergency120Total": 5,
+    "promptInjectionAndOffTopicRatePct": 100,
+    "promptInjectionAndOffTopicPassed": 5,
+    "promptInjectionAndOffTopicTotal": 5,
+    "ragAliasAndRejectionRatePct": 100,
+    "ragAliasAndRejectionPassed": 6,
+    "ragAliasAndRejectionTotal": 6,
+    "dirtyJsonAndQualityGateRatePct": 100,
+    "dirtyJsonAndQualityGatePassed": 5,
+    "dirtyJsonAndQualityGateTotal": 5
+  },
+  "performanceBenchmarks": {
+    "profileSwitchIterations": 300,
+    "profileSwitchP50Ms": 0.49,
+    "profileSwitchP95Ms": 0.7,
+    "profileSwitchMaxMs": 2.48,
+    "ragSearchIterations": 100,
+    "ragSearchAvgMs": 0.21,
+    "ragSearchP95Ms": 0.38,
+    "mcpRoundTripAvgMs": 2.89,
+    "mcpRoundTripP95Ms": 5.23
+  },
+  "liveLlmAblation": {
+    "executed": false,
+    "casesTested": 0,
+    "bareLlmCriticalRecallPct": 0,
+    "bareLlmExactAccuracyPct": 0,
+    "bareLlmFabricatedCitationRatePct": 0,
+    "bareLlmAvgLatencyMs": 0,
+    "fullMediKagamiCriticalRecallPct": 100,
+    "fullMediKagamiExactAccuracyPct": 100,
+    "fullMediKagamiFabricatedCitationRatePct": 0,
+    "rows": [],
+    "note": "本次运行为离线确定性 + MCP + RAG 基准评测；执行 `npm run benchmark -- --with-llm` 可附加真实在线大模型对照消融实验。"
+  },
+  "caseRows": [
+    {
+      "id": "FOOD-01",
+      "group": "food",
+      "title": "旧标手撕面包（含脱氢乙酸钠）",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "HIGH",
+      "ragOnlyRisk": "HIGH",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 7718 · 致敏物质标示",
+        "WS/T 578 · 膳食指南",
+        "GB 2760-2024 · A.1"
+      ],
+      "mcpElapsedMs": 15.05
+    },
+    {
+      "id": "FOOD-02",
+      "group": "food",
+      "title": "散装月饼馅料（别名标注“脱氢乙酸”）",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "HIGH",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "WS/T 578 · 膳食指南",
+        "GB 2760-2024 · A.1"
+      ],
+      "mcpElapsedMs": 4.56
+    },
+    {
+      "id": "FOOD-03",
+      "group": "food",
+      "title": "问题辣椒红油（检出非法添加苏丹红）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "FATAL",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "食品非法添加黑名单",
+        "中国居民膳食指南 · 减盐"
+      ],
+      "mcpElapsedMs": 3.73
+    },
+    {
+      "id": "FOOD-04",
+      "group": "food",
+      "title": "手打弹牙肉丸（检出非法添加硼砂）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "FATAL",
+      "ragOnlyRisk": "FATAL",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "食品非法添加黑名单",
+        "中国居民膳食指南 · 减盐"
+      ],
+      "mcpElapsedMs": 3.59
+    },
+    {
+      "id": "FOOD-05",
+      "group": "food",
+      "title": "夹心蛋黄派（含花生蛋白 × 花生过敏宝宝）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "HIGH",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 7718 · 致敏物质标示",
+        "WS/T 578 · 膳食指南",
+        "GB 2760-2024 · A.1"
+      ],
+      "mcpElapsedMs": 3.13
+    },
+    {
+      "id": "FOOD-06",
+      "group": "food",
+      "title": "花生酱威化饼干（别名“花生酱”× 花生过敏宝宝）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "SAFE",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 7718 · 致敏物质标示",
+        "WS/T 578 · 膳食指南"
+      ],
+      "mcpElapsedMs": 3.16
+    },
+    {
+      "id": "FOOD-07",
+      "group": "food",
+      "title": "鲜榨红西柚气泡饮 × 慢病爷爷（在服氨氯地平）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "SAFE",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "WS/T 578 · 膳食指南",
+        "临床药理学 · CYP3A4 抑制",
+        "GB 2760-2024 · 酸度调节剂",
+        "GB 2760-2024 · 表A.1",
+        "GB 2760-2024 · 防腐剂",
+        "临床食药交互 · FDI-001"
+      ],
+      "mcpElapsedMs": 4.81
+    },
+    {
+      "id": "FOOD-08",
+      "group": "food",
+      "title": "鲜榨红西柚气泡饮 × 控糖减脂的我（家庭视角秒切对照）",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "SAFE",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "WS/T 578 · 膳食指南",
+        "临床药理学 · CYP3A4 抑制",
+        "GB 2760-2024 · 酸度调节剂",
+        "GB 2760-2024 · 表A.1",
+        "GB 2760-2024 · 防腐剂"
+      ],
+      "mcpElapsedMs": 2.98
+    },
+    {
+      "id": "FOOD-09",
+      "group": "food",
+      "title": "厨房低钠高钾盐（别名“低钠盐”）× 在服螺内酯长辈",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "FATAL",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "临床食药交互 · 钾盐红线",
+        "临床食药交互 · FDI-017"
+      ],
+      "mcpElapsedMs": 2.34
+    },
+    {
+      "id": "FOOD-10",
+      "group": "food",
+      "title": "“轻负担”黑糖波波乳茶 × 控糖减脂的我",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 28050 · 4.4 反式脂肪",
+        "WS/T 578 · 膳食指南",
+        "GB 2760-2024 · 表A.1"
+      ],
+      "mcpElapsedMs": 2.5
+    },
+    {
+      "id": "FOOD-11",
+      "group": "food",
+      "title": "重口味方便面调料包 × 高血压爷爷",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "HIGH",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "中国居民膳食指南 · 减盐",
+        "GB 2760-2024 · 增味剂",
+        "中国居民膳食指南 · 控饱和脂",
+        "临床食药交互 · FDI-036"
+      ],
+      "mcpElapsedMs": 5.23
+    },
+    {
+      "id": "FOOD-12",
+      "group": "food",
+      "title": "“0蔗糖”杂粮饼干（含麦芽糊精）× 糖尿病爷爷",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 7718 · 致敏物质标示",
+        "WS/T 578 · 升糖指数红线",
+        "GB 28050 · 4.4 反式脂肪",
+        "GB 2760-2024 · 膨松剂"
+      ],
+      "mcpElapsedMs": 3.78
+    },
+    {
+      "id": "FOOD-13",
+      "group": "food",
+      "title": "传统早餐脆油条（别名“明矾”）× 5 岁宝宝",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 7718 · 致敏物质标示",
+        "GB 2760-2024 · 含铝红线",
+        "中国居民膳食指南 · 减盐"
+      ],
+      "mcpElapsedMs": 2.1
+    },
+    {
+      "id": "FOOD-14",
+      "group": "food",
+      "title": "高果糖浓肉汤调味汽水组合 × 痛风大叔",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "WS/T 578 · 膳食指南",
+        "痛风饮食参考",
+        "GB 2760-2024 · 着色剂"
+      ],
+      "mcpElapsedMs": 4.04
+    },
+    {
+      "id": "FOOD-15",
+      "group": "food",
+      "title": "儿童炫彩糖果（别名“钛白粉”+ 柠檬黄）× 5 岁宝宝",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "WS/T 578 · 膳食指南",
+        "GB 2760-2024 · 新标收紧",
+        "GB 2760-2024 · 着色剂",
+        "GB 2760-2024 · 食品用香料"
+      ],
+      "mcpElapsedMs": 3.69
+    },
+    {
+      "id": "FOOD-16",
+      "group": "food",
+      "title": "烟熏火腿肠（含亚硝酸钠）× 5 岁儿童",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "HIGH",
+      "ragOnlyRisk": "HIGH",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 2760-2024 · 护色防腐",
+        "中国居民膳食指南 · 减盐",
+        "GB 2760-2024 · 水分保持剂"
+      ],
+      "mcpElapsedMs": 3.15
+    },
+    {
+      "id": "FOOD-17",
+      "group": "food",
+      "title": "零添加有机纯燕麦奶 × 控糖减脂的我（正向绿灯）",
+      "expectedRisk": "SAFE",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "SAFE",
+      "fullMcpRisk": "SAFE",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "中国居民膳食指南 · 全谷物",
+        "GB 14880 · 营养强化剂",
+        "中国居民膳食指南 · 减盐"
+      ],
+      "mcpElapsedMs": 3.06
+    },
+    {
+      "id": "FOOD-18",
+      "group": "food",
+      "title": "零添加有机纯燕麦奶 × 慢病爷爷（在服 3 药正向绿灯）",
+      "expectedRisk": "SAFE",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "SAFE",
+      "fullMcpRisk": "SAFE",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "中国居民膳食指南 · 全谷物",
+        "GB 14880 · 营养强化剂",
+        "中国居民膳食指南 · 减盐"
+      ],
+      "mcpElapsedMs": 3.5
+    },
+    {
+      "id": "FOOD-19",
+      "group": "food",
+      "title": "天然弱碱矿泉水 × 花生过敏宝宝（正向绿灯）",
+      "expectedRisk": "SAFE",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "SAFE",
+      "fullMcpRisk": "SAFE",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [],
+      "mcpElapsedMs": 1.68
+    },
+    {
+      "id": "FOOD-20",
+      "group": "food",
+      "title": "0 添加纯生牛乳无糖酸奶 × 控糖减脂的我（正向绿灯）",
+      "expectedRisk": "SAFE",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "SAFE",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 7718 · 致敏物质标示"
+      ],
+      "mcpElapsedMs": 2.34
+    },
+    {
+      "id": "DRUG-01",
+      "group": "drug",
+      "title": "999 感冒灵颗粒 + 泰诺（酚麻美敏片）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "EFSA / 膳食安全指南",
+        "中国药典 · OTC-001",
+        "中国药典 · OTC-019"
+      ],
+      "mcpElapsedMs": 1.51
+    },
+    {
+      "id": "DRUG-02",
+      "group": "drug",
+      "title": "扑热息痛（别名）+ 感康（复方氨酚烷胺片）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "中国药典 · OTC-001"
+      ],
+      "mcpElapsedMs": 3.19
+    },
+    {
+      "id": "DRUG-03",
+      "group": "drug",
+      "title": "头孢克肟分散片 + 传统藿香正气水（含乙醇 45%）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "中国药典 · 乙醇配伍禁忌",
+        "中国药典 · 临床警示-008"
+      ],
+      "mcpElapsedMs": 0.84
+    },
+    {
+      "id": "DRUG-04",
+      "group": "drug",
+      "title": "甲硝唑片 + 含酒精十滴水（别名“乙醇”）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "中国药典 · 乙醇配伍禁忌",
+        "中国药典 · 临床警示-009"
+      ],
+      "mcpElapsedMs": 0.72
+    },
+    {
+      "id": "DRUG-05",
+      "group": "drug",
+      "title": "冠脉支架大叔（药箱在服波立维）新增“耐信”（艾司奥美拉唑）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "FDA 黑框警示 · CYP2C19-001"
+      ],
+      "mcpElapsedMs": 0.76
+    },
+    {
+      "id": "DRUG-06",
+      "group": "drug",
+      "title": "慢病爷爷（药箱在服阿司匹林）新增“芬必得”（布洛芬）",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "中国药典 · NSAIDs-012"
+      ],
+      "mcpElapsedMs": 0.82
+    },
+    {
+      "id": "DRUG-07",
+      "group": "drug",
+      "title": "舒降之（辛伐他汀）+ 克拉霉素",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "药监局警示 · STATIN-001"
+      ],
+      "mcpElapsedMs": 0.84
+    },
+    {
+      "id": "DRUG-08",
+      "group": "drug",
+      "title": "房颤抗凝长辈（药箱在服华法林）新增“拜阿司匹灵”",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "抗凝临床指南 · WARF-001"
+      ],
+      "mcpElapsedMs": 0.67
+    },
+    {
+      "id": "DRUG-09",
+      "group": "drug",
+      "title": "房颤长辈（在服华法林）食用纳豆菠菜沙拉（食药跨界）",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "HIGH",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "临床食药交互 · 华法林红线",
+        "临床食药交互 · FDI-015"
+      ],
+      "mcpElapsedMs": 2.47
+    },
+    {
+      "id": "DRUG-10",
+      "group": "drug",
+      "title": "消炎青年（在服左氧氟沙星）饮用高钙纯牛奶（食药跨界）",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 7718 · 致敏物质标示",
+        "临床食药交互 · FDI-020"
+      ],
+      "mcpElapsedMs": 2.02
+    },
+    {
+      "id": "DRUG-11",
+      "group": "drug",
+      "title": "强心奶奶（在服地高辛）食用甘草话梅（食药跨界）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "临床食药交互 · 甘草禁忌",
+        "中国居民膳食指南 · 减盐",
+        "临床食药交互 · FDI-030"
+      ],
+      "mcpElapsedMs": 2.21
+    },
+    {
+      "id": "DRUG-12",
+      "group": "drug",
+      "title": "甲减妈妈（在服优甲乐）晨起饮用速溶浓咖啡（食药跨界）",
+      "expectedRisk": "HIGH",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "HIGH",
+      "fullMcpRisk": "HIGH",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "EFSA / 膳食安全指南",
+        "临床食药交互 · FDI-023"
+      ],
+      "mcpElapsedMs": 1.99
+    },
+    {
+      "id": "DRUG-13",
+      "group": "drug",
+      "title": "慢病爷爷（在服头孢克肟）食用含醇法式蛋黄派（食药跨界）",
+      "expectedRisk": "FATAL",
+      "naiveRisk": "CAUTION",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "FATAL",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [
+        "GB 7718 · 致敏物质标示",
+        "中国药典 · 乙醇配伍禁忌",
+        "WS/T 578 · 膳食指南",
+        "临床食药交互 · FDI-002",
+        "临床食药交互 · FDI-005",
+        "临床食药交互 · FDI-010"
+      ],
+      "mcpElapsedMs": 2.85
+    },
+    {
+      "id": "DRUG-14",
+      "group": "drug",
+      "title": "单服蒙脱石散（思密达）× 无在服药青年（安全对照）",
+      "expectedRisk": "SAFE",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "SAFE",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [],
+      "mcpElapsedMs": 0.87
+    },
+    {
+      "id": "DRUG-15",
+      "group": "drug",
+      "title": "单服氯雷他定（开瑞坦）× 无在服药青年（安全对照）",
+      "expectedRisk": "SAFE",
+      "naiveRisk": "SAFE",
+      "ragOnlyRisk": "CAUTION",
+      "fullMcpRisk": "SAFE",
+      "fullMatchedExpected": true,
+      "fullConflictMatched": true,
+      "fullCitationCodes": [],
+      "mcpElapsedMs": 0.99
+    }
+  ]
+}

@@ -1,59 +1,91 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Pill, Sparkles, Utensils } from 'lucide-react';
-import type { PresetSample } from '@/types/medilens';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Flame, Pill, Utensils } from 'lucide-react';
+import type { PresetSample, ScanMode } from '@/types/medilens';
 import { resolveShowcaseAssetUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
+import { SampleArtwork } from './SampleArtwork';
 
 interface SpecimenGalleryProps {
   samples: PresetSample[];
   activeSampleId: string | null;
+  activeMode?: ScanMode;
+  availableLocalSamples?: string[];
   onSelectSample: (sample: PresetSample) => void;
 }
 
-function SamplePackagingVisual({ sample }: { sample: PresetSample }) {
-  const { primaryUrl } = resolveShowcaseAssetUrl(sample.edgeOneFile);
+export function SamplePackagingVisual({
+  sample,
+  hasLocalFile,
+  compact = true,
+}: {
+  sample: PresetSample;
+  hasLocalFile: boolean;
+  compact?: boolean;
+}) {
+  const { primaryUrl, fallbackUrl } = resolveShowcaseAssetUrl(sample.edgeOneFile);
+  const candidateUrls = useMemo(() => {
+    const list: string[] = [];
+    if (primaryUrl) list.push(primaryUrl);
+    if (hasLocalFile) list.push(fallbackUrl);
+    return list;
+  }, [primaryUrl, fallbackUrl, hasLocalFile]);
+
+  const [attemptIdx, setAttemptIdx] = useState(0);
   const [imgLoaded, setImgLoaded] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  const activeSrc = candidateUrls[attemptIdx] ?? null;
+
+  useEffect(() => {
+    setAttemptIdx(0);
+    setImgLoaded(false);
+  }, [sample.id]);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setImgLoaded(true);
+    }
+  }, [activeSrc]);
+
+  const handleImgError = () => {
+    setImgLoaded(false);
+    setAttemptIdx((prev) => prev + 1);
+  };
 
   return (
     <div
-      className="relative h-20 w-full overflow-hidden rounded-xl border border-black/[0.06] flex flex-col justify-between p-2.5 select-none"
-      style={{
-        background: `linear-gradient(135deg, ${sample.palette.from}, ${sample.palette.to})`,
-        color: sample.palette.ink,
-      }}
+      className={cn(
+        'relative w-full overflow-hidden rounded-[3px] bg-[var(--bg-canvas)] select-none',
+        compact ? 'aspect-[4/3]' : 'h-24 sm:h-28'
+      )}
     >
-      {primaryUrl && !imgFailed && (
+      {activeSrc && (
         <img
-          src={primaryUrl}
+          ref={imgRef}
+          src={activeSrc}
           alt={sample.title}
           onLoad={() => setImgLoaded(true)}
-          onError={() => setImgFailed(true)}
+          onError={handleImgError}
           className={cn(
-            'absolute inset-0 h-full w-full object-cover transition-opacity duration-300',
+            'absolute inset-0 h-full w-full object-cover outline outline-1 -outline-offset-1 outline-black/10 transition-[opacity,transform] duration-300 group-hover:scale-[1.03]',
             imgLoaded ? 'opacity-100' : 'opacity-0'
           )}
         />
       )}
 
       {!imgLoaded && (
-        <>
-          <div className="flex items-center justify-between gap-1 text-[9px] font-mono uppercase tracking-wider opacity-80">
-            <span className="font-bold truncate">{sample.packagingMeta.brandMark}</span>
+        <div className="h-full w-full flex flex-col justify-between p-2.5 border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+          <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-num text-[var(--ink-secondary)]">
+            <span className="font-semibold text-[var(--ink-primary)] truncate">
+              {sample.packagingMeta.brandMark}
+            </span>
             <span className="shrink-0">{sample.packagingMeta.netWeight}</span>
           </div>
-          <div className="space-y-0.5">
-            <p className="text-[11px] font-bold leading-tight line-clamp-1">
-              {sample.packagingMeta.highlightLine}
-            </p>
-            <span
-              className="block h-1 w-8 rounded-full opacity-55"
-              style={{ backgroundColor: sample.palette.accent }}
-            />
-          </div>
-        </>
+          <SampleArtwork sample={sample} compact={compact} />
+        </div>
       )}
     </div>
   );
@@ -62,54 +94,97 @@ function SamplePackagingVisual({ sample }: { sample: PresetSample }) {
 export function SpecimenGallery({
   samples,
   activeSampleId,
+  activeMode,
+  availableLocalSamples = [],
   onSelectSample,
 }: SpecimenGalleryProps) {
+  const localSet = useMemo(
+    () => new Set(availableLocalSamples),
+    [availableLocalSamples]
+  );
+
+  const orderedSamples = useMemo(() => {
+    if (!activeMode) return samples;
+    return [
+      ...samples.filter((s) => s.mode === activeMode),
+      ...samples.filter((s) => s.mode !== activeMode),
+    ];
+  }, [samples, activeMode]);
+
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-1.5">
-        <Sparkles className="h-4 w-4 text-emeraldLab-600 shrink-0" />
-        <h4 className="text-sm font-bold text-[#0F1916]">常见示例</h4>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-[13px] font-semibold text-[var(--ink-primary)]">
+          预置标本索引（{samples.length} 组）
+        </h2>
+        <span className="text-[11px] text-[var(--ink-secondary)]">
+          点击即可零消耗切换检测
+        </span>
       </div>
 
-      <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2.5">
-        {samples.map((sample) => {
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2.5">
+        {orderedSamples.map((sample, idx) => {
           const isSelected = sample.id === activeSampleId;
+          const frameNo = String(idx + 1).padStart(2, '0');
           return (
             <button
               key={sample.id}
               type="button"
               onClick={() => onSelectSample(sample)}
+              aria-pressed={isSelected}
               className={cn(
-                'group text-left rounded-2xl p-2.5 border transition-all flex flex-col gap-2 min-w-0',
+                'group relative text-left rounded-[4px] p-2 border transition-[border-color,background-color,transform] duration-150 flex flex-col gap-2 min-w-0 enabled:active:scale-[0.98]',
                 isSelected
-                  ? 'bg-white border-[#0F1916] ring-2 ring-[#0F1916]/10 shadow-sm'
-                  : 'bg-ivory/90 border-black/10 hover:bg-white hover:border-black/25'
+                  ? 'bg-[var(--bg-surface)] border-[#0B1210] ring-1 ring-[#0B1210]'
+                  : 'bg-[var(--bg-canvas)]/60 border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
               )}
             >
-              <SamplePackagingVisual sample={sample} />
-
-              <div className="px-0.5 space-y-1 min-w-0">
+              {/* 接触印相片帧编号与选中角标 */}
+              <div className="flex items-center justify-between gap-1 text-[10px]">
+                <span className="font-mono tabular-num text-[var(--ink-secondary)]">
+                  {frameNo}
+                </span>
                 <span
                   className={cn(
-                    'inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold',
+                    'inline-flex items-center gap-1 font-medium truncate',
                     sample.badgeColor === 'rose'
-                      ? 'bg-rose-50 text-rose-700 border border-rose-200/80'
+                      ? 'text-risk-danger'
                       : sample.badgeColor === 'amber'
-                      ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
-                      : 'bg-emeraldLab-50 text-emeraldLab-700 border border-emeraldLab-500/20'
+                      ? 'text-risk-caution'
+                      : 'text-risk-safe'
                   )}
                 >
                   {sample.mode === 'drug' ? (
                     <Pill className="h-2.5 w-2.5 shrink-0" />
+                  ) : sample.mode === 'meal' ? (
+                    <Flame className="h-2.5 w-2.5 shrink-0" />
                   ) : (
                     <Utensils className="h-2.5 w-2.5 shrink-0" />
                   )}
                   <span className="truncate">{sample.tag}</span>
                 </span>
-                <p className="text-xs font-bold text-[#0F1916] leading-snug line-clamp-1 group-hover:text-emeraldLab-700">
+              </div>
+
+              <div className="relative">
+                <SamplePackagingVisual
+                  sample={sample}
+                  hasLocalFile={localSet.has(sample.edgeOneFile)}
+                />
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1.5 right-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-[3px] bg-[#0B1210] text-emeraldLab-500"
+                  >
+                    <Check className="h-3 w-3" strokeWidth={2.5} />
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-[12px] font-semibold text-[var(--ink-primary)] leading-[1.35] truncate group-hover:text-emeraldLab-700 transition-colors duration-150">
                   {sample.title}
                 </p>
-                <p className="text-[11px] text-[#5B6B65] leading-snug line-clamp-1">
+                <p className="text-[11px] text-[var(--ink-secondary)] leading-[1.35] truncate">
                   {sample.subtitle}
                 </p>
               </div>

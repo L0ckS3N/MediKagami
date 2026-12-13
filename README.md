@@ -49,9 +49,12 @@ npm install
 # 3. 本地开发
 npm run dev
 
-# 4. 类型检查、自动化单元测试与生产构建
+# 4. 代码规范检查、类型检查、自动化单测、35 组量化评测与生产构建
+npm run lint
 npm run typecheck
 npm test
+npm run benchmark            # 生成 35 组食药量化评测与消融报告（docs/benchmark-report.md）
+# npm run benchmark -- --with-llm   # 可选：附加真实在线大模型对照消融实验
 npm run build
 ```
 

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 
 export default function WorkbenchError({
   error,
@@ -12,30 +12,32 @@ export default function WorkbenchError({
   reset: () => void;
 }) {
   return (
-    <div className="min-h-screen bg-alabaster flex items-center justify-center p-6">
-      <div className="max-w-md w-full rounded-[28px] bg-ivory border border-black/10 p-7 shadow-xl text-center space-y-4">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
-          <AlertTriangle className="h-6 w-6" />
-        </div>
-        <h2 className="text-xl font-bold text-[#0F1916]">检测工作台暂时异常</h2>
-        <p className="text-xs text-[#5B6B65] leading-relaxed">
-          {error.message || '请点击重试恢复检测工作台，您的家庭健康档案与历史记录不会丢失。'}
-        </p>
-        <div className="flex items-center justify-center gap-3 pt-2">
-          <button
-            type="button"
-            onClick={() => reset()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F1916] px-4 py-2.5 text-xs font-semibold text-white hover:bg-emeraldLab-700"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            重试工作台
-          </button>
-          <Link
-            href="/"
-            className="rounded-xl border border-black/15 bg-white px-4 py-2.5 text-xs font-semibold text-[#0F1916] hover:bg-alabaster"
-          >
-            返回首页
-          </Link>
+    <div className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center p-6">
+      <div className="max-w-md w-full rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-strong)] overflow-hidden">
+        <div className="h-[3px] w-full bg-risk-danger" />
+        <div className="p-6 sm:p-7 space-y-4">
+          <h2 className="font-serif text-[22px] font-bold text-[var(--ink-primary)] leading-[1.3]">
+            检测工作台暂时中断
+          </h2>
+          <p className="text-[13px] text-[var(--ink-secondary)] leading-[1.6] prose-pretty">
+            {error.message || '请点击重试恢复检测工作台，您的健康档案与历史记录不会丢失。'}
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[var(--border-hairline)]">
+            <button
+              type="button"
+              onClick={() => reset()}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] bg-[#0B1210] text-[13px] font-medium text-[#F6F5F0] hover:bg-emeraldLab-700 transition-[background-color,transform] duration-150 enabled:active:scale-[0.96]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>重试工作台</span>
+            </button>
+            <Link
+              href="/"
+              className="inline-flex items-center h-9 px-4 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+            >
+              返回首页
+            </Link>
+          </div>
         </div>
       </div>
     </div>

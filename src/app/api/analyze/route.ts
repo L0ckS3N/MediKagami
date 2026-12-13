@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
 
 const AnalyzeRequestSchema = z.object({
   inputType: z.enum(['sample', 'text', 'image']),
-  mode: z.enum(['food', 'drug']).default('food'),
+  mode: z.enum(['food', 'meal', 'drug']).default('food'),
   sampleId: z.string().max(80).optional(),
   rawText: z.string().max(2500).optional(),
   imageDataUrl: z.string().max(1_600_000).optional(),
@@ -95,7 +95,7 @@ export async function POST(request: Request): Promise<Response> {
       {
         code: 'AUTH_REQUIRED',
         error:
-          '登录后即可解锁真实拍照识图、自定义 AI 深度检测与家庭云端档案同步（支持评委演示号 1 秒一键登录）',
+          '登录后即可解锁真实拍照识图、自定义 AI 深度检测与云端人群档案同步（支持评委演示号 1 秒一键登录）',
       },
       { status: 401 }
     );

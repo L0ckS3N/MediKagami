@@ -22,7 +22,7 @@ export async function DELETE(
   const outcome = deleteUserProfile(user.id, id);
   if (!outcome.deleted) {
     return NextResponse.json(
-      { error: '至少保留一位家庭成员档案', profiles: outcome.profiles },
+      { error: '至少保留一个健康档案', profiles: outcome.profiles },
       { status: 400 }
     );
   }

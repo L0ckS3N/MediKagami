@@ -36,7 +36,7 @@ const ProfileSchema = z.object({
 export async function GET(request: Request): Promise<NextResponse> {
   const user = getAuthenticatedUser(request);
   if (!user) {
-    return NextResponse.json({ error: '请先登录后同步家庭档案' }, { status: 401 });
+    return NextResponse.json({ error: '请先登录后同步人群档案' }, { status: 401 });
   }
   return NextResponse.json({ profiles: listUserProfiles(user.id) });
 }
@@ -44,7 +44,7 @@ export async function GET(request: Request): Promise<NextResponse> {
 export async function POST(request: Request): Promise<NextResponse> {
   const user = getAuthenticatedUser(request);
   if (!user) {
-    return NextResponse.json({ error: '请先登录后保存家庭档案' }, { status: 401 });
+    return NextResponse.json({ error: '请先登录后保存人群档案' }, { status: 401 });
   }
 
   let body: unknown;
@@ -56,7 +56,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const parsed = ProfileSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: '家庭档案数据格式不完整' }, { status: 400 });
+    return NextResponse.json({ error: '人群档案数据格式不完整' }, { status: 400 });
   }
 
   const profiles = upsertUserProfile(user.id, parsed.data);

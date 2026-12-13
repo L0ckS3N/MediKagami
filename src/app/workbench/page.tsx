@@ -1,20 +1,20 @@
 import React from 'react';
-import { Navbar } from '@/components/layout/Navbar';
-import { FooterSection } from '@/components/landing/FooterSection';
 import { WorkbenchShell } from '@/components/workbench/WorkbenchShell';
+import { getAvailableLocalSampleFiles } from '@/lib/server/samples';
 
 export const metadata = {
   title: '检测工作台 · 食药明鉴 MediKagami',
 };
 
 export default function WorkbenchPage() {
+  const availableLocalSamples = getAvailableLocalSampleFiles();
+
   return (
-    <div className="min-h-screen bg-alabaster text-[#0F1916] flex flex-col">
-      <Navbar variant="workbench" />
-      <main className="flex-1">
-        <WorkbenchShell />
-      </main>
-      <FooterSection />
-    </div>
+    <main
+      id="main-content"
+      className="h-[100dvh] w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
+    >
+      <WorkbenchShell availableLocalSamples={availableLocalSamples} />
+    </main>
   );
 }

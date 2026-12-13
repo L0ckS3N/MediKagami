@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" fill="none">
+  <defs>
+    <linearGradient id="kagami-icon-prism" x1="14" y1="1.5" x2="14" y2="26.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A6248" />
+      <stop offset="36%" stop-color="#10B981" />
+      <stop offset="68%" stop-color="#F5A61A" />
+      <stop offset="100%" stop-color="#EA5E0C" />
+    </linearGradient>
+    <linearGradient id="kagami-icon-core" x1="11.5" y1="11.5" x2="16.5" y2="16.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="50%" stop-color="#F5A61A" />
+      <stop offset="100%" stop-color="#EA5E0C" />
+    </linearGradient>
+  </defs>
+  <rect x="1.25" y="1.25" width="25.5" height="25.5" rx="3" fill="#FCFBF8" stroke="#0F1916" stroke-width="1.5"/>
+  <path d="M14 5.5A8.5 8.5 0 0 1 14 22.5V5.5Z" fill="#0B1210"/>
+  <circle cx="14" cy="14" r="8.5" stroke="#0F1916" stroke-width="1.5"/>
+  <line x1="14" y1="1.5" x2="14" y2="26.5" stroke="url(#kagami-icon-prism)" stroke-width="1.8"/>
+  <circle cx="14" cy="14" r="2.35" fill="url(#kagami-icon-core)" stroke="#FCFBF8" stroke-width="0.6"/>
+</svg>

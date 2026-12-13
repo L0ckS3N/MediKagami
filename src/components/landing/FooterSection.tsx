@@ -2,41 +2,50 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ScanSearch, ShieldCheck } from 'lucide-react';
-import { MediKagamiMark } from '@/components/brand/MediKagamiMark';
+import { KagamiSeal, MediKagamiMark } from '@/components/brand/MediKagamiMark';
 
 export function FooterSection() {
   return (
-    <footer className="border-t border-black/[0.08] bg-ivory py-10">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-        <div className="space-y-2 max-w-md">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0F1916] text-emerald-400">
-              <ScanSearch className="h-4 w-4" />
-            </div>
-            <span className="font-semibold text-[#0F1916] inline-flex items-center gap-1.5">
-              <span>食药明鉴 ·</span>
-              <MediKagamiMark size="md" />
+    <footer className="relative border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+      <div aria-hidden="true" className="h-[2px] w-full bg-prism-bar opacity-80" />
+      <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Colophon Brand */}
+        <div className="lg:col-span-4 space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            <KagamiSeal className="h-6 w-6" />
+            <span className="font-serif font-bold text-[15px] text-[var(--ink-primary)]">
+              食药明鉴
             </span>
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-px bg-[var(--border-strong)]"
+            />
+            <MediKagamiMark size="sm" />
           </div>
-          <p className="text-xs text-[#5B6B65] leading-relaxed">
-            本应用基于国家食品安全标准（GB 2760-2024 / GB 28050）与常见药品说明书提供日常辅助参考，不构成执业医师诊断或处方建议。
+          <p className="text-[13px] text-[var(--ink-secondary)] leading-[1.6]">
+            实拍原图仅留本机浏览器，结构化档案与药箱端云分层同步。
           </p>
         </div>
 
-        <div className="flex flex-col sm:items-end gap-3 text-xs text-[#5B6B65]">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emeraldLab-50 px-3 py-1 text-emeraldLab-700 border border-emeraldLab-500/20 font-medium">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            <span>实拍原图仅留本机 · 端云分层护隐私</span>
-          </span>
-          <div className="flex items-center gap-5">
-            <Link href="/" className="hover:text-[#0F1916] transition-colors">
-              首页
-            </Link>
-            <Link href="/workbench" className="hover:text-[#0F1916] transition-colors">
-              检测工作台
-            </Link>
-          </div>
+        {/* Clinical Disclaimer */}
+        <div className="lg:col-span-5 text-[13px] text-[var(--ink-secondary)] leading-[1.6] prose-pretty">
+          本应用基于《GB 2760-2024 食品添加剂使用标准》《GB 28050》及公开 OTC 药品说明书提供日常辅助信息核验，不构成执业医师医疗诊断或处方建议。如遇急性中毒或危重症状，请立即拨打 120 急救电话。
+        </div>
+
+        {/* Navigation Links */}
+        <div className="lg:col-span-3 flex flex-wrap lg:justify-end gap-x-6 gap-y-2 text-[14px] text-[var(--ink-primary)]">
+          <Link
+            href="/"
+            className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-emeraldLab-600 transition-colors duration-150"
+          >
+            首页叙事
+          </Link>
+          <Link
+            href="/workbench"
+            className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-emeraldLab-600 transition-colors duration-150"
+          >
+            检测工作台
+          </Link>
         </div>
       </div>
     </footer>

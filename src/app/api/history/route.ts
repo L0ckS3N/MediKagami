@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 const HistoryPostSchema = z.object({
   id: z.string().min(1).max(80),
-  mode: z.enum(['food', 'drug']),
+  mode: z.enum(['food', 'meal', 'drug']),
   itemTitle: z.string().min(1).max(80),
   profileName: z.string().min(1).max(32),
   overallRisk: z.enum(['SAFE', 'CAUTION', 'HIGH', 'FATAL']),

@@ -1236,7 +1236,7 @@ const RAW_ADDITIVE_TUPLES: CompactAdditiveTuple[] = [
   ],
   [
     '葡萄糖酸-δ-内酯',
-    ['内酯', 'GDL', 'E575'],
+    ['葡萄糖酸内酯', '内酯豆腐凝固剂', 'GDL', 'E575'],
     '膨松水分保持剂',
     'SAFE',
     '内酯豆腐常用安全凝固剂，温和无铝',

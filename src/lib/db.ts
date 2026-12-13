@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 import type {
   AnalysisResult,
+  DailyMealLogEntry,
   FamilyProfile,
   LocalHistoryRecord,
   McpTraceStep,
@@ -41,6 +42,7 @@ class MediLensDatabase extends Dexie {
   history!: Table<LocalHistoryRecord, string>;
   reportCache!: Table<PersistedReportCacheRow, string>;
   chatCache!: Table<PersistedChatCacheRow, string>;
+  mealLogs!: Table<DailyMealLogEntry, string>;
 
   constructor() {
     super('MediKagamiLocalPrivacyDB');
@@ -54,16 +56,58 @@ class MediLensDatabase extends Dexie {
       reportCache: 'key, cachedAt',
       chatCache: 'key, updatedAt',
     });
+    this.version(3).stores({
+      profiles: 'id, name, age',
+      history: 'id, createdAt, mode, overallRisk',
+      reportCache: 'key, cachedAt',
+      chatCache: 'key, updatedAt',
+      mealLogs: 'id, dateKey, profileId, [profileId+dateKey], createdAt',
+    });
   }
 }
 
 export const db = typeof window !== 'undefined' ? new MediLensDatabase() : null;
 
+const LEGACY_PROFILE_MIGRATION: Record<
+  string,
+  { oldName: string; name: string; roleLabel: string }
+> = {
+  'profile-self': {
+    oldName: '控糖减脂的我',
+    name: '青年',
+    roleLabel: '青年 · 控糖减脂',
+  },
+  'profile-grandpa': {
+    oldName: '慢病爷爷',
+    name: '老人',
+    roleLabel: '老人 · 慢病在服药',
+  },
+  'profile-baby': {
+    oldName: '花生过敏宝宝',
+    name: '儿童',
+    roleLabel: '儿童 · 过敏防护',
+  },
+};
+
 export async function ensureSeedProfiles(): Promise<FamilyProfile[]> {
   if (!db) return DEFAULT_FAMILY_PROFILES;
   try {
     const existing = await db.profiles.toArray();
-    if (existing.length > 0) return existing;
+    if (existing.length > 0) {
+      let dirty = false;
+      const migrated = existing.map((profile) => {
+        const rule = LEGACY_PROFILE_MIGRATION[profile.id];
+        if (rule && profile.name === rule.oldName) {
+          dirty = true;
+          return { ...profile, name: rule.name, roleLabel: rule.roleLabel };
+        }
+        return profile;
+      });
+      if (dirty) {
+        await db.profiles.bulkPut(migrated);
+      }
+      return migrated;
+    }
     await db.profiles.bulkPut(DEFAULT_FAMILY_PROFILES);
     return DEFAULT_FAMILY_PROFILES;
   } catch {
@@ -228,6 +272,41 @@ export async function saveChatCacheToDb(
         ordered.slice(MAX_CACHE_ENTRIES).map((r) => r.key)
       );
     }
+  } catch {
+    // ignore
+  }
+}
+
+const MEAL_LOG_RETENTION_MS = 1000 * 60 * 60 * 24 * 30; // 本地保留近 30 天饮食打卡
+
+export async function loadMealLogsFromDb(): Promise<DailyMealLogEntry[]> {
+  if (!db) return [];
+  try {
+    const cutoff = Date.now() - MEAL_LOG_RETENTION_MS;
+    const all = await db.mealLogs.orderBy('createdAt').reverse().toArray();
+    const expired = all.filter((row) => row.createdAt < cutoff).map((r) => r.id);
+    if (expired.length > 0) {
+      await db.mealLogs.bulkDelete(expired);
+    }
+    return all.filter((row) => row.createdAt >= cutoff).slice(0, 120);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveMealLogToDb(entry: DailyMealLogEntry): Promise<void> {
+  if (!db) return;
+  try {
+    await db.mealLogs.put(entry);
+  } catch {
+    // ignore in private mode
+  }
+}
+
+export async function deleteMealLogFromDb(id: string): Promise<void> {
+  if (!db) return;
+  try {
+    await db.mealLogs.delete(id);
   } catch {
     // ignore
   }

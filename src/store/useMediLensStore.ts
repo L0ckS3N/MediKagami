@@ -3,14 +3,17 @@
 import { create } from 'zustand';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 import {
+  deleteMealLogFromDb,
   deleteProfileFromDb,
   deleteReportCacheFromDb,
   ensureSeedProfiles,
   loadChatCacheFromDb,
   loadHistoryFromDb,
+  loadMealLogsFromDb,
   loadReportCacheFromDb,
   saveChatCacheToDb,
   saveHistoryToDb,
+  saveMealLogToDb,
   saveProfileToDb,
   saveReportCacheToDb,
 } from '@/lib/db';
@@ -19,6 +22,7 @@ import type {
   AnalysisResult,
   AuthUser,
   ByokConfig,
+  DailyMealLogEntry,
   FamilyProfile,
   LocalHistoryRecord,
   McpTraceStep,
@@ -55,7 +59,6 @@ interface AuthPayload {
 interface MediLensState {
   initialized: boolean;
   authChecked: boolean;
-  elderlyMode: boolean;
 
   // Auth & Quota
   user: AuthUser | null;
@@ -70,6 +73,7 @@ interface MediLensState {
   activeProfileId: string;
   activeMode: ScanMode;
   history: LocalHistoryRecord[];
+  mealLogs: DailyMealLogEntry[];
 
   // BYOK (仅存浏览器当前会话内存，不落盘)
   byokBaseUrl: string;
@@ -89,7 +93,6 @@ interface MediLensState {
   openAuthModal: (reason?: string) => void;
   closeAuthModal: () => void;
 
-  toggleElderlyMode: () => void;
   setActiveProfileId: (id: string) => void;
   setActiveMode: (mode: ScanMode) => void;
   upsertProfile: (profile: FamilyProfile) => Promise<void>;
@@ -97,6 +100,9 @@ interface MediLensState {
   addMedicationToProfile: (profileId: string, med: ActiveMedication) => Promise<void>;
   removeMedicationFromProfile: (profileId: string, medId: string) => Promise<void>;
   recordHistory: (record: LocalHistoryRecord) => Promise<void>;
+  syncMealLogs: () => Promise<void>;
+  addMealLog: (entry: DailyMealLogEntry) => Promise<void>;
+  removeMealLog: (id: string) => Promise<void>;
   setByokConfig: (config: Partial<ByokConfig>) => void;
   setCachedReport: (key: string, entry: CachedReportEntry) => void;
   deleteCachedReport: (key: string) => void;
@@ -108,7 +114,6 @@ let hydratePromise: Promise<void> | null = null;
 export const useMediLensStore = create<MediLensState>((set, get) => ({
   initialized: false,
   authChecked: false,
-  elderlyMode: false,
 
   user: null,
   quota: null,
@@ -118,9 +123,10 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   authModalReason: '',
 
   profiles: DEFAULT_FAMILY_PROFILES,
-  activeProfileId: DEFAULT_FAMILY_PROFILES[1].id, // 默认聚焦「慢病爷爷」第一时间展现食药联动杀手锏
+  activeProfileId: DEFAULT_FAMILY_PROFILES[1].id, // 默认聚焦「老人」慢病档案，第一时间展现食药联动能力
   activeMode: 'food',
   history: [],
+  mealLogs: [],
 
   byokBaseUrl: '',
   byokApiKey: '',
@@ -135,18 +141,25 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     if (hydratePromise) return hydratePromise;
 
     hydratePromise = (async () => {
-      const [localProfiles, localHistory, persistedReports, persistedChats] =
-        await Promise.all([
-          ensureSeedProfiles(),
-          loadHistoryFromDb(),
-          loadReportCacheFromDb(),
-          loadChatCacheFromDb(),
-        ]);
+      const [
+        localProfiles,
+        localHistory,
+        localMealLogs,
+        persistedReports,
+        persistedChats,
+      ] = await Promise.all([
+        ensureSeedProfiles(),
+        loadHistoryFromDb(),
+        loadMealLogsFromDb(),
+        loadReportCacheFromDb(),
+        loadChatCacheFromDb(),
+      ]);
 
       set({
         initialized: true,
         profiles: localProfiles.length > 0 ? localProfiles : DEFAULT_FAMILY_PROFILES,
         history: localHistory,
+        mealLogs: localMealLogs,
         reportCache: persistedReports,
         chatCache: persistedChats,
       });
@@ -187,15 +200,31 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
           (p) => p.id === get().activeProfileId
         );
 
-        // 合并云端摘要记录与本机缩略图（隐私原则：原图缩略图只留本机）
-        const localMap = new Map(get().history.map((h) => [h.id, h]));
+        // 合并云端摘要记录与本机完整快照/缩略图（隐私原则：原图与完整快照只留本机）
+        const localHistory = get().history;
+        const localMap = new Map(localHistory.map((h) => [h.id, h]));
+        const cloudIds = new Set<string>();
         const mergedHistory: LocalHistoryRecord[] = (data.history || []).map(
-          (item) => ({
-            ...item,
-            thumbnailDataUrl: localMap.get(item.id)?.thumbnailDataUrl,
-            source: 'cloud',
-          })
+          (item) => {
+            cloudIds.add(item.id);
+            const local = localMap.get(item.id);
+            return {
+              ...item,
+              profileId: local?.profileId,
+              thumbnailDataUrl: local?.thumbnailDataUrl,
+              rawText: local?.rawText,
+              cacheKey: local?.cacheKey,
+              reportSnapshot: local?.reportSnapshot,
+              source: 'cloud',
+            };
+          }
         );
+        for (const local of localHistory) {
+          if (!cloudIds.has(local.id)) {
+            mergedHistory.push(local);
+          }
+        }
+        mergedHistory.sort((a, b) => b.createdAt - a.createdAt);
 
         set({
           authChecked: true,
@@ -205,10 +234,12 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
           activeProfileId: currentActiveExists
             ? get().activeProfileId
             : cloudProfiles[0].id,
-          history: mergedHistory.length > 0 ? mergedHistory : get().history,
+          history:
+            mergedHistory.length > 0 ? mergedHistory.slice(0, 20) : localHistory,
           demoLoginEnabled: data.demoLoginEnabled,
           aiConfigured: data.aiConfigured,
         });
+        void get().syncMealLogs();
       } else {
         set({
           authChecked: true,
@@ -230,19 +261,34 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
         : get().profiles;
     const activeExists = nextProfiles.some((p) => p.id === get().activeProfileId);
 
+    const localHistory = get().history;
+    const localMap = new Map(localHistory.map((h) => [h.id, h]));
+    const mergedFromPayload: LocalHistoryRecord[] = (payload.history || []).map(
+      (item) => {
+        const local = localMap.get(item.id);
+        return {
+          ...item,
+          profileId: local?.profileId,
+          thumbnailDataUrl: local?.thumbnailDataUrl,
+          rawText: local?.rawText,
+          cacheKey: local?.cacheKey,
+          reportSnapshot: local?.reportSnapshot,
+          source: 'cloud',
+        };
+      }
+    );
+
     set({
       authChecked: true,
       user: payload.user,
       quota: payload.quota,
       profiles: nextProfiles,
       activeProfileId: activeExists ? get().activeProfileId : nextProfiles[0].id,
-      history:
-        payload.history && payload.history.length > 0
-          ? payload.history
-          : get().history,
+      history: mergedFromPayload.length > 0 ? mergedFromPayload : localHistory,
       authModalOpen: false,
       authModalReason: '',
     });
+    void get().syncMealLogs();
   },
 
   setQuota: (quota) => set({ quota }),
@@ -256,9 +302,10 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     } catch {
       // ignore network error
     }
-    const [localProfiles, localHistory] = await Promise.all([
+    const [localProfiles, localHistory, localMealLogs] = await Promise.all([
       ensureSeedProfiles(),
       loadHistoryFromDb(),
+      loadMealLogsFromDb(),
     ]);
     set({
       user: null,
@@ -266,6 +313,7 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
       profiles: localProfiles.length > 0 ? localProfiles : DEFAULT_FAMILY_PROFILES,
       activeProfileId: (localProfiles[1] ?? localProfiles[0] ?? DEFAULT_FAMILY_PROFILES[0]).id,
       history: localHistory,
+      mealLogs: localMealLogs,
     });
   },
 
@@ -273,14 +321,6 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     set({ authModalOpen: true, authModalReason: reason }),
 
   closeAuthModal: () => set({ authModalOpen: false, authModalReason: '' }),
-
-  toggleElderlyMode: () => {
-    const next = !get().elderlyMode;
-    if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-elderly', next ? 'true' : 'false');
-    }
-    set({ elderlyMode: next });
-  },
 
   setActiveProfileId: (id) => set({ activeProfileId: id }),
 
@@ -395,6 +435,100 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
             summary: record.summary,
             createdAt: record.createdAt,
           }),
+        });
+      } catch {
+        // ignore
+      }
+    }
+  },
+
+  syncMealLogs: async () => {
+    if (!get().user) return;
+    try {
+      const res = await fetch('/api/meal-logs', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { mealLogs?: DailyMealLogEntry[] };
+      if (!data.mealLogs) return;
+
+      const localLogs = get().mealLogs;
+      const localMap = new Map(localLogs.map((l) => [l.id, l]));
+      const cloudIds = new Set<string>();
+      const merged: DailyMealLogEntry[] = data.mealLogs.map((cloud) => {
+        cloudIds.add(cloud.id);
+        const local = localMap.get(cloud.id);
+        return {
+          ...cloud,
+          thumbnailDataUrl: local?.thumbnailDataUrl,
+          source: 'cloud',
+        };
+      });
+      for (const local of localLogs) {
+        if (!cloudIds.has(local.id)) {
+          merged.push(local);
+        }
+      }
+      merged.sort((a, b) => b.createdAt - a.createdAt);
+      set({ mealLogs: merged.slice(0, 120) });
+    } catch {
+      // ignore offline error
+    }
+  },
+
+  addMealLog: async (entry) => {
+    await saveMealLogToDb(entry);
+    const next = [entry, ...get().mealLogs.filter((l) => l.id !== entry.id)]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 120);
+    set({ mealLogs: next });
+
+    if (get().user) {
+      try {
+        await fetch('/api/meal-logs', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: entry.id,
+            dateKey: entry.dateKey,
+            profileId: entry.profileId,
+            profileName: entry.profileName,
+            mealSlot: entry.mealSlot,
+            title: entry.title,
+            caloriesKcal: entry.caloriesKcal,
+            energyKj: entry.energyKj,
+            proteinG: entry.proteinG,
+            fatG: entry.fatG,
+            carbG: entry.carbG,
+            sugarG: entry.sugarG,
+            sodiumMg: entry.sodiumMg,
+            fiberG: entry.fiberG,
+            portionMultiplier: entry.portionMultiplier,
+            items: entry.items,
+            overallRisk: entry.overallRisk,
+            createdAt: entry.createdAt,
+          }),
+        });
+      } catch {
+        // 离线时已保存在本地 IndexedDB
+      }
+    }
+  },
+
+  removeMealLog: async (id) => {
+    await deleteMealLogFromDb(id);
+    set((state) => ({
+      mealLogs: state.mealLogs.filter((l) => l.id !== id),
+    }));
+
+    if (get().user) {
+      try {
+        await fetch(`/api/meal-logs/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
         });
       } catch {
         // ignore

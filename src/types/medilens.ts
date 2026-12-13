@@ -1,6 +1,76 @@
 export type RiskLevel = 'SAFE' | 'CAUTION' | 'HIGH' | 'FATAL';
 
-export type ScanMode = 'food' | 'drug';
+export type ScanMode = 'food' | 'meal' | 'drug';
+
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+
+export interface MealFoodItem {
+  id: string;
+  name: string;
+  portionLabel: string;
+  estimatedGrams: number;
+  cookingMethod?: string;
+  caloriesKcal: number;
+  proteinG: number;
+  fatG: number;
+  carbG: number;
+  sugarG: number;
+  sodiumMg: number;
+  fiberG?: number;
+  giLevel?: 'low' | 'medium' | 'high';
+  riskNote?: string;
+}
+
+export interface MealAnalysis {
+  mealTitle: string;
+  mealSlotSuggested?: MealSlot;
+  totalCaloriesKcal: number;
+  totalEnergyKj: number;
+  totalProteinG: number;
+  totalFatG: number;
+  totalCarbG: number;
+  totalSugarG: number;
+  totalSodiumMg: number;
+  totalFiberG: number;
+  macroRatios: {
+    proteinPct: number;
+    fatPct: number;
+    carbPct: number;
+  };
+  items: MealFoodItem[];
+  healthHighlights: string[];
+  dietaryWarnings: string[];
+  exerciseEquivalent: {
+    briskWalkMin: number;
+    joggingMin: number;
+  };
+  confidence: number;
+  estimationNote: string;
+  isEstimated: boolean;
+}
+
+export interface DailyMealLogEntry {
+  id: string;
+  dateKey: string; // YYYY-MM-DD（本地/北京时间自然日）
+  profileId: string;
+  profileName: string;
+  mealSlot: MealSlot;
+  title: string;
+  caloriesKcal: number;
+  energyKj: number;
+  proteinG: number;
+  fatG: number;
+  carbG: number;
+  sugarG: number;
+  sodiumMg: number;
+  fiberG: number;
+  portionMultiplier: number;
+  items: MealFoodItem[];
+  overallRisk: RiskLevel;
+  thumbnailDataUrl?: string; // 仅存本机 IndexedDB，绝不上传云端
+  createdAt: number;
+  source?: 'local' | 'cloud';
+}
 
 export interface ActiveMedication {
   id: string;
@@ -111,6 +181,7 @@ export interface PresetSample {
     dailyFreq?: number;
   }>;
   nutrition?: NutritionFacts;
+  mealAnalysis?: MealAnalysis;
   defaultFocusProfileId?: string;
 }
 
@@ -171,6 +242,7 @@ export interface AnalysisResult {
   ingredients: ParsedIngredient[];
   conflicts: ConflictLink[];
   nutrition?: NutritionFacts;
+  mealAnalysis?: MealAnalysis;
   nrvMetrics?: Array<{
     label: string;
     value: number;
@@ -201,10 +273,14 @@ export interface LocalHistoryRecord {
   createdAt: number;
   mode: ScanMode;
   itemTitle: string;
+  profileId?: string;
   profileName: string;
   overallRisk: RiskLevel;
   thumbnailDataUrl?: string; // 仅存本地 IndexedDB，绝不上传云端
   sampleId?: string;
+  rawText?: string; // 手动输入原文，仅存本地便于回看与切换成员
+  cacheKey?: string; // 关联本地 reportCache，实现 0ms 完整回看
+  reportSnapshot?: AnalysisResult; // 完整报告快照仅存本地 IndexedDB，绝不上传云端
   summary?: string;
   source?: 'local' | 'cloud';
 }

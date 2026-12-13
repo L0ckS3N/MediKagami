@@ -2,12 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  Cloud,
   KeyRound,
   Loader2,
-  Lock,
   ShieldCheck,
-  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -107,205 +104,239 @@ export function AuthModal() {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
       onClick={closeAuthModal}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0B1210]/60 backdrop-blur-[2px] p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-[28px] bg-ivory p-6 shadow-2xl border border-black/10 space-y-5"
+        className="overlay-scroll w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-specimen"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-bold text-[#0F1916]">
-              登录食药明鉴 · MediKagami
+        <div className="flex items-start justify-between gap-3 px-6 py-5 border-b border-[var(--border-hairline)]">
+          <div className="min-w-0">
+            <h3
+              id="auth-modal-title"
+              className="font-serif text-[19px] font-bold text-[var(--ink-primary)]"
+            >
+              登录食药明鉴
             </h3>
-            <p className="mt-1 text-xs text-[#5B6B65] leading-relaxed">
+            <p className="mt-1 text-[13px] text-[var(--ink-secondary)] leading-[1.55] prose-pretty">
               {authModalReason ||
-                '登录后即可解锁实拍视觉识图、自定义 AI 深度解读、多轮追问与多端家庭档案云同步。'}
+                '登录后解锁实拍视觉识图、自定义 AI 深度解读、多轮追问与多端人群档案云同步。'}
             </p>
           </div>
           <button
             type="button"
             aria-label="关闭登录窗口"
             onClick={closeAuthModal}
-            className="rounded-lg p-1.5 text-[#5B6B65] hover:bg-black/5 shrink-0"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] shrink-0 transition-colors duration-150"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        {/* 评委/访客一键演示体验号 */}
-        {demoLoginEnabled && (
-          <div className="rounded-2xl bg-gradient-to-br from-[#0F1916] to-[#173028] p-4 text-white space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-                <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                评审 / 访客快速体验通道
-              </span>
-              <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[10px] text-white/80">
-                免注册 · 含预置家庭档案
-              </span>
+        <div className="p-6 space-y-5">
+          {/* 评委/访客一键演示体验号 */}
+          {demoLoginEnabled && (
+            <div className="dark-surface relative overflow-hidden rounded-[4px] bg-[#0B1210] p-4 text-[#F6F5F0] border border-[rgba(246,245,240,0.16)] space-y-3">
+              <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-prism-bar-dark" />
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[13px] font-semibold text-prism-gradient-dark">
+                  评审与访客快速体验通道
+                </span>
+                <span className="text-[11px] text-[rgba(246,245,240,0.7)]">
+                  免注册 / 含预置档案
+                </span>
+              </div>
+              <p className="text-[12px] text-[rgba(246,245,240,0.78)] leading-[1.55]">
+                无需填写注册信息，一键进入演示账号，即刻测试完整拍照识图、多轮追问与云端药箱同步。
+              </p>
+              <button
+                type="button"
+                disabled={demoLoading || submitting}
+                onClick={() => void handleDemoLogin()}
+                className="w-full inline-flex items-center justify-center gap-2 h-10 px-4 rounded-[4px] bg-prism-cta text-[13px] font-bold disabled:opacity-50 transition-[filter,transform] duration-150 enabled:active:scale-[0.96]"
+              >
+                {demoLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4" />
+                )}
+                <span>{demoLoading ? '正在登录演示账号…' : '一键体验（演示账号登录）'}</span>
+              </button>
             </div>
-            <p className="text-[11px] text-white/75 leading-relaxed">
-              无需填写注册信息，一键进入演示体验账号，即刻测试完整拍照识图、多轮追问与云端药箱同步。
-            </p>
+          )}
+
+          {/* 登录 / 注册 Tab */}
+          <div
+            role="tablist"
+            aria-label="登录或注册"
+            className="grid grid-cols-2 border border-[var(--border-hairline)] rounded-[4px] bg-[var(--bg-canvas)] divide-x divide-[var(--border-hairline)]"
+          >
             <button
               type="button"
-              disabled={demoLoading || submitting}
-              onClick={() => void handleDemoLogin()}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emeraldLab-500 px-4 py-2.5 text-xs font-bold text-[#06241B] hover:bg-emerald-400 disabled:opacity-60 transition-colors"
-            >
-              {demoLoading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ShieldCheck className="h-4 w-4" />
+              role="tab"
+              aria-selected={tab === 'login'}
+              onClick={() => {
+                setTab('login');
+                setError('');
+              }}
+              className={cn(
+                'inline-flex items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium transition-colors duration-150',
+                tab === 'login'
+                  ? 'bg-[#0B1210] text-[#F6F5F0]'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               )}
-              <span>{demoLoading ? '正在登录演示账号…' : '一键体验（演示账号登录）'}</span>
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>账号登录</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'register'}
+              onClick={() => {
+                setTab('register');
+                setError('');
+              }}
+              className={cn(
+                'inline-flex items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium transition-colors duration-150',
+                tab === 'register'
+                  ? 'bg-[#0B1210] text-[#F6F5F0]'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              )}
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>注册新账号</span>
             </button>
           </div>
-        )}
 
-        {/* 登录 / 注册 Tab */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-alabaster p-1 border border-black/[0.06]">
-          <button
-            type="button"
-            onClick={() => {
-              setTab('login');
-              setError('');
-            }}
-            className={cn(
-              'inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all',
-              tab === 'login'
-                ? 'bg-white text-[#0F1916] shadow-sm'
-                : 'text-[#5B6B65] hover:text-[#0F1916]'
-            )}
-          >
-            <KeyRound className="h-3.5 w-3.5" />
-            账号登录
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab('register');
-              setError('');
-            }}
-            className={cn(
-              'inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all',
-              tab === 'register'
-                ? 'bg-white text-[#0F1916] shadow-sm'
-                : 'text-[#5B6B65] hover:text-[#0F1916]'
-            )}
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            注册新账号
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {tab === 'login' ? (
-            <div>
-              <label className="block text-xs font-medium text-[#2E3C37] mb-1">
-                用户名或邮箱
-              </label>
-              <input
-                type="text"
-                required
-                autoComplete="username"
-                value={account}
-                onChange={(e) => setAccount(e.target.value)}
-                placeholder="输入用户名或邮箱（演示号：demo）"
-                className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm focus:border-emeraldLab-600 focus:outline-none"
-              />
-            </div>
-          ) : (
-            <>
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            {tab === 'login' ? (
               <div>
-                <label className="block text-xs font-medium text-[#2E3C37] mb-1">
-                  用户名（2~20位中英文/数字）
+                <label
+                  htmlFor="auth-account"
+                  className="block text-[13px] font-medium text-[var(--ink-primary)] mb-1.5"
+                >
+                  用户名或邮箱
                 </label>
                 <input
+                  id="auth-account"
+                  name="account"
                   type="text"
                   required
                   autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="例如：lin_family"
-                  className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm focus:border-emeraldLab-600 focus:outline-none"
+                  value={account}
+                  onChange={(e) => setAccount(e.target.value)}
+                  placeholder="输入用户名或邮箱（演示号：demo）"
+                  className="w-full h-10 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[14px] text-[var(--ink-primary)]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+            ) : (
+              <>
                 <div>
-                  <label className="block text-xs font-medium text-[#2E3C37] mb-1">
-                    显示昵称（选填）
+                  <label
+                    htmlFor="auth-username"
+                    className="block text-[13px] font-medium text-[var(--ink-primary)] mb-1.5"
+                  >
+                    用户名（2–20 位中英文或数字）
                   </label>
                   <input
+                    id="auth-username"
+                    name="username"
                     type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="如：林同学"
-                    className="w-full rounded-xl border border-black/15 bg-white px-3 py-2.5 text-sm focus:border-emeraldLab-600 focus:outline-none"
+                    required
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="例如：lin_family"
+                    className="w-full h-10 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[14px] text-[var(--ink-primary)]"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#2E3C37] mb-1">
-                    邮箱（选填）
-                  </label>
-                  <input
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full rounded-xl border border-black/15 bg-white px-3 py-2.5 text-sm focus:border-emeraldLab-600 focus:outline-none"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="auth-displayname"
+                      className="block text-[13px] font-medium text-[var(--ink-primary)] mb-1.5"
+                    >
+                      显示昵称（选填）
+                    </label>
+                    <input
+                      id="auth-displayname"
+                      name="displayName"
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="如：林同学"
+                      className="w-full h-10 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[14px] text-[var(--ink-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="auth-email"
+                      className="block text-[13px] font-medium text-[var(--ink-primary)] mb-1.5"
+                    >
+                      邮箱（选填）
+                    </label>
+                    <input
+                      id="auth-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full h-10 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[14px] text-[var(--ink-primary)]"
+                    />
+                  </div>
                 </div>
-              </div>
-            </>
-          )}
+              </>
+            )}
 
-          <div>
-            <label className="block text-xs font-medium text-[#2E3C37] mb-1">
-              密码{tab === 'register' ? '（至少 6 位）' : ''}
-            </label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="请输入密码"
-              className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm focus:border-emeraldLab-600 focus:outline-none"
-            />
-          </div>
-
-          {error && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium">
-              {error}
+            <div>
+              <label
+                htmlFor="auth-password"
+                className="block text-[13px] font-medium text-[var(--ink-primary)] mb-1.5"
+              >
+                密码{tab === 'register' ? '（至少 6 位）' : ''}
+              </label>
+              <input
+                id="auth-password"
+                name="password"
+                type="password"
+                required
+                minLength={6}
+                autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="请输入密码"
+                className="w-full h-10 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[14px] text-[var(--ink-primary)]"
+              />
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={submitting || demoLoading}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F1916] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emeraldLab-700 disabled:opacity-60 transition-colors"
-          >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>{tab === 'login' ? '立即登录' : '注册并自动初始化家庭档案'}</span>
-          </button>
-        </form>
+            {error && (
+              <div
+                role="alert"
+                className="rounded-[4px] bg-risk-dangerBg border-l-2 border-risk-danger px-3.5 py-2.5 text-[13px] text-[#991B1B] font-medium"
+              >
+                {error}
+              </div>
+            )}
 
-        {/* 端云分层隐私声明 */}
-        <div className="rounded-2xl bg-emeraldLab-50/75 border border-emeraldLab-500/20 p-3 text-[11px] text-emeraldLab-900 space-y-1 leading-relaxed">
-          <p className="font-semibold inline-flex items-center gap-1">
-            <Cloud className="h-3.5 w-3.5 shrink-0" />
-            端云分层隐私保护
-          </p>
-          <p className="inline-flex items-start gap-1 text-emeraldLab-900/85">
-            <Lock className="h-3 w-3 shrink-0 mt-0.5" />
-            <span>
-              仅家庭档案、在服药箱与检测摘要加密存于数据库实现多端同步；您上传的实拍包装与药盒原图仅在浏览器本地处理，绝不落盘云端。
-            </span>
+            <button
+              type="submit"
+              disabled={submitting || demoLoading}
+              className="w-full inline-flex items-center justify-center gap-2 h-10 px-4 rounded-[4px] bg-[#0B1210] text-[14px] font-medium text-[#F6F5F0] hover:bg-emeraldLab-700 disabled:opacity-50 transition-[background-color,transform] duration-150 enabled:active:scale-[0.96]"
+            >
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>{tab === 'login' ? '立即登录' : '注册并初始化健康档案'}</span>
+            </button>
+          </form>
+
+          <p className="border-t border-[var(--border-hairline)] pt-3.5 text-[12px] text-[var(--ink-secondary)] leading-[1.55]">
+            端云分层隐私保护：仅人群档案、常备药箱与检测摘要同步至数据库；实拍包装与药盒原图仅留在浏览器本机处理，绝不落盘云端。
           </p>
         </div>
       </div>

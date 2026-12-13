@@ -75,6 +75,10 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   const [newAge, setNewAge] = useState('35');
   const [customMedName, setCustomMedName] = useState('');
   const [customMedActive, setCustomMedActive] = useState('');
+  const [showCustomCondition, setShowCustomCondition] = useState(false);
+  const [customConditionInput, setCustomConditionInput] = useState('');
+  const [showCustomAllergen, setShowCustomAllergen] = useState(false);
+  const [customAllergenInput, setCustomAllergenInput] = useState('');
 
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) || profiles[0];
@@ -106,6 +110,38 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
     await upsertProfile({ ...activeProfile, allergens: nextAllergens });
   };
 
+  const handleAddCustomCondition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProfile || !customConditionInput.trim()) return;
+    const incoming = customConditionInput
+      .split(/[、,，\n]+/)
+      .map((s) => s.trim().slice(0, 32))
+      .filter(Boolean);
+    if (incoming.length === 0) return;
+    const merged = Array.from(new Set([...activeProfile.conditions, ...incoming])).slice(
+      0,
+      12
+    );
+    await upsertProfile({ ...activeProfile, conditions: merged });
+    setCustomConditionInput('');
+  };
+
+  const handleAddCustomAllergen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProfile || !customAllergenInput.trim()) return;
+    const incoming = customAllergenInput
+      .split(/[、,，\n]+/)
+      .map((s) => s.trim().slice(0, 32))
+      .filter(Boolean);
+    if (incoming.length === 0) return;
+    const merged = Array.from(new Set([...activeProfile.allergens, ...incoming])).slice(
+      0,
+      12
+    );
+    await upsertProfile({ ...activeProfile, allergens: merged });
+    setCustomAllergenInput('');
+  };
+
   const handleQuickAddMed = async (preset: Omit<ActiveMedication, 'id'>) => {
     if (!activeProfile) return;
     if (activeProfile.medications.some((m) => m.brandName === preset.brandName)) {
@@ -128,7 +164,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
       brandName: customMedName.trim(),
       activeIngredients: actives,
       dosageNote: '按说明书服用',
-      scheduleHint: '已加入家庭药箱自动核对',
+      scheduleHint: '已加入常备药箱自动核对',
     });
     setCustomMedName('');
     setCustomMedActive('');
@@ -141,7 +177,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
     const created: FamilyProfile = {
       id: `profile-${Date.now()}`,
       name: newName.trim(),
-      roleLabel: ageNum >= 60 ? '长辈成员' : ageNum <= 12 ? '儿童成员' : '家庭成员',
+      roleLabel: ageNum >= 60 ? '老人档案' : ageNum <= 12 ? '儿童档案' : '青年档案',
       age: ageNum,
       avatarEmoji: ageNum >= 60 ? '👵' : ageNum <= 12 ? '🧒' : '🧑',
       accentColor: '#0D7A5A',
@@ -154,7 +190,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
         fatGrams: 50,
         energyKj: 7500,
       },
-      summaryNote: '家庭成员健康档案',
+      summaryNote: '人群健康档案',
     };
     await upsertProfile(created);
     setActiveProfileId(created.id);
@@ -164,30 +200,36 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[75] flex justify-end">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="family-drawer-title"
+          className="fixed inset-0 z-[75] flex justify-end"
+        >
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/45 backdrop-blur-sm"
+            className="absolute inset-0 bg-[#0B1210]/50 backdrop-blur-[2px]"
           />
 
           <motion.aside
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-            className="relative z-10 w-full max-w-lg bg-ivory h-full overflow-y-auto shadow-2xl border-l border-black/10 p-5 sm:p-6 flex flex-col gap-6"
+            transition={{ type: 'spring', duration: 0.42, bounce: 0 }}
+            className="overlay-scroll relative z-10 w-full max-w-lg bg-[var(--bg-surface)] h-[100dvh] overflow-y-auto border-l border-[var(--border-strong)] p-5 sm:p-6 flex flex-col gap-6"
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-3 pb-4 border-b border-black/10">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs text-emeraldLab-700 font-medium">
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-[var(--border-hairline)]">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 text-[12px] text-emeraldLab-700 font-medium">
                   {user ? (
                     <>
                       <Cloud className="h-3.5 w-3.5 shrink-0" />
-                      <span>已同步至账号「{user.displayName}」（原图仍仅留本机）</span>
+                      <span>已同步至账号「{user.displayName}」</span>
                     </>
                   ) : (
                     <>
@@ -197,26 +239,29 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                         type="button"
                         onClick={() => {
                           onClose();
-                          openAuthModal('登录后即可将家庭健康档案与常备药箱云端多端同步。');
+                          openAuthModal('登录后即可将人群健康档案与常备药箱云端多端同步。');
                         }}
-                        className="ml-1 underline font-semibold hover:text-emeraldLab-900"
+                        className="ml-1 underline underline-offset-2 font-semibold hover:text-emeraldLab-900"
                       >
                         登录云同步
                       </button>
                     </>
                   )}
                 </div>
-                <h3 className="mt-1 text-lg sm:text-xl font-bold text-[#0F1916]">
-                  家庭档案与常备药箱
+                <h3
+                  id="family-drawer-title"
+                  className="mt-1 font-serif text-[20px] font-bold text-[var(--ink-primary)]"
+                >
+                  人群档案与常备药箱
                 </h3>
               </div>
               <button
                 type="button"
                 aria-label="关闭档案管理"
                 onClick={onClose}
-                className="rounded-xl p-2 hover:bg-black/5 text-[#52625C] shrink-0"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] hover:bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] shrink-0 transition-colors duration-150"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -226,16 +271,19 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                 <button
                   key={p.id}
                   type="button"
+                  aria-pressed={p.id === activeProfile?.id}
                   onClick={() => setActiveProfileId(p.id)}
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border transition-colors',
+                    'inline-flex items-baseline gap-2 rounded-[4px] px-3 py-1.5 text-[13px] font-medium border transition-colors duration-150',
                     p.id === activeProfile?.id
-                      ? 'bg-[#0F1916] text-white border-[#0F1916]'
-                      : 'bg-white text-[#2E3C37] border-black/10 hover:bg-alabaster'
+                      ? 'bg-[#0B1210] text-[#F6F5F0] border-[#0B1210]'
+                      : 'bg-[var(--bg-canvas)] text-[var(--ink-primary)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                   )}
                 >
-                  <span>{p.avatarEmoji}</span>
                   <span>{p.name}</span>
+                  <span className="font-mono text-[11px] tabular-num opacity-75">
+                    {p.age}岁
+                  </span>
                 </button>
               ))}
             </div>
@@ -245,17 +293,17 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                 {/* 慢病与健康标签 */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-sm font-semibold text-[#0F1916]">
+                    <h4 className="text-[14px] font-semibold text-[var(--ink-primary)]">
                       健康状况（{activeProfile.name}）
                     </h4>
                     {profiles.length > 1 && (
                       <button
                         type="button"
                         onClick={() => void removeProfile(activeProfile.id)}
-                        className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:underline shrink-0"
+                        className="inline-flex items-center gap-1 text-[12px] text-risk-danger hover:underline shrink-0"
                       >
-                        <Trash2 className="h-3 w-3" />
-                        删除成员
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>删除档案</span>
                       </button>
                     )}
                   </div>
@@ -266,12 +314,13 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                         <button
                           key={c}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => void toggleCondition(c)}
                           className={cn(
-                            'rounded-xl px-3 py-1.5 text-xs font-medium border transition-all',
+                            'rounded-[4px] px-3 py-1.5 text-[12px] font-medium border transition-colors duration-150',
                             active
-                              ? 'bg-emeraldLab-600 text-white border-emeraldLab-600'
-                              : 'bg-white text-[#465650] border-black/10 hover:border-black/25'
+                              ? 'bg-emeraldLab-700 text-white border-emeraldLab-700'
+                              : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
                           )}
                         >
                           {active ? '✓ ' : '+ '}
@@ -279,12 +328,69 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                         </button>
                       );
                     })}
+
+                    {/* 已添加的自定义健康状况标签 */}
+                    {activeProfile.conditions
+                      .filter((c) => !CONDITION_OPTIONS.includes(c))
+                      .map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-pressed={true}
+                          title="点击移除该自定义健康状况"
+                          onClick={() => void toggleCondition(c)}
+                          className="rounded-[4px] px-3 py-1.5 text-[12px] font-medium border bg-emeraldLab-700 text-white border-emeraldLab-700 hover:bg-emeraldLab-900 transition-colors duration-150"
+                        >
+                          ✓ {c} ×
+                        </button>
+                      ))}
+
+                    <button
+                      type="button"
+                      aria-expanded={showCustomCondition}
+                      onClick={() => setShowCustomCondition((prev) => !prev)}
+                      className={cn(
+                        'rounded-[4px] px-3 py-1.5 text-[12px] font-medium border transition-colors duration-150',
+                        showCustomCondition
+                          ? 'bg-[#0B1210] text-[#F6F5F0] border-[#0B1210]'
+                          : 'border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700'
+                      )}
+                    >
+                      {showCustomCondition ? '收起其他' : '+ 其他'}
+                    </button>
                   </div>
+
+                  {showCustomCondition && (
+                    <form
+                      onSubmit={(e) => void handleAddCustomCondition(e)}
+                      className="flex items-center gap-2 pt-1"
+                    >
+                      <label htmlFor="custom-condition-input" className="sr-only">
+                        输入自定义健康状况
+                      </label>
+                      <input
+                        id="custom-condition-input"
+                        type="text"
+                        maxLength={64}
+                        placeholder="自定义健康状况（如：慢性肾病、乳糖不耐受、胃溃疡）"
+                        value={customConditionInput}
+                        onChange={(e) => setCustomConditionInput(e.target.value)}
+                        className="flex-1 min-w-0 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[12.5px] text-[var(--ink-primary)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={activeProfile.conditions.length >= 12}
+                        className="shrink-0 h-9 px-3.5 rounded-[4px] bg-emeraldLab-700 text-white text-[12.5px] font-medium hover:bg-emeraldLab-600 disabled:opacity-50 transition-colors duration-150 enabled:active:scale-[0.96]"
+                      >
+                        添加
+                      </button>
+                    </form>
+                  )}
                 </div>
 
                 {/* 过敏原 */}
                 <div className="space-y-2.5">
-                  <h4 className="text-sm font-semibold text-[#0F1916]">
+                  <h4 className="text-[14px] font-semibold text-[var(--ink-primary)]">
                     过敏原禁忌
                   </h4>
                   <div className="flex flex-wrap gap-2">
@@ -294,12 +400,13 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                         <button
                           key={al}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => void toggleAllergen(al)}
                           className={cn(
-                            'rounded-xl px-3 py-1.5 text-xs font-medium border transition-all',
+                            'rounded-[4px] px-3 py-1.5 text-[12px] font-medium border transition-colors duration-150',
                             active
-                              ? 'bg-[#D92D20] text-white border-[#D92D20]'
-                              : 'bg-white text-[#465650] border-black/10 hover:border-rose-300'
+                              ? 'bg-risk-danger text-white border-risk-danger'
+                              : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-hairline)] hover:border-risk-danger hover:text-risk-danger'
                           )}
                         >
                           {active ? '✕ ' : '+ '}
@@ -307,38 +414,95 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                         </button>
                       );
                     })}
+
+                    {/* 已添加的自定义过敏原标签 */}
+                    {activeProfile.allergens
+                      .filter((al) => !ALLERGEN_OPTIONS.includes(al))
+                      .map((al) => (
+                        <button
+                          key={al}
+                          type="button"
+                          aria-pressed={true}
+                          title="点击移除该自定义过敏原"
+                          onClick={() => void toggleAllergen(al)}
+                          className="rounded-[4px] px-3 py-1.5 text-[12px] font-medium border bg-risk-danger text-white border-risk-danger hover:bg-[#B42318] transition-colors duration-150"
+                        >
+                          ✕ {al}
+                        </button>
+                      ))}
+
+                    <button
+                      type="button"
+                      aria-expanded={showCustomAllergen}
+                      onClick={() => setShowCustomAllergen((prev) => !prev)}
+                      className={cn(
+                        'rounded-[4px] px-3 py-1.5 text-[12px] font-medium border transition-colors duration-150',
+                        showCustomAllergen
+                          ? 'bg-[#0B1210] text-[#F6F5F0] border-[#0B1210]'
+                          : 'border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 text-[var(--ink-primary)] hover:border-risk-danger hover:text-risk-danger'
+                      )}
+                    >
+                      {showCustomAllergen ? '收起其他' : '+ 其他'}
+                    </button>
                   </div>
+
+                  {showCustomAllergen && (
+                    <form
+                      onSubmit={(e) => void handleAddCustomAllergen(e)}
+                      className="flex items-center gap-2 pt-1"
+                    >
+                      <label htmlFor="custom-allergen-input" className="sr-only">
+                        输入自定义过敏原
+                      </label>
+                      <input
+                        id="custom-allergen-input"
+                        type="text"
+                        maxLength={64}
+                        placeholder="自定义过敏原（如：芒果、芝麻、鸡蛋、小麦、大豆）"
+                        value={customAllergenInput}
+                        onChange={(e) => setCustomAllergenInput(e.target.value)}
+                        className="flex-1 min-w-0 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[12.5px] text-[var(--ink-primary)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={activeProfile.allergens.length >= 12}
+                        className="shrink-0 h-9 px-3.5 rounded-[4px] bg-risk-danger text-white text-[12.5px] font-medium hover:bg-[#B42318] disabled:opacity-50 transition-colors duration-150 enabled:active:scale-[0.96]"
+                      >
+                        添加
+                      </button>
+                    </form>
+                  )}
                 </div>
 
                 {/* 常备药箱 */}
-                <div className="rounded-2xl bg-amber-50/70 border border-amber-200/90 p-4 space-y-3.5">
+                <div className="rounded-[4px] bg-risk-cautionBg/60 border border-risk-caution/45 p-4 space-y-3.5">
                   <div className="flex items-center gap-2">
-                    <Pill className="h-4 w-4 text-amber-700 shrink-0" />
-                    <h4 className="text-sm font-bold text-[#0F1916]">
+                    <Pill className="h-4 w-4 text-risk-caution shrink-0" />
+                    <h4 className="text-[14px] font-bold text-[var(--ink-primary)]">
                       常备药箱（当前在服药物）
                     </h4>
                   </div>
-                  <p className="text-xs text-[#5E4A24] leading-relaxed">
+                  <p className="text-[12px] text-[#6B4510] leading-[1.55]">
                     添加后，在检测食品或新购药品时会自动比对是否存在药物或食药冲突。
                   </p>
 
                   {activeProfile.medications.length === 0 ? (
-                    <p className="rounded-xl bg-white/80 px-3 py-2.5 text-xs text-[#667771] border border-dashed border-amber-300">
-                      当前暂无在服药，可点击下方快速添加或手动输入。
+                    <p className="rounded-[3px] bg-[var(--bg-surface)] px-3 py-2.5 text-[12px] text-[var(--ink-secondary)] border border-[var(--border-hairline)]">
+                      当前暂无在服药，可点击下方常用药快捷加入或手动录入。
                     </p>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="divide-y divide-risk-caution/25 border border-risk-caution/35 rounded-[3px] bg-[var(--bg-surface)]">
                       {activeProfile.medications.map((med) => (
                         <div
                           key={med.id}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-white px-3.5 py-2.5 border border-amber-200/80"
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5"
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#0F1916] break-words">
+                            <p className="text-[13px] font-semibold text-[var(--ink-primary)] break-words">
                               {med.brandName}
                             </p>
-                            <p className="text-[11px] text-[#5B6B65]">
-                              主要成分：{med.activeIngredients.join('、')} · {med.dosageNote}
+                            <p className="text-[11px] text-[var(--ink-secondary)]">
+                              主要成分：{med.activeIngredients.join('、')}（{med.dosageNote}）
                             </p>
                           </div>
                           <button
@@ -346,7 +510,8 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                             onClick={() =>
                               void removeMedicationFromProfile(activeProfile.id, med.id)
                             }
-                            className="shrink-0 rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
+                            className="shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-[3px] text-risk-danger hover:bg-risk-dangerBg transition-colors duration-150"
+                            aria-label={`从药箱移出 ${med.brandName}`}
                             title="移出药箱"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -357,9 +522,9 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   )}
 
                   {/* 常用药快速添加 */}
-                  <div className="pt-1">
-                    <p className="text-[11px] font-medium text-[#5E4A24] mb-1.5">
-                      快速添加常用药：
+                  <div>
+                    <p className="text-[12px] font-medium text-[#6B4510] mb-1.5">
+                      常用药一键录入
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_MED_PRESETS.map((preset) => (
@@ -367,10 +532,10 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                           key={preset.brandName}
                           type="button"
                           onClick={() => void handleQuickAddMed(preset)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-white border border-amber-300/80 px-2.5 py-1 text-[11px] font-medium text-[#4A3512] hover:bg-amber-100/70 transition-colors"
+                          className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--bg-surface)] border border-risk-caution/45 px-2.5 py-1 text-[12px] font-medium text-[#6B4510] hover:bg-risk-cautionBg transition-colors duration-150"
                         >
                           <Plus className="h-3 w-3 shrink-0" />
-                          {preset.brandName.split('（')[0]}
+                          <span>{preset.brandName.split('（')[0]}</span>
                         </button>
                       ))}
                     </div>
@@ -381,23 +546,31 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                     onSubmit={handleAddCustomMed}
                     className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1"
                   >
+                    <label htmlFor="custom-med-name" className="sr-only">
+                      药品名称
+                    </label>
                     <input
+                      id="custom-med-name"
                       type="text"
                       placeholder="药品名称（如：布洛芬）"
                       value={customMedName}
                       onChange={(e) => setCustomMedName(e.target.value)}
-                      className="sm:col-span-5 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emeraldLab-600"
+                      className="sm:col-span-5 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]"
                     />
+                    <label htmlFor="custom-med-active" className="sr-only">
+                      有效成分
+                    </label>
                     <input
+                      id="custom-med-active"
                       type="text"
                       placeholder="有效成分（可选）"
                       value={customMedActive}
                       onChange={(e) => setCustomMedActive(e.target.value)}
-                      className="sm:col-span-5 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emeraldLab-600"
+                      className="sm:col-span-5 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]"
                     />
                     <button
                       type="submit"
-                      className="sm:col-span-2 rounded-xl bg-[#0F1916] text-white text-xs font-semibold py-2 hover:bg-emeraldLab-700"
+                      className="sm:col-span-2 h-9 rounded-[4px] bg-[#0B1210] text-[#F6F5F0] text-[13px] font-medium hover:bg-emeraldLab-700 transition-colors duration-150 enabled:active:scale-[0.96]"
                     >
                       添加
                     </button>
@@ -406,35 +579,43 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
               </>
             )}
 
-            {/* 新增家庭成员 */}
+            {/* 新增人群档案 */}
             <form
               onSubmit={handleCreateProfile}
-              className="rounded-2xl bg-alabaster border border-black/10 p-4 space-y-3"
+              className="rounded-[4px] bg-[var(--bg-canvas)] border border-[var(--border-hairline)] p-4 space-y-3"
             >
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#0F1916]">
+              <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--ink-primary)]">
                 <UserPlus className="h-4 w-4 text-emeraldLab-700 shrink-0" />
-                <span>新增家庭成员</span>
+                <span>新增人群档案</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <label htmlFor="new-member-name" className="sr-only">
+                  人群称呼
+                </label>
                 <input
+                  id="new-member-name"
                   type="text"
-                  placeholder="称呼（如：妈妈 / 爸爸）"
+                  placeholder="称呼（如：控糖青年 / 孕期女性 / 慢病老人）"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  className="sm:col-span-6 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emeraldLab-600"
+                  className="sm:col-span-6 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]"
                 />
+                <label htmlFor="new-member-age" className="sr-only">
+                  年龄
+                </label>
                 <input
+                  id="new-member-age"
                   type="number"
                   min={1}
                   max={110}
                   placeholder="年龄"
                   value={newAge}
                   onChange={(e) => setNewAge(e.target.value)}
-                  className="sm:col-span-3 rounded-xl border border-black/15 bg-white px-3 py-2 text-xs font-mono focus:outline-none focus:border-emeraldLab-600"
+                  className="sm:col-span-3 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] font-mono tabular-num text-[var(--ink-primary)]"
                 />
                 <button
                   type="submit"
-                  className="sm:col-span-3 rounded-xl bg-emeraldLab-700 text-white text-xs font-semibold py-2 hover:bg-emeraldLab-600"
+                  className="sm:col-span-3 h-9 rounded-[4px] bg-emeraldLab-700 text-white text-[13px] font-medium hover:bg-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
                 >
                   创建
                 </button>

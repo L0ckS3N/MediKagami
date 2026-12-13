@@ -39,6 +39,11 @@ export function PrivacyRedactionModal({
 
   useEffect(() => {
     drawBaseImage();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imageUrl]);
 
@@ -63,7 +68,7 @@ export function PrivacyRedactionModal({
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.lineWidth = brushSize;
-    ctx.strokeStyle = '#0F1916';
+    ctx.strokeStyle = '#0B1210';
     ctx.lineTo(x + 0.1, y + 0.1);
     ctx.stroke();
     setDrawing(true);
@@ -77,7 +82,7 @@ export function PrivacyRedactionModal({
     if (!canvas || !ctx) return;
     const { x, y } = getCoords(e);
     ctx.lineWidth = brushSize;
-    ctx.strokeStyle = '#0F1916';
+    ctx.strokeStyle = '#0B1210';
     ctx.lineTo(x, y);
     ctx.stroke();
   };
@@ -94,46 +99,58 @@ export function PrivacyRedactionModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-ivory border border-black/15 shadow-2xl">
-        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-black/10">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="redaction-modal-title"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0B1210]/65 backdrop-blur-[2px] p-4"
+    >
+      <div className="overlay-scroll w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-specimen">
+        <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-[var(--border-hairline)]">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs text-emeraldLab-700 font-medium">
+            <div className="inline-flex items-center gap-1.5 text-[12px] text-emeraldLab-700 font-medium">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-              <span>本地隐私保护 · 图片仅留存本机</span>
+              <span>端侧本地脱敏处理（原图绝不落盘云端）</span>
             </div>
-            <h3 className="text-base font-bold text-[#0F1916] mt-0.5">
-              可涂抹遮蔽姓名、病历号或隐私条码
+            <h3
+              id="redaction-modal-title"
+              className="font-serif text-[17px] font-bold text-[var(--ink-primary)] mt-0.5"
+            >
+              涂抹遮蔽姓名、病历号或隐私条码
             </h3>
           </div>
           <button
             type="button"
             aria-label="关闭隐私涂抹"
             onClick={onCancel}
-            className="rounded-xl p-2 hover:bg-black/5 text-[#52625C] shrink-0"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] hover:bg-[var(--bg-canvas)] text-[var(--ink-secondary)] shrink-0 transition-colors duration-150"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 bg-[#121916] flex items-center justify-center max-h-[55vh] overflow-auto">
+        <div className="p-4 sm:p-5 bg-[#0B1210] flex items-center justify-center max-h-[55vh] overflow-auto">
           <canvas
             ref={canvasRef}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="max-w-full max-h-[48vh] rounded-xl cursor-crosshair touch-none shadow-lg border border-white/15"
+            className="max-w-full max-h-[48vh] rounded-[3px] cursor-crosshair touch-none outline outline-1 outline-white/15"
           />
         </div>
 
-        <div className="px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 bg-ivory">
-          <div className="flex flex-wrap items-center gap-3 text-xs text-[#465650]">
-            <span className="inline-flex items-center gap-1 font-medium">
+        <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)] border-t border-[var(--border-hairline)]">
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--ink-secondary)]">
+            <label
+              htmlFor="redaction-brush-range"
+              className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-primary)]"
+            >
               <PaintBucket className="h-3.5 w-3.5 text-emeraldLab-700" />
-              画笔粗细
-            </span>
+              <span>画笔粗细</span>
+            </label>
             <input
+              id="redaction-brush-range"
               type="range"
               min={12}
               max={56}
@@ -144,10 +161,10 @@ export function PrivacyRedactionModal({
             <button
               type="button"
               onClick={drawBaseImage}
-              className="inline-flex items-center gap-1 rounded-lg border border-black/10 bg-white px-2.5 py-1.5 font-medium hover:bg-alabaster"
+              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-surface)] transition-colors duration-150"
             >
               <Eraser className="h-3.5 w-3.5" />
-              重置
+              <span>重置画布</span>
             </button>
           </div>
 
@@ -155,14 +172,14 @@ export function PrivacyRedactionModal({
             <button
               type="button"
               onClick={onCancel}
-              className="rounded-xl px-4 py-2 text-xs font-medium text-[#52625C] hover:bg-black/5"
+              className="h-9 px-4 rounded-[4px] text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150"
             >
               跳过打码
             </button>
             <button
               type="button"
               onClick={handleConfirm}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F1916] px-4 py-2 text-xs font-semibold text-white hover:bg-emeraldLab-700 transition-colors"
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] bg-[#0B1210] text-[13px] font-medium text-[#F6F5F0] hover:bg-emeraldLab-700 transition-[background-color,transform] duration-150 enabled:active:scale-[0.96]"
             >
               <Check className="h-3.5 w-3.5" />
               <span>确认并分析</span>

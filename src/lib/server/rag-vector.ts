@@ -6,7 +6,6 @@ import {
 } from './ai-provider';
 
 declare global {
-  // eslint-disable-next-line no-var
   var __medikagamiDocVectorCache: Map<string, number[]> | undefined;
 }
 

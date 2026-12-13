@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -14,7 +14,6 @@ import {
   RotateCw,
   Share2,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import { RichText } from '@/components/ui/RichText';
 import type { AnalysisResult } from '@/types/medilens';
@@ -39,115 +38,128 @@ export function VerdictHeroCard({
   onRetakeCamera,
   onReuploadImage,
 }: VerdictHeroCardProps) {
+  const prefersReducedMotion = useReducedMotion();
   const meta = getRiskMeta(result.overallRisk);
 
-  // 1. 急症 120 紧急提醒卡
+  // 1. 急症 120 紧急硬拦截板（高对比纯红急救框）
   if (result.emergencyIntercept?.triggered) {
     return (
       <motion.div
-        initial={{ opacity: 0, scale: 0.98 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="rounded-[26px] bg-[#991B1B] text-white p-5 sm:p-7 shadow-2xl border-2 border-rose-300 space-y-5"
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: 'easeOut' }}
+        role="alert"
+        className="rounded-[4px] bg-[#991B1B] text-white border-2 border-[#FEECEB] overflow-hidden"
       >
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="space-y-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">
-              <AlertOctagon className="h-4 w-4 shrink-0" />
-              紧急安全提醒
-            </span>
-            <h3 className="text-xl sm:text-2xl font-bold leading-tight">
-              {result.emergencyIntercept.headline}
-            </h3>
+        <div className="p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="space-y-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-white/40 bg-black/20 text-[12px] font-bold">
+                <AlertOctagon className="h-4 w-4 shrink-0" />
+                <span>急症安全硬拦截</span>
+              </span>
+              <h2 className="font-serif text-[22px] sm:text-[26px] font-bold leading-[1.25]">
+                {result.emergencyIntercept.headline}
+              </h2>
+            </div>
+            <a
+              href="tel:120"
+              className="shrink-0 inline-flex items-center justify-center gap-2 h-11 px-5 rounded-[4px] bg-white text-[15px] font-extrabold text-[#991B1B] hover:bg-[#FEECEB] transition-colors duration-150 active:scale-[0.96]"
+            >
+              <PhoneCall className="h-4 w-4 shrink-0" />
+              <span>立即拨打 120</span>
+            </a>
           </div>
-          <a
-            href="tel:120"
-            className="shrink-0 inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-base font-extrabold text-[#B42318] shadow-lg hover:bg-rose-50 transition-colors"
-          >
-            <PhoneCall className="h-5 w-5 shrink-0" />
-            <span>拨打 120</span>
-          </a>
-        </div>
 
-        <p className="text-sm sm:text-base text-rose-100 leading-relaxed">
-          {result.verdictSummary}
-        </p>
-
-        <div className="rounded-2xl bg-black/25 border border-white/15 p-4 space-y-2">
-          <p className="text-xs font-bold text-amber-200">
-            请立刻执行以下应急处置：
+          <p className="text-[14px] sm:text-[15px] text-[#FEECEB] leading-[1.6] prose-pretty">
+            {result.verdictSummary}
           </p>
-          <ul className="space-y-1.5 text-sm text-white/95">
-            {result.emergencyIntercept.instructions.map((ins, i) => (
-              <li key={ins} className="flex items-start gap-2">
-                <span className="font-mono font-bold text-amber-300 shrink-0">
-                  {i + 1}.
-                </span>
-                <span>{ins}</span>
-              </li>
-            ))}
-          </ul>
+
+          <div className="border-t border-white/25 pt-4 space-y-2">
+            <p className="text-[13px] font-bold text-[#FEF6E4]">
+              请立刻执行以下应急处置：
+            </p>
+            <ol className="space-y-1.5 text-[14px] text-white leading-[1.55]">
+              {result.emergencyIntercept.instructions.map((ins, i) => (
+                <li key={ins} className="flex items-start gap-2.5">
+                  <span className="font-mono tabular-num font-bold text-[#FEF6E4] shrink-0">
+                    {i + 1}.
+                  </span>
+                  <span>{ins}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
         </div>
       </motion.div>
     );
   }
 
-  // 2. 图像质量与领域相关性门控拒答引导卡
+  // 2. 图像质量与领域相关性门控拒答引导板
   if (result.qualityRejection?.rejected) {
     return (
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        className="rounded-[26px] bg-gradient-to-br from-[#FFFBF2] via-white to-[#FEF3D9] border border-[#F3C677] p-5 sm:p-7 shadow-specimen space-y-4"
+        transition={{ duration: 0.25, ease: 'easeOut' }}
+        className="rounded-[4px] bg-[var(--bg-surface)] border border-risk-caution overflow-hidden"
       >
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 px-3 py-1 text-xs font-bold text-white">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            图像质量门控拦截 · 防止误判
-          </span>
-        </div>
+        <div className="h-[3px] w-full bg-risk-caution" />
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-risk-caution bg-risk-cautionBg text-[12px] font-bold text-[#854D0E]">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>图像质量门控拒答</span>
+            </span>
+          </div>
 
-        <div className="space-y-2">
-          <h3 className="text-lg sm:text-xl font-bold text-[#7A4500]">
-            这张图片暂时无法可靠辨认配料或药名
-          </h3>
-          <p className="text-sm text-[#5C4422] leading-relaxed">
-            {result.qualityRejection.reason}
-          </p>
-        </div>
+          <div className="space-y-1.5">
+            <h2 className="font-serif text-[20px] font-bold text-[var(--ink-primary)] leading-[1.3]">
+              {result.mode === 'meal'
+                ? '当前图片无法可靠辨认食物或菜品'
+                : '当前图片无法可靠辨认配料或药名'}
+            </h2>
+            <p className="text-[14px] text-[var(--ink-secondary)] leading-[1.6] prose-pretty">
+              {result.qualityRejection.reason}
+            </p>
+          </div>
 
-        <div className="rounded-2xl bg-white/90 border border-amber-200/90 p-4 space-y-2">
-          <p className="text-xs font-bold text-[#0F1916]">拍摄与使用建议：</p>
-          <ul className="space-y-1.5 text-xs sm:text-[13px] text-[#3B4A45]">
-            {result.qualityRejection.retakeTips.map((tip) => (
-              <li key={tip} className="flex items-start gap-2">
-                <span className="text-amber-600 font-bold shrink-0">•</span>
-                <span>{tip}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+          <div className="border-t border-[var(--border-hairline)] pt-4 space-y-2">
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+              重新拍摄建议
+            </p>
+            <ul className="space-y-1.5 text-[13px] text-[var(--ink-secondary)] leading-[1.55]">
+              {result.qualityRejection.retakeTips.map((tip) => (
+                <li key={tip} className="flex items-start gap-2">
+                  <span className="text-risk-caution font-bold shrink-0">—</span>
+                  <span>{tip}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 pt-1">
-          {onRetakeCamera && (
-            <button
-              type="button"
-              onClick={onRetakeCamera}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F1916] px-4 py-2 text-xs font-semibold text-white hover:bg-emeraldLab-700 transition-colors"
-            >
-              <Camera className="h-3.5 w-3.5" />
-              重新拍照
-            </button>
-          )}
-          {onReuploadImage && (
-            <button
-              type="button"
-              onClick={onReuploadImage}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-black/15 bg-white px-4 py-2 text-xs font-semibold text-[#0F1916] hover:bg-alabaster transition-colors"
-            >
-              <ImagePlus className="h-3.5 w-3.5 text-emeraldLab-700" />
-              重新选择图片
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            {onRetakeCamera && (
+              <button
+                type="button"
+                onClick={onRetakeCamera}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] bg-[#0B1210] text-[13px] font-medium text-[#F6F5F0] hover:bg-emeraldLab-700 transition-[background-color,transform] duration-150 enabled:active:scale-[0.96]"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>重新拍照</span>
+              </button>
+            )}
+            {onReuploadImage && (
+              <button
+                type="button"
+                onClick={onReuploadImage}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150 enabled:active:scale-[0.96]"
+              >
+                <ImagePlus className="h-3.5 w-3.5 text-emeraldLab-700" />
+                <span>重新选择图片</span>
+              </button>
+            )}
+          </div>
         </div>
       </motion.div>
     );
@@ -167,192 +179,226 @@ export function VerdictHeroCard({
   };
 
   const isDanger = result.overallRisk === 'FATAL' || result.overallRisk === 'HIGH';
+  const topBarColor = isDanger
+    ? 'bg-risk-danger'
+    : result.overallRisk === 'CAUTION'
+    ? 'bg-risk-caution'
+    : 'bg-risk-safe';
 
   return (
-    <motion.div
+    <motion.article
       key={`${result.id}-${result.profileId}`}
-      initial={{ opacity: 0, y: 10 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25 }}
-      className={cn(
-        'relative overflow-hidden rounded-[26px] p-5 sm:p-7 border transition-all',
-        isDanger
-          ? 'bg-gradient-to-br from-[#FFF5F5] via-white to-[#FEECEB] border-[#F9C6C2] shadow-specimen'
-          : result.overallRisk === 'CAUTION'
-          ? 'bg-gradient-to-br from-[#FFFBF2] via-white to-[#FEF6E4] border-[#FDE1A8] shadow-specimen'
-          : 'bg-gradient-to-br from-[#F2FCF7] via-white to-[#E7F7F0] border-[#B6E9D3] shadow-specimen'
-      )}
+      transition={{ duration: 0.22, ease: 'easeOut' }}
+      className="rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-strong)] overflow-hidden"
     >
-      {/* 顶部标签行 */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white shadow-sm',
-              meta.solidBg
-            )}
-          >
-            {isDanger ? (
-              <AlertOctagon className="h-4 w-4 shrink-0" />
-            ) : result.overallRisk === 'CAUTION' ? (
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            )}
-            {meta.label}
-          </span>
+      {/* 顶部 3px 临床语义标尺条 */}
+      <div className={cn('h-[3px] w-full', topBarColor)} />
 
-          <span className="rounded-full bg-white/90 border border-black/10 px-3 py-1 text-xs font-medium text-[#2E3C37]">
-            成员：{result.profileSnapshotName}
-          </span>
-
-          {result.deterministicOverrideApplied && isDanger && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/90 border border-rose-300/70 px-2.5 py-1 text-[11px] font-semibold text-rose-800">
-              <ShieldCheck className="h-3 w-3 shrink-0" />
-              确定性红灯硬锁
-            </span>
-          )}
-        </div>
-
-        {/* 安全指数 */}
-        <div className="flex items-center gap-1.5 rounded-2xl bg-white/90 border border-black/10 px-3.5 py-1.5 shrink-0">
-          <span className="text-[11px] text-[#5B6B65]">安全指数</span>
-          <span className={cn('font-mono text-lg sm:text-xl font-extrabold', meta.colorText)}>
-            {result.riskScore}
-          </span>
-          <span className="font-mono text-[10px] text-[#667771]">/100</span>
-        </div>
-      </div>
-
-      {/* 主结论 */}
-      <div className="mt-4">
-        <p className="text-xs text-[#667771] break-words">{result.itemTitle}</p>
-        <h3
-          className={cn(
-            'mt-1 text-lg sm:text-2xl font-bold leading-snug break-words',
-            meta.colorText
-          )}
-        >
-          {result.verdictTitle}
-        </h3>
-        <p className="mt-2.5 text-sm sm:text-[15px] leading-relaxed text-[#2D3D37]">
-          {result.verdictSummary}
-        </p>
-      </div>
-
-      {/* 流式 AI 深度个性化解读卡（富文本渲染 + 命中缓存提示 + 手动重新生成） */}
-      {(result.aiInsight || isStreamingAi) && (
-        <div className="mt-4 rounded-2xl bg-[#0F1916]/[0.04] border border-black/[0.08] p-4 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F1916]">
-              {isStreamingAi ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-emeraldLab-700" />
+      {/* 1. 核心裁决头：PMDA 风险印记 + 巨型安全指数标尺 */}
+      <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-12 gap-5 items-start border-b border-[var(--border-hairline)]">
+        <div className="sm:col-span-8 space-y-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[12px] font-bold text-white',
+                meta.solidBg
+              )}
+            >
+              {isDanger ? (
+                <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
+              ) : result.overallRisk === 'CAUTION' ? (
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <Sparkles className="h-3.5 w-3.5 text-emeraldLab-700" />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span>
-                {isStreamingAi
-                  ? `鏡音正在为「${result.profileSnapshotName}」整理建议…`
-                  : `鏡音为「${result.profileSnapshotName}」定制的解读`}
-              </span>
+              <span>{meta.label}</span>
             </span>
 
-            <div className="flex items-center gap-1.5">
-              {isFromCache && !isStreamingAi && (
-                <span className="rounded-md bg-white border border-black/10 px-2 py-0.5 text-[10px] font-medium text-[#4A5954]">
-                  已缓存 · 未消耗额度
-                </span>
-              )}
-              {!isFromCache && result.runtimeMode === 'live-ai' && (
-                <span className="rounded-md bg-emeraldLab-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-emeraldLab-800">
-                  实时推理
-                </span>
-              )}
-              {onRefreshAi && !isStreamingAi && (
-                <button
-                  type="button"
-                  onClick={onRefreshAi}
-                  title="重新调用 AI 生成最新解读"
-                  className="inline-flex items-center gap-1 rounded-md border border-black/10 bg-white px-2 py-0.5 text-[10px] font-medium text-[#3B4A45] hover:border-emeraldLab-600 hover:text-emeraldLab-700 transition-colors"
-                >
-                  <RotateCw className="h-2.5 w-2.5" />
-                  重新生成
-                </button>
-              )}
+            <span className="px-2.5 py-1 rounded-[3px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[12px] font-medium text-[var(--ink-primary)]">
+              适用人群：{result.profileSnapshotName}
+            </span>
+
+            {result.deterministicOverrideApplied && isDanger && (
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border border-risk-danger bg-risk-dangerBg text-[11px] font-semibold text-[#991B1B]">
+                <ShieldCheck className="h-3 w-3 shrink-0" />
+                <span>红灯确定性硬锁</span>
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-[12px] text-[var(--ink-secondary)] break-words">
+              {result.itemTitle}
+            </p>
+            <h2 className="display-head font-serif text-[22px] sm:text-[26px] font-bold leading-[1.28] text-[var(--ink-primary)]">
+              {result.verdictTitle}
+            </h2>
+            <p className="text-[14px] sm:text-[15px] leading-[1.6] text-[var(--ink-secondary)] prose-pretty">
+              {result.verdictSummary}
+            </p>
+          </div>
+        </div>
+
+        {/* 右侧：等宽大字号安全指数与校准刻条 */}
+        <div className="sm:col-span-4 sm:border-l sm:border-[var(--border-hairline)] sm:pl-5 flex flex-row sm:flex-col justify-between items-baseline sm:items-end gap-3">
+          <div className="sm:text-right">
+            <p className="text-[12px] text-[var(--ink-secondary)]">综合安全指数</p>
+            <div className="mt-1 flex items-baseline sm:justify-end gap-1 font-mono tabular-num">
+              <span
+                className={cn(
+                  'text-[42px] sm:text-[48px] font-semibold leading-none tracking-[-0.03em]',
+                  meta.colorText
+                )}
+              >
+                {result.riskScore}
+              </span>
+              <span className="text-[13px] text-[var(--ink-secondary)]">/100</span>
             </div>
           </div>
-          {result.aiInsight && <RichText text={result.aiInsight} />}
-        </div>
-      )}
 
-      {/* 演示保护模式或访客模式轻量提示 */}
-      {result.runtimeNotice && !isStreamingAi && (
-        <p className="mt-3 text-[11px] text-[#5B6B65] bg-white/70 border border-black/[0.06] rounded-xl px-3 py-2 leading-relaxed">
-          {result.runtimeNotice}
-        </p>
-      )}
-
-      {/* 建议与替代方案 */}
-      <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        <div className="rounded-2xl bg-white/85 border border-black/[0.08] p-4 min-w-0">
-          <p className="text-xs font-bold text-[#0F1916] flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-emeraldLab-600 shrink-0" />
-            安全建议
-          </p>
-          <ul className="mt-2 space-y-1.5 text-xs sm:text-[13px] text-[#3B4A45] leading-relaxed">
-            {result.aiRecommendations.map((rec) => (
-              <li key={rec} className="flex items-start gap-1.5">
-                <span className="text-emeraldLab-600 font-bold shrink-0">•</span>
-                <span>{rec}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="rounded-2xl bg-white/85 border border-black/[0.08] p-4 min-w-0">
-          <p className="text-xs font-bold text-[#0F1916] flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emeraldLab-600 shrink-0" />
-            更优替代方案
-          </p>
-          <ul className="mt-2 space-y-1.5 text-xs sm:text-[13px] text-[#3B4A45] leading-relaxed">
-            {result.saferAlternatives.map((alt) => (
-              <li key={alt} className="flex items-start gap-1.5">
-                <span className="text-emeraldLab-600 font-bold shrink-0">→</span>
-                <span>{alt}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="w-32 sm:w-full space-y-1">
+            <div className="h-1.5 w-full bg-[var(--ink-primary)]/10 rounded-[2px] overflow-hidden">
+              <div
+                className={cn(
+                  'h-full w-full origin-left transition-transform duration-300 ease-out',
+                  topBarColor
+                )}
+                style={{
+                  transform: `scaleX(${Math.max(0.04, Math.min(1, result.riskScore / 100))})`,
+                }}
+              />
+            </div>
+            <div className="flex justify-between font-mono text-[10px] tabular-num text-[var(--ink-secondary)]">
+              <span>0</span>
+              <span>50</span>
+              <span>100</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* 底部操作与声明 */}
-      <div className="mt-5 pt-4 border-t border-black/[0.08] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* 2. 鏡音专属解读、实操建议与平替（平铺细线区，零卡中卡嵌套） */}
+      <div className="p-5 sm:p-6 bg-[var(--bg-canvas)]/55 space-y-3.5 border-b border-[var(--border-hairline)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--ink-primary)]">
+            {isStreamingAi && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-emeraldLab-700 shrink-0" />
+            )}
+            <span>
+              {isStreamingAi
+                ? `鏡音正在为「${result.profileSnapshotName}」整理解读与平替建议…`
+                : result.aiInsight
+                ? `鏡音为「${result.profileSnapshotName}」定制的解读与建议`
+                : `面向「${result.profileSnapshotName}」的规则核验建议与平替`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isFromCache && !isStreamingAi && result.aiInsight && (
+              <span className="px-2 py-0.5 rounded-[3px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[11px] text-[var(--ink-secondary)]">
+                已缓存（未扣额度）
+              </span>
+            )}
+            {!isFromCache && result.runtimeMode === 'live-ai' && result.aiInsight && (
+              <span className="px-2 py-0.5 rounded-[3px] border border-emeraldLab-600/30 bg-emeraldLab-50 text-[11px] font-medium text-emeraldLab-900">
+                实时推理
+              </span>
+            )}
+            {!result.aiInsight && !isStreamingAi && (
+              <span className="px-2 py-0.5 rounded-[3px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[11px] text-[var(--ink-secondary)]">
+                规则引擎即时核验
+              </span>
+            )}
+            {onRefreshAi && !isStreamingAi && (
+              <button
+                type="button"
+                onClick={onRefreshAi}
+                title="重新调用 AI 生成最新解读"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700 transition-colors duration-150 enabled:active:scale-[0.96]"
+              >
+                <RotateCw className="h-3 w-3" />
+                <span>重新生成</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {result.aiInsight ? (
+          <RichText text={result.aiInsight} />
+        ) : isStreamingAi ? (
+          <p className="text-[13px] text-[var(--ink-secondary)] leading-[1.6]">
+            正在结合当前人群健康档案、常备药箱与国标条款整合风险解读、应对建议及同类平替…
+          </p>
+        ) : (
+          <div className="space-y-3.5">
+            <ul className="space-y-1.5 text-[13px] sm:text-[14px] text-[var(--ink-primary)] leading-[1.6]">
+              {result.aiRecommendations.map((rec, idx) => (
+                <li key={`${rec}-${idx}`} className="flex items-start gap-2.5">
+                  <span className="font-mono text-[12px] tabular-num text-emeraldLab-700 font-semibold shrink-0 mt-0.5">
+                    0{idx + 1}
+                  </span>
+                  <span>{rec}</span>
+                </li>
+              ))}
+            </ul>
+
+            {result.saferAlternatives.length > 0 && (
+              <div className="pt-3 border-t border-[var(--border-hairline)] space-y-1.5">
+                <p className="text-[12px] font-semibold text-emeraldLab-900">
+                  同类更优平替参考
+                </p>
+                <ul className="space-y-1 text-[13px] text-[var(--ink-secondary)] leading-[1.6]">
+                  {result.saferAlternatives.map((alt, idx) => (
+                    <li key={`${alt}-${idx}`} className="flex items-start gap-2">
+                      <span className="text-emeraldLab-600 font-semibold shrink-0">
+                        —
+                      </span>
+                      <span>{alt}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {result.runtimeNotice && !isStreamingAi && (
+          <p className="pt-2.5 border-t border-[var(--border-hairline)] text-[12px] text-[var(--ink-secondary)] leading-[1.55]">
+            {result.runtimeNotice}
+          </p>
+        )}
+      </div>
+
+      {/* 3. 底部操作栏与合规声明 */}
+      <div className="px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)]">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={onOpenPoster}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F1916] px-4 py-2 text-xs font-semibold text-white hover:bg-emeraldLab-700 transition-colors"
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] bg-[#0B1210] text-[13px] font-medium text-[#F6F5F0] hover:bg-emeraldLab-700 transition-[background-color,transform] duration-150 enabled:active:scale-[0.96]"
           >
-            <Share2 className="h-3.5 w-3.5 shrink-0" />
-            <span>生成家庭分享长图</span>
+            <Share2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+            <span>生成安全提醒长图</span>
           </button>
 
           {result.canExportSchedule && (
             <button
               type="button"
               onClick={handleExportIcs}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-black/15 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F1916] hover:bg-alabaster transition-colors"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150 enabled:active:scale-[0.96]"
             >
-              <CalendarPlus className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0" />
+              <CalendarPlus className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0" strokeWidth={1.75} />
               <span>导出服药提醒日历</span>
             </button>
           )}
         </div>
 
-        <p className="text-[11px] text-[#667771]">
-          * 基于国标与药品说明书辅助核验，不替代医师诊断
+        <p className="text-[11px] text-[var(--ink-secondary)]">
+          基于现行国标与药品说明书辅助核验，不替代执业医师诊断
         </p>
       </div>
-    </motion.div>
+    </motion.article>
   );
 }

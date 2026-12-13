@@ -6,11 +6,17 @@ import {
   OTC_DRUG_CATALOG,
   normalizeIngredientName,
 } from '@/data/knowledge-base';
+import {
+  getProfileDailyCalorieLimit,
+  mealAnalysisToNutritionFacts,
+  parseCustomMealText,
+} from '@/lib/meal-engine';
 import type {
   AnalysisResult,
   ConflictLink,
   FamilyProfile,
   McpTraceStep,
+  MealAnalysis,
   NutritionFacts,
   ParsedIngredient,
   PresetSample,
@@ -150,6 +156,59 @@ export function evaluateGb2760Additives(params: {
   let highestRisk: RiskLevel = 'SAFE';
   let deterministicOverride = false;
 
+  const cleanAllergens = profileAllergens
+    .map((a) => a.trim())
+    .filter((a) => a.length > 0);
+  const cleanConditions = profileConditions
+    .map((c) => c.trim())
+    .filter((c) => c.length > 0);
+
+  const matchCustomAllergen = (
+    rawText: string,
+    canonicalText: string
+  ): string | null => {
+    const rawLower = rawText.toLowerCase();
+    const canLower = canonicalText.toLowerCase();
+    for (const al of cleanAllergens) {
+      const alNorm = normalizeIngredientName(al);
+      const alLower = al.toLowerCase();
+      const alNormLower = alNorm.toLowerCase();
+      if (
+        alNormLower === canLower ||
+        rawLower.includes(alLower) ||
+        canLower.includes(alLower) ||
+        (alNormLower.length >= 2 &&
+          (rawLower.includes(alNormLower) || canLower.includes(alNormLower)))
+      ) {
+        return al;
+      }
+    }
+    return null;
+  };
+
+  const matchSensitiveCondition = (sensitiveList?: string[]): string[] => {
+    if (!sensitiveList || sensitiveList.length === 0 || cleanConditions.length === 0) {
+      return [];
+    }
+    const hits: string[] = [];
+    for (const userCond of cleanConditions) {
+      const u = userCond.toLowerCase();
+      const matched = sensitiveList.some((ruleCond) => {
+        const r = ruleCond.toLowerCase();
+        if (u === r) return true;
+        // 支持复合自定义健康标签（如“妊娠期糖尿病”命中“孕妇/2型糖尿病”、“高尿酸痛风”命中“痛风”）
+        if (r.length >= 2 && u.includes(r)) return true;
+        if (u.length >= 2 && r.includes(u)) return true;
+        if (r.includes('糖尿') && u.includes('糖尿')) return true;
+        if (r.includes('孕妇') && (u.includes('孕') || u.includes('妊娠'))) return true;
+        if (r.includes('儿童') && (u.includes('童') || u.includes('婴') || u.includes('幼'))) return true;
+        return false;
+      });
+      if (matched) hits.push(userCond);
+    }
+    return hits;
+  };
+
   for (const raw of items) {
     const canonical = normalizeIngredientName(raw);
     const matchedAdditive = GB2760_ADDITIVES_DB.find(
@@ -169,20 +228,13 @@ export function evaluateGb2760Additives(params: {
       let itemRisk: RiskLevel = matchedAdditive.riskLevel;
       let reason = matchedAdditive.shortReason;
 
-      const isAllergenHit =
-        profileAllergens.some(
-          (al) =>
-            normalizeIngredientName(al) === matchedAdditive.canonicalName ||
-            raw.includes(al)
-        ) ||
-        (Boolean(matchedAdditive.isAllergen) &&
-          profileAllergens.some((al) =>
-            matchedAdditive.canonicalName.includes(al)
-          ));
+      const hitAllergen = matchCustomAllergen(raw, matchedAdditive.canonicalName);
+      const isAllergenHit = Boolean(hitAllergen);
+      const matchedConds = matchSensitiveCondition(matchedAdditive.sensitiveConditions);
 
       if (isAllergenHit) {
         itemRisk = 'FATAL';
-        reason = `命中「${profileName}」致命致敏原档案，绝对禁止食用！`;
+        reason = `命中「${profileName}」致命致敏原档案（${hitAllergen}），绝对禁止食用！`;
         deterministicOverride = true;
         const ref: RagReference = {
           code: matchedAdditive.gbCode,
@@ -206,13 +258,9 @@ export function evaluateGb2760Additives(params: {
           actionAdvice: `严禁「${profileName}」接触或食用该食品，购买时请重点排查产线共用痕量提示。`,
           ragRef: ref,
         });
-      } else if (
-        matchedAdditive.sensitiveConditions?.some((c) =>
-          profileConditions.includes(c)
-        )
-      ) {
+      } else if (matchedConds.length > 0) {
         itemRisk = elevateRisk(itemRisk, 'HIGH');
-        reason = `针对「${profileConditions.join('/')}」人群风险升级：${matchedAdditive.shortReason}`;
+        reason = `针对「${matchedConds.join('/')}」人群风险升级：${matchedAdditive.shortReason}`;
       }
 
       if (matchedAdditive.riskLevel === 'FATAL') {
@@ -240,13 +288,48 @@ export function evaluateGb2760Additives(params: {
         ragRef: ref,
       });
     } else {
-      parsedIngredients.push({
-        name: raw,
-        normalizedName: canonical,
-        category: 'main',
-        riskLevel: 'SAFE',
-        shortReason: '常规基础食材配料（未命中高危添加剂或禁用清单）',
-      });
+      const customAllergenHit = matchCustomAllergen(raw, canonical);
+      if (customAllergenHit) {
+        deterministicOverride = true;
+        highestRisk = elevateRisk(highestRisk, 'FATAL');
+        const ref: RagReference = {
+          code: 'GB 7718-2011 · 致敏物质标示',
+          title: `自定义致敏原硬拦截：${customAllergenHit}`,
+          category: 'additive',
+          riskLevel: 'FATAL',
+          excerpt: `当前人群健康档案已登记「${customAllergenHit}」为致敏原禁忌；检出配料「${raw}」直接命中该致敏源，存在急性过敏风险，必须严格回避。`,
+          rrfScore: 0.99,
+        };
+        ragRefs.push(ref);
+        allergenConflicts.push({
+          id: `allergen-custom-${customAllergenHit}-${canonical}`,
+          type: 'allergen-profile',
+          sourceNode: itemTitle,
+          targetNode: `${profileName} · 自定义过敏原`,
+          sharedOrTriggerIngredient: `${raw}（命中：${customAllergenHit}）`,
+          severity: 'FATAL',
+          headline: `致命过敏原命中：${customAllergenHit}`,
+          mechanism: `配料「${raw}」直接命中「${profileName}」登记的自定义过敏原「${customAllergenHit}」，可能诱发皮疹、腹痛甚至急性过敏休克。`,
+          actionAdvice: `严禁「${profileName}」食用含「${customAllergenHit}」的食品，选购前请逐条核对配料表与产线致敏提示。`,
+          ragRef: ref,
+        });
+        parsedIngredients.push({
+          name: raw,
+          normalizedName: canonical,
+          category: 'allergen',
+          riskLevel: 'FATAL',
+          shortReason: `命中「${profileName}」自定义致敏原（${customAllergenHit}），绝对禁止食用！`,
+          ragRef: ref,
+        });
+      } else {
+        parsedIngredients.push({
+          name: raw,
+          normalizedName: canonical,
+          category: 'main',
+          riskLevel: 'SAFE',
+          shortReason: '常规基础食材配料（未命中高危添加剂或禁用清单）',
+        });
+      }
     }
   }
 
@@ -451,6 +534,421 @@ export function calculateNutritionNrv(params: {
   return { highestRisk, metrics };
 }
 
+type NrvMetricItem = NonNullable<AnalysisResult['nrvMetrics']>[number];
+
+function buildContextSafetyRecommendations(params: {
+  mode: ScanMode;
+  overallRisk: RiskLevel;
+  itemTitle: string;
+  profile: FamilyProfile;
+  conflicts: ConflictLink[];
+  parsedIngredients: ParsedIngredient[];
+  flaggedNames: string[];
+  mealAnalysis?: MealAnalysis;
+  sugarMetric?: NrvMetricItem;
+  sodiumMetric?: NrvMetricItem;
+  fatMetric?: NrvMetricItem;
+  energyMetric?: NrvMetricItem;
+}): string[] {
+  const {
+    mode,
+    overallRisk,
+    profile,
+    conflicts,
+    parsedIngredients,
+    flaggedNames,
+    mealAnalysis,
+    sugarMetric,
+    sodiumMetric,
+    fatMetric,
+    energyMetric,
+  } = params;
+
+  const recs: string[] = [];
+  const pushUnique = (text: string) => {
+    if (text && !recs.includes(text)) recs.push(text);
+  };
+
+  // 1. 优先保留高危冲突的明确处置建议
+  for (const c of conflicts) {
+    pushUnique(c.actionAdvice);
+  }
+
+  // 1.5 餐食模式专属膳食与控卡建议
+  if (mode === 'meal' && mealAnalysis) {
+    const dailyKcalLimit = getProfileDailyCalorieLimit(profile);
+    const mealKcalPct = Math.round(
+      (mealAnalysis.totalCaloriesKcal / dailyKcalLimit) * 100
+    );
+    if (mealKcalPct >= 42) {
+      pushUnique(
+        `本餐估算热量约 ${mealAnalysis.totalCaloriesKcal} kcal（占「${profile.name}」全天参考 ${dailyKcalLimit} kcal 的 ${mealKcalPct}%），建议主食减量 1/3 并少淋酱汁，下一餐以清淡高蛋白蔬菜为主平衡全天热量。`
+      );
+    } else if (overallRisk === 'SAFE') {
+      pushUnique(
+        `本餐估算约 ${mealAnalysis.totalCaloriesKcal} kcal（占全天参考 ${mealKcalPct}%），蛋白质 ${mealAnalysis.totalProteinG}g、膳食纤维 ${mealAnalysis.totalFiberG}g，结构较为均衡，按「先蔬菜、再蛋白、后主食」顺序进食更稳血糖。`
+      );
+    }
+
+    if (
+      mealAnalysis.items.some((i) => i.giLevel === 'high') &&
+      (profile.conditions.some((c) => c.includes('糖') || c.includes('减脂')) ||
+        mealAnalysis.totalFiberG < 5)
+    ) {
+      pushUnique(
+        '本餐含精制高 GI 主食或饮品，建议先吃绿叶蔬菜与肉蛋垫底，再吃主食，并餐后散步 15~20 分钟平缓餐后血糖。'
+      );
+    }
+
+    if (mealAnalysis.totalSodiumMg >= profile.dailyLimits.sodiumMg * 0.5) {
+      pushUnique(
+        `本餐估算钠约 ${mealAnalysis.totalSodiumMg}mg（已达每日上限 ${profile.dailyLimits.sodiumMg}mg 的 ${Math.round(
+          (mealAnalysis.totalSodiumMg / profile.dailyLimits.sodiumMg) * 100
+        )}%），建议夹菜沥去盘底油汤、不喝浓汤，并增加饮水促进代谢。`
+      );
+    }
+
+    if (mealAnalysis.totalProteinG < 18) {
+      pushUnique(
+        `本餐蛋白质偏低（约 ${mealAnalysis.totalProteinG}g），下一餐建议补充 1 个水煮蛋、手掌大小鱼虾/瘦肉或无糖豆浆以提升饱腹感。`
+      );
+    }
+  }
+
+  // 2. 结合实际偏高的营养指标给出针对性建议
+  if (mode !== 'meal') {
+    if (sugarMetric && sugarMetric.percent >= 50) {
+      pushUnique(
+        `单份游离糖已达「${profile.name}」每日上限的 ${sugarMetric.percent}%（${sugarMetric.value}g/${sugarMetric.limit}g），建议减半份量并相应减少当日甜食或精制主食。`
+      );
+    }
+    if (sodiumMetric && sodiumMetric.percent >= 40) {
+      pushUnique(
+        `单份钠含量占「${profile.name}」每日上限的 ${sodiumMetric.percent}%（${sodiumMetric.value}mg/${sodiumMetric.limit}mg），食用后注意多喝温水并减少当日菜肴用盐。`
+      );
+    }
+    if (fatMetric && fatMetric.percent >= 35) {
+      pushUnique(
+        `单份总脂肪占「${profile.name}」每日上限的 ${fatMetric.percent}%（${fatMetric.value}g/${fatMetric.limit}g），油脂负担较明显，建议分次浅尝或与他人分享。`
+      );
+    } else if (energyMetric && energyMetric.percent >= 30) {
+      pushUnique(
+        `单份能量已占每日参考值的 ${energyMetric.percent}%，热量密度偏高，建议按份量称取避免整袋一次性吃完。`
+      );
+    }
+  } else {
+    if (fatMetric && fatMetric.percent >= 55) {
+      pushUnique(
+        `本餐总脂肪约 ${fatMetric.value}g（占「${profile.name}」全天上限的 ${fatMetric.percent}%），建议去皮、少吃肥肉与油炸面衣，或将当日其余餐次改为清蒸水煮。`
+      );
+    }
+    if (sugarMetric && sugarMetric.percent >= 60) {
+      pushUnique(
+        `本餐游离糖约 ${sugarMetric.value}g（占每日上限 ${sugarMetric.percent}%），建议避开甜口酱汁与含糖配饮，搭配无糖茶水或白开水。`
+      );
+    }
+  }
+
+  // 3. 结合实际检出的具体留意/高危添加剂给出精准提醒
+  const normalizedSet = new Set(parsedIngredients.map((i) => i.normalizedName));
+  if (normalizedSet.has('脱氢乙酸钠')) {
+    pushUnique(
+      '选购面包/糕点时优先查看生产日期与配料表，认准执行 GB 2760-2024 新国标、不含脱氢乙酸钠的短保产品。'
+    );
+  }
+  if (
+    normalizedSet.has('特丁基对苯二酚') ||
+    normalizedSet.has('丁基羟基茴香醚') ||
+    normalizedSet.has('二丁基羟基甲苯')
+  ) {
+    pushUnique(
+      '检出合成油脂抗氧化剂（常见于油炸/膨化高脂零食），合规限量内可用但不宜高频整袋食用，建议拆袋后分次浅尝并密封防氧化。'
+    );
+  }
+  if (
+    normalizedSet.has('阿斯巴甜') ||
+    normalizedSet.has('阿斯巴甜安赛蜜盐')
+  ) {
+    pushUnique(
+      '含阿斯巴甜（按国标须标注“含苯丙氨酸”，苯丙酮尿症患者禁用），控糖减脂人群亦建议控制代糖调味零食频次。'
+    );
+  } else if (
+    normalizedSet.has('乙酰磺胺酸钾') ||
+    normalizedSet.has('甜蜜素') ||
+    normalizedSet.has('糖精钠')
+  ) {
+    pushUnique(
+      '含人工合成甜味剂，虽不直接升高血糖但易维持嗜甜偏好，建议减少高频摄入并优先选择天然原型食物。'
+    );
+  }
+  if (normalizedSet.has('植脂末（含反式脂肪酸风险）')) {
+    pushUnique(
+      '配料含植脂末/氢化植物油或起酥油类精制油脂，建议减少食用频次，关注包装营养成分表中的脂肪与反式脂肪标注。'
+    );
+  }
+  if (normalizedSet.has('亚硝酸钠')) {
+    pushUnique(
+      '腌腊及加工肉制品含亚硝酸钠与较高钠盐，建议降低食用频次，食用时搭配富含维生素 C 的新鲜蔬果。'
+    );
+  }
+  if (normalizedSet.has('硫酸铝钾')) {
+    pushUnique(
+      '检出含铝膨松剂（明矾），儿童与慢病人群应尽量避开，选购油条、粉条及糕点时认准“无铝”标识。'
+    );
+  }
+
+  // 4. 若仍无具体条目，严格按风险等级给出一致的兜底建议（绝不在非 SAFE 时输出绿灯夸奖！）
+  if (recs.length === 0) {
+    if (overallRisk === 'SAFE') {
+      if (mode === 'drug') {
+        pushUnique(
+          `当前未检出与「${profile.name}」在服药箱的已知冲突，请严格按药品说明书剂量与频次规范服用。`
+        );
+      } else {
+        pushUnique(
+          `配料结构相对简洁，未命中「${profile.name}」高危禁忌，日常按常规份量均衡食用并注意保质期与妥善保存即可。`
+        );
+      }
+    } else if (flaggedNames.length > 0) {
+      pushUnique(
+        `检出「${flaggedNames.slice(0, 3).join('、')}」等需留意成分，建议「${profile.name}」控制单次份量与食用频次，并核对包装每份营养标签。`
+      );
+    } else if (mode === 'drug') {
+      pushUnique(
+        `请核对药品通用名、有效成分与「${profile.name}」当前在服药清单，避免同类成分重复叠加，必要时咨询执业药师。`
+      );
+    } else {
+      pushUnique(
+        `对「${profile.name}」存在一定油盐糖或添加剂负担，建议减少单次食用份量，避免作为日常高频主食或零食。`
+      );
+    }
+  }
+
+  return recs.slice(0, 3);
+}
+
+type FoodCategory =
+  | 'chips_snack'
+  | 'processed_meat'
+  | 'instant_condiment'
+  | 'bakery'
+  | 'beverage'
+  | 'candy_preserve'
+  | 'general';
+
+function inferFoodCategory(
+  itemTitle: string,
+  itemSubtitle: string,
+  extractedItems: string[]
+): FoodCategory {
+  const titleText = `${itemTitle} ${itemSubtitle}`.toLowerCase();
+  const itemsText = extractedItems.join(' ').toLowerCase();
+
+  const matchCategory = (text: string): FoodCategory | null => {
+    if (
+      /(薯片|薯条|膨化|锅巴|玉米片|虾条|辣条|米饼|仙贝|雪饼|爆米花|脆片|脆角|洋芋|马铃薯粉|油炸零食)/.test(
+        text
+      )
+    ) {
+      return 'chips_snack';
+    }
+    if (
+      /(火腿|香肠|腊肉|培根|肉丸|午餐肉|肉脯|牛肉干|肉松|鸭脖|鸡爪|凤爪|熏肉|卤蛋)/.test(
+        text
+      )
+    ) {
+      return 'processed_meat';
+    }
+    if (
+      /(方便面|泡面|拌面|拉面|米线|螺蛳粉|酸辣粉|调料|酱油|蚝油|辣椒油|辣椒红油|豆瓣酱|低钠盐|食用盐|咸菜|榨菜|底料)/.test(
+        text
+      )
+    ) {
+      return 'instant_condiment';
+    }
+    if (
+      /(蛋黄派|派|面包|糕点|蛋糕|饼干|吐司|月饼|威化|曲奇|蛋卷|沙琪玛|油条|桃酥|麻花|华夫|泡芙|铜锣烧|凤梨酥)/.test(
+        text
+      )
+    ) {
+      return 'bakery';
+    }
+    if (
+      /(气泡饮|饮料|奶茶|乳茶|果汁|汽水|可乐|雪碧|咖啡|西柚|葡萄柚|波波|拿铁|苏打水|燕麦奶|牛奶|酸奶|豆浆|凉茶|能量饮|茶饮|矿泉水)/.test(
+        text
+      )
+    ) {
+      return 'beverage';
+    }
+    if (
+      /(糖果|软糖|硬糖|棒棒糖|巧克力|果冻|话梅|蜜饯|果脯|甘草|山楂|雪糕|冰淇淋|奶糖|布丁)/.test(
+        text
+      )
+    ) {
+      return 'candy_preserve';
+    }
+    return null;
+  };
+
+  // 先基于品名精准识别，避免膨化零食配料里出现“白砂糖/食用盐/饮用水”导致误归类为饮品
+  const byTitle = matchCategory(titleText);
+  if (byTitle) return byTitle;
+
+  // 若用户仅粘贴了纯配料表而无品名，再依据特征配料线索推断
+  if (/(特丁基对苯二酚|tbhq|马铃薯|膨化)/.test(itemsText)) return 'chips_snack';
+  if (/(亚硝酸钠|亚硝酸盐)/.test(itemsText)) return 'processed_meat';
+  if (/(脱氢乙酸钠|脱氢乙酸|硫酸铝钾|明矾|小麦粉)/.test(itemsText)) return 'bakery';
+  if (/(西柚浓缩汁|西柚|葡萄柚|碳酸水|黑糖糖浆|浓缩汁)/.test(itemsText)) {
+    return 'beverage';
+  }
+  if (/(低钠盐|氯化钾|辣椒粉|酵母抽提物)/.test(itemsText)) return 'instant_condiment';
+  if (/(甘草|柠檬黄|二氧化钛|钛白粉)/.test(itemsText)) return 'candy_preserve';
+
+  return 'general';
+}
+
+function buildContextAwareAlternatives(params: {
+  mode: ScanMode;
+  overallRisk: RiskLevel;
+  itemTitle: string;
+  itemSubtitle: string;
+  extractedItems: string[];
+  parsedIngredients: ParsedIngredient[];
+  conflicts: ConflictLink[];
+  mealAnalysis?: MealAnalysis;
+  profile: FamilyProfile;
+}): string[] {
+  const {
+    mode,
+    overallRisk,
+    itemTitle,
+    itemSubtitle,
+    extractedItems,
+    parsedIngredients,
+    conflicts,
+    profile,
+  } = params;
+
+  if (mode === 'drug') {
+    const alts: string[] = [];
+    const joined = `${itemTitle} ${extractedItems.join(' ')} ${conflicts
+      .map((c) => `${c.headline} ${c.sharedOrTriggerIngredient}`)
+      .join(' ')}`;
+
+    if (/(对乙酰氨基酚|扑热息痛|感冒灵|泰诺|感康|快克|白加黑|氯苯那敏)/.test(joined)) {
+      alts.push(
+        '感冒退热优先选用单一成分对乙酰氨基酚或布洛芬（二选一），切勿叠吃多种复方感冒药'
+      );
+    }
+    if (/(头孢|甲硝唑|替硝唑|双硫仑|藿香正气水|十滴水|酒精|乙醇)/.test(joined)) {
+      alts.push(
+        '服用头孢或甲硝唑期间如需解暑，请认准药盒标明“不含乙醇”的藿香正气软胶囊/口服液，并停药 7 日内严格禁酒'
+      );
+    }
+    if (/(氯吡格雷|波立维|奥美拉唑|耐信)/.test(joined)) {
+      alts.push(
+        '服用氯吡格雷需要护胃时，请咨询医师换用对 CYP2C19 影响极小的「泮托拉唑」或「雷贝拉唑」'
+      );
+    }
+    if (/(华法林|阿司匹林).*(布洛芬|双氯芬酸|塞来昔布)|(布洛芬|双氯芬酸).*(阿司匹林|华法林)/.test(joined)) {
+      alts.push(
+        '长期服阿司匹林或华法林人群发热止痛切勿自行加服布洛芬等 NSAIDs，请先咨询医师评估安全替代方案'
+      );
+    }
+    if (alts.length === 0) {
+      if (overallRisk === 'SAFE') {
+        alts.push(
+          '当前未检出已知多药禁忌，建议将常备药同步登记至常备药箱，新购 OTC 药品前一键扫码复核'
+        );
+      } else {
+        alts.push(
+          '优先在执业药师或主治医师指导下调整为无代谢酶冲突、无成分重复的替代方案'
+        );
+        alts.push(
+          '可将当前方案导入手机服药提醒日历，必要错峰药品严格间隔 2 小时以上服用'
+        );
+      }
+    }
+    return alts.slice(0, 2);
+  }
+
+  if (overallRisk === 'SAFE') {
+    return [
+      '当前配料表现良好，日常可搭配新鲜蔬果、全谷物或无糖优质蛋白保持饮食均衡',
+    ];
+  }
+
+  if (mode === 'meal') {
+    const isHighFatOrSodium =
+      (params.mealAnalysis?.macroRatios.fatPct ?? 0) >= 38 ||
+      (params.mealAnalysis?.totalSodiumMg ?? 0) >= 900;
+    if (isHighFatOrSodium) {
+      return [
+        '同场景低油低钠替换：白灼/清蒸鱼虾或嫩煎鸡胸肉替代红烧/油炸主菜，预计单餐可减少 220~320 kcal 与 50% 以上钠盐',
+        '主食与配菜优化：将一半白米饭替换为杂粮糙米或蒸玉米，搭配一拳头白灼绿叶菜，酱汁另放少淋汤汁',
+      ];
+    }
+    return [
+      '优质搭配延续：保持「半盘蔬菜 + 一掌心瘦肉/鱼蛋 + 一拳头全谷杂粮」餐盘比例，优先选用油醋汁或清蒸少油做法',
+      `可结合「${profile.name}」今日热量打卡余量，在两餐间按需加一份无糖酸奶或低 GI 蓝莓/苹果`,
+    ];
+  }
+
+  const category = inferFoodCategory(itemTitle, itemSubtitle, extractedItems);
+  const hasGrapefruitOrCypMed =
+    /(西柚|葡萄柚)/.test(`${itemTitle} ${extractedItems.join(' ')}`) ||
+    profile.medications.some((m) =>
+      /(氨氯地平|硝苯地平|辛伐他汀|他汀|秋水仙碱)/.test(
+        `${m.brandName} ${m.activeIngredients.join(' ')}`
+      )
+    );
+  const hasDehydroacetate = parsedIngredients.some(
+    (i) => i.normalizedName === '脱氢乙酸钠'
+  );
+
+  switch (category) {
+    case 'chips_snack':
+      return [
+        '非油炸烘焙果蔬脆片 / 原味低盐烤海苔 / 低温烘烤鹰嘴豆脆（油脂与钠负担更低、无 TBHQ 等合成油脂抗氧化剂）',
+        '原味无盐混合坚果（每日约 20g）或无添加冻干脆果，兼顾酥脆口感且配料更干净',
+      ];
+    case 'processed_meat':
+      return [
+        '配料表仅含鲜肉与天然香辛料的低钠低温肉制品（无亚硝酸盐与多余磷酸盐）',
+        '清蒸鸡胸肉、家庭少盐卤牛肉、水煮蛋或鲜虾等天然优质蛋白来源',
+      ];
+    case 'instant_condiment':
+      return [
+        '非油炸全麦挂面 / 荞麦面搭配新鲜绿叶菜与清淡高汤，调料包建议减半使用',
+        '多用葱姜蒜、黑胡椒、菌菇粉或柠檬汁自然提鲜，减少高钠酱料与味精依赖',
+      ];
+    case 'bakery':
+      return [
+        hasDehydroacetate
+          ? '配料精简的 7 天短保无脱氢乙酸钠全麦吐司 / 原味无糖苏打饼干（认准 GB 2760-2024 新标）'
+          : '配料精简的短保全麦吐司 / 原味无糖苏打饼干（少起酥油、少人工甜味剂与色素）',
+        '蒸红薯、即食纯燕麦片或无糖纯酸奶配新鲜水果，饱腹感更佳且控糖友好',
+      ];
+    case 'beverage':
+      return [
+        hasGrapefruitOrCypMed
+          ? '无糖气泡水 / 鲜榨黄瓜青柠水（0 游离糖，且无西柚 CYP3A4 药物交互风险）'
+          : '无糖气泡水 / 现泡纯茶 / 柠檬苏打水（0 游离糖、无植脂末与多余甜味剂）',
+        '0 蔗糖纯牛奶 / 配料干净的零添加有机纯燕麦奶或无糖原味豆浆',
+      ];
+    case 'candy_preserve':
+      return [
+        '新鲜低 GI 水果（蓝莓、草莓、苹果）或无额外加糖的纯冻干水果干',
+        '可可含量 ≥70% 的低糖黑巧克力或无人工色素/无甘草添加的天然小食（注意控量）',
+      ];
+    default:
+      return [
+        '优先选择同品类中配料表更短、以天然原型食材为主且无多余添加剂的清洁标签产品',
+        `结合「${profile.name}」每日限额（糖 ≤${profile.dailyLimits.sugarGrams}g、钠 ≤${profile.dailyLimits.sodiumMg}mg）分次小份食用，搭配蔬果与纯水平衡负担`,
+      ];
+  }
+}
+
 /**
  * 确定性 MCP + 混合 RAG 综合分析引擎
  */
@@ -461,6 +959,7 @@ export function runDeterministicAnalysis(params: {
   extractedItems: string[];
   drugItems?: PresetSample['drugItems'];
   nutrition?: NutritionFacts;
+  mealAnalysis?: MealAnalysis;
   profile: FamilyProfile;
   imagePreviewDataUrl?: string;
   compressionStats?: AnalysisResult['compressionStats'];
@@ -471,11 +970,14 @@ export function runDeterministicAnalysis(params: {
     itemSubtitle,
     extractedItems,
     drugItems,
-    nutrition,
+    mealAnalysis,
     profile,
     imagePreviewDataUrl,
     compressionStats,
   } = params;
+  const nutrition =
+    params.nutrition ??
+    (mealAnalysis ? mealAnalysisToNutritionFacts(mealAnalysis) : undefined);
 
   const conflicts: ConflictLink[] = [];
   const ragMap = new Map<string, RagReference>();
@@ -519,7 +1021,7 @@ export function runDeterministicAnalysis(params: {
   additiveEval.allergenConflicts.forEach((c) => conflicts.push(c));
   additiveEval.ragRefs.forEach((r) => ragMap.set(r.code, r));
 
-  if (mode === 'food') {
+  if (mode === 'food' || mode === 'meal') {
     mcpTrace.push({
       id: 'trace-gb2760',
       stage: 'mcp',
@@ -527,7 +1029,10 @@ export function runDeterministicAnalysis(params: {
       toolName: 'query_gb2760_additive',
       durationMs: 24,
       status: overallRisk === 'HIGH' || overallRisk === 'FATAL' ? 'flagged' : 'done',
-      summary: `基于 GB 2760-2024 新国标完成 ${parsedIngredients.length} 项配料分级与别名归一化`,
+      summary:
+        mode === 'meal'
+          ? `完成餐食涉及的 ${parsedIngredients.length} 项核心食材/调味料过敏原与国标隐患排查`
+          : `基于 GB 2760-2024 新国标完成 ${parsedIngredients.length} 项配料分级与别名归一化`,
       payloadPreview: {
         jsonrpc: '2.0',
         method: 'tools/call',
@@ -543,7 +1048,7 @@ export function runDeterministicAnalysis(params: {
   }
 
   // 2. 食药跨界冲突检测
-  if (mode === 'food' && profile.medications.length > 0) {
+  if ((mode === 'food' || mode === 'meal') && profile.medications.length > 0) {
     const fdEval = evaluateFoodDrugInteractions({
       foodTitle: itemTitle,
       foodIngredients: extractedItems,
@@ -629,7 +1134,7 @@ export function runDeterministicAnalysis(params: {
       summary:
         drugEval.conflicts.length > 0
           ? `完成本次扫描药品与小药箱交叉碰撞，拦截 ${drugEval.conflicts.length} 组高危/致命药物冲突！`
-          : '完成多药活性成分拆解与家庭小药箱比对，未发现已知禁忌冲突',
+          : '完成多药活性成分拆解与常备药箱比对，未发现已知禁忌冲突',
       payloadPreview: {
         jsonrpc: '2.0',
         method: 'tools/call',
@@ -700,10 +1205,29 @@ export function runDeterministicAnalysis(params: {
   });
 
   const sugarMetric = nrvMetrics?.find((m) => m.label === '游离糖');
+  const sodiumMetric = nrvMetrics?.find((m) => m.label === '钠含量');
+  const fatMetric = nrvMetrics?.find((m) => m.label === '总脂肪');
+  const energyMetric = nrvMetrics?.find((m) => m.label === '能量');
+
+  const flaggedIngredients = parsedIngredients.filter(
+    (i) => i.riskLevel !== 'SAFE'
+  );
+  const flaggedNames = Array.from(
+    new Set(flaggedIngredients.map((i) => i.normalizedName))
+  );
+  const elevatedNrvMetrics = (nrvMetrics ?? [])
+    .filter((m) => m.percent >= 35)
+    .sort((a, b) => b.percent - a.percent);
+
   let verdictTitle = `经核验，对「${profile.name}」相对友好`;
   let verdictSummary = `未检出针对「${profile.name}」的已知高危冲突或禁添成分，按常规份量食用即可。`;
 
-  if (overallRisk === 'FATAL') {
+  if (mode === 'meal' && mealAnalysis && overallRisk === 'SAFE') {
+    const dailyKcalLimit = getProfileDailyCalorieLimit(profile);
+    const pct = Math.round((mealAnalysis.totalCaloriesKcal / dailyKcalLimit) * 100);
+    verdictTitle = `约 ${mealAnalysis.totalCaloriesKcal} kcal · 营养均衡，对「${profile.name}」友好`;
+    verdictSummary = `本餐拆解 ${mealAnalysis.items.length} 项食物，占全天参考热量 ${pct}%（碳水 ${mealAnalysis.macroRatios.carbPct}% / 蛋白 ${mealAnalysis.macroRatios.proteinPct}% / 脂肪 ${mealAnalysis.macroRatios.fatPct}%），未命中过敏原与食药禁忌，可直接打卡记录。`;
+  } else if (overallRisk === 'FATAL') {
     verdictTitle = conflicts[0]?.headline || `严禁「${profile.name}」食用/服用！`;
     verdictSummary =
       conflicts[0]?.mechanism ||
@@ -718,49 +1242,74 @@ export function runDeterministicAnalysis(params: {
     } else if (sugarMetric && sugarMetric.percent >= 100) {
       verdictTitle = `单份糖分高达「${profile.name}」全天红线的 ${sugarMetric.percent}%，强烈建议避开`;
       verdictSummary = `单份含糖 ${sugarMetric.value}g，已远超「${profile.name}」每日 ${sugarMetric.limit}g 控糖红线，易引发餐后血糖剧烈波动。`;
+    } else if (sodiumMetric && sodiumMetric.percent >= 100) {
+      verdictTitle = `单份钠含量高达「${profile.name}」全天红线的 ${sodiumMetric.percent}%，强烈建议避开`;
+      verdictSummary = `单份含钠 ${sodiumMetric.value}mg，已超过「${profile.name}」每日 ${sodiumMetric.limit}mg 控钠上限，易增加水钠潴留与血压负担。`;
+    } else if (fatMetric && fatMetric.percent >= 100) {
+      verdictTitle = `单份脂肪含量已达「${profile.name}」全天上限的 ${fatMetric.percent}%，不建议直接食用`;
+      verdictSummary = `单份含脂肪 ${fatMetric.value}g（上限 ${fatMetric.limit}g），油脂与热量密度偏高，建议更换更清爽低脂替代品。`;
     } else {
       verdictTitle = `检出高风险成分，不推荐「${profile.name}」使用`;
       verdictSummary = `配料/活性成分与「${profile.name}」健康档案存在明显冲突，请仔细核对下方高危标注项。`;
     }
   } else if (overallRisk === 'CAUTION') {
-    verdictTitle = `对「${profile.name}」存在中等负担，建议浅尝辄止`;
-    verdictSummary = `未命中致命禁忌，但存在游离糖/添加剂或脂肪负荷（${
-      sugarMetric ? `游离糖占日红线 ${sugarMetric.percent}%` : '请关注配方说明'
-    }），建议减半份量或优先选择无添加平替。`;
+    if (mode === 'meal' && mealAnalysis) {
+      const dailyKcalLimit = getProfileDailyCalorieLimit(profile);
+      const pct = Math.round((mealAnalysis.totalCaloriesKcal / dailyKcalLimit) * 100);
+      verdictTitle = `约 ${mealAnalysis.totalCaloriesKcal} kcal · 对「${profile.name}」偏高油盐/热量，建议控量`;
+      const mealReasonParts = elevatedNrvMetrics
+        .slice(0, 2)
+        .map((m) => `${m.label}占日红线 ${m.percent}%`);
+      verdictSummary = `本餐拆解 ${mealAnalysis.items.length} 项食物，占全天参考热量 ${pct}%${
+        mealReasonParts.length > 0 ? `，其中${mealReasonParts.join('、')}` : ''
+      }。建议调低主食与酱汁摄入，并在下方用份量倍率校准后打卡。`;
+    } else {
+      verdictTitle = `对「${profile.name}」存在中等负担，建议浅尝辄止`;
+      const reasonParts: string[] = [];
+      if (flaggedNames.length > 0) {
+        reasonParts.push(`检出「${flaggedNames.slice(0, 3).join('、')}」等留意成分`);
+      }
+      if (elevatedNrvMetrics.length > 0) {
+        reasonParts.push(
+          elevatedNrvMetrics
+            .slice(0, 2)
+            .map((m) => `${m.label}占日红线 ${m.percent}%`)
+            .join('、')
+        );
+      }
+      verdictSummary =
+        reasonParts.length > 0
+          ? `未命中致命禁忌，但${reasonParts.join('，且')}，建议控制单次份量或优先选择配料更精简的同类平替。`
+          : `未命中致命禁忌，但存在一定添加剂或油盐糖负荷，建议控制单次份量、避免高频食用。`;
+    }
   }
 
-  const aiRecommendations: string[] = [];
-  if (conflicts.length > 0) {
-    conflicts.forEach((c) => aiRecommendations.push(c.actionAdvice));
-  }
-  if (sugarMetric && sugarMetric.percent >= 50) {
-    aiRecommendations.push(
-      `单份游离糖已达「${profile.name}」每日建议上限的 ${sugarMetric.percent}%，如已饮用请相应减少当日精制主食摄入。`
-    );
-  }
-  if (parsedIngredients.some((i) => i.normalizedName === '脱氢乙酸钠')) {
-    aiRecommendations.push(
-      '选购面包/糕点时优先查看生产日期与配料表，认准执行 GB 2760-2024 新国标、不含脱氢乙酸钠的短保产品。'
-    );
-  }
-  if (aiRecommendations.length === 0) {
-    aiRecommendations.push(
-      `配料结构简洁清晰，适合作为「${profile.name}」日常均衡饮食选择，注意密封冷藏与保质期即可。`
-    );
-  }
+  const aiRecommendations = buildContextSafetyRecommendations({
+    mode,
+    overallRisk,
+    itemTitle,
+    profile,
+    conflicts,
+    parsedIngredients,
+    flaggedNames,
+    mealAnalysis,
+    sugarMetric,
+    sodiumMetric,
+    fatMetric,
+    energyMetric,
+  });
 
-  const saferAlternatives =
-    mode === 'drug'
-      ? [
-          '感冒退热仅选用单一成分对乙酰氨基酚或布洛芬（二选一），切勿叠吃多种复方感冒药',
-          '服用头孢期间如需缓解暑湿，请认准药盒标明“不含乙醇”的藿香正气软胶囊/口服液',
-        ]
-      : overallRisk === 'SAFE'
-      ? ['当前配料表现优秀，也可搭配无糖纯酸奶或原味坚果丰富优质蛋白']
-      : [
-          '无糖气泡水 / 鲜榨黄瓜青柠水（0 游离糖、无西柚 CYP3A4 药物交互风险）',
-          '0 蔗糖纯牛奶 / 有机纯燕麦奶 / 7 天短保无脱氢乙酸钠全麦吐司',
-        ];
+  const saferAlternatives = buildContextAwareAlternatives({
+    mode,
+    overallRisk,
+    itemTitle,
+    itemSubtitle,
+    extractedItems,
+    parsedIngredients,
+    conflicts,
+    mealAnalysis,
+    profile,
+  });
 
   const riskScore =
     overallRisk === 'FATAL'
@@ -786,6 +1335,7 @@ export function runDeterministicAnalysis(params: {
     ingredients: parsedIngredients,
     conflicts,
     nutrition,
+    mealAnalysis,
     nrvMetrics,
     aiRecommendations,
     saferAlternatives,
@@ -810,6 +1360,23 @@ export function analyzeCustomTextInput(
 ): AnalysisResult {
   if (detectEmergencyCrisis(rawText)) {
     return buildEmergencyResult(rawText, profile);
+  }
+
+  if (mode === 'meal') {
+    const parsedMeal = parseCustomMealText(rawText);
+    return runDeterministicAnalysis({
+      mode: 'meal',
+      itemTitle: parsedMeal.mealAnalysis.mealTitle,
+      itemSubtitle: imagePreviewDataUrl
+        ? `实拍餐食估算 · 约 ${parsedMeal.mealAnalysis.totalCaloriesKcal} kcal`
+        : `手动餐食拆解 · 约 ${parsedMeal.mealAnalysis.totalCaloriesKcal} kcal（${parsedMeal.mealAnalysis.items.length} 项）`,
+      extractedItems: parsedMeal.extractedItems,
+      nutrition: parsedMeal.nutrition,
+      mealAnalysis: parsedMeal.mealAnalysis,
+      profile,
+      imagePreviewDataUrl,
+      compressionStats,
+    });
   }
 
   const tokens = rawText

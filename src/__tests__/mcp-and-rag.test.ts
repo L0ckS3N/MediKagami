@@ -185,6 +185,35 @@ describe('4. MCP Tool 1: query_gb2760_additive（新国标 + 过敏原 + 非法�
     expect(parsed.highestRisk).toBe('SAFE');
     expect(parsed.deterministicOverride).toBe(false);
   });
+
+  it('自定义过敏原（如芒果）即使不在添加剂库中也能触发 FATAL 硬锁定', async () => {
+    const { parsed } = await callMediKagamiMcpTool<{
+      highestRisk: string;
+      deterministicOverride: boolean;
+      allergenConflicts: Array<{ headline: string }>;
+    }>('query_gb2760_additive', {
+      items: ['饮用水', '鲜榨芒果原浆', '椰果'],
+      profileAllergens: ['芒果'],
+      profileName: '青年',
+    });
+    expect(parsed.highestRisk).toBe('FATAL');
+    expect(parsed.deterministicOverride).toBe(true);
+    expect(parsed.allergenConflicts.length).toBeGreaterThan(0);
+    expect(parsed.allergenConflicts[0].headline).toContain('芒果');
+  });
+
+  it('自定义复合健康状况（如妊娠期糖尿病）可语义匹配糖源规则并升级风险', async () => {
+    const { parsed } = await callMediKagamiMcpTool<{
+      highestRisk: string;
+      ingredients: Array<{ canonical: string; riskLevel: string }>;
+    }>('query_gb2760_additive', {
+      items: ['水', '果葡糖浆'],
+      profileConditions: ['妊娠期糖尿病'],
+      profileName: '青年',
+    });
+    expect(parsed.highestRisk).toBe('HIGH');
+    expect(parsed.ingredients.some((i) => i.canonical === '果葡糖浆' && i.riskLevel === 'HIGH')).toBe(true);
+  });
 });
 
 describe('5. MCP Tool 2: check_drug_interaction（多药叠加与小药箱增量扫雷）', () => {

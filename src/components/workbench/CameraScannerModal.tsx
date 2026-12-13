@@ -2,13 +2,16 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, RefreshCw, VideoOff, X } from 'lucide-react';
+import type { ScanMode } from '@/types/medilens';
 
 interface CameraScannerModalProps {
+  mode?: ScanMode;
   onClose: () => void;
   onCapture: (dataUrl: string) => void;
 }
 
 export function CameraScannerModal({
+  mode = 'food',
   onClose,
   onCapture,
 }: CameraScannerModalProps) {
@@ -36,15 +39,21 @@ export function CameraScannerModal({
         setReady(true);
       }
     } catch {
-      setErrorMsg('未检测到可用摄像头或未授予权限。您可以授予权限，或关闭后直接上传图片、选择常见示例。');
+      setErrorMsg('未检测到可用摄像头或未授予权限。您可以授予权限，或关闭后直接上传图片、选择预置标本。');
     }
   };
 
   useEffect(() => {
     void startCamera();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('keydown', onKeyDown);
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSnap = () => {
@@ -63,40 +72,44 @@ export function CameraScannerModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="camera-modal-title"
       onClick={onClose}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0B1210]/75 backdrop-blur-[2px] p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#0F1815] text-white border border-white/15 shadow-2xl"
+        className="dark-surface overlay-scroll w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-[6px] bg-[#0B1210] text-[#F6F5F0] border border-[rgba(246,245,240,0.2)] shadow-specimen-dark"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-            <span className="text-sm font-semibold text-white">摄像头拍照识别</span>
-          </div>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[rgba(246,245,240,0.14)]">
+          <h3 id="camera-modal-title" className="font-serif text-[16px] font-bold text-[#F6F5F0]">
+            {mode === 'meal' ? '餐盘拍照估算热量' : '光学取景拍照识别'}
+          </h3>
           <button
             type="button"
             aria-label="关闭摄像头取景"
             onClick={onClose}
-            className="rounded-lg p-1.5 hover:bg-white/10 text-white/75"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] hover:bg-[#101C18] text-[rgba(246,245,240,0.75)] transition-colors duration-150"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
         <div className="relative aspect-[4/3] bg-black flex items-center justify-center overflow-hidden">
           {errorMsg ? (
             <div className="p-6 text-center max-w-sm space-y-3">
-              <VideoOff className="h-10 w-10 text-amber-400 mx-auto" />
-              <p className="text-sm text-white/85 leading-relaxed">{errorMsg}</p>
+              <VideoOff className="h-9 w-9 text-[#FCD34D] mx-auto" strokeWidth={1.5} />
+              <p className="text-[14px] text-[rgba(246,245,240,0.85)] leading-[1.6]">
+                {errorMsg}
+              </p>
               <button
                 type="button"
                 onClick={() => void startCamera()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-4 py-2 text-xs font-medium hover:bg-white/20"
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] border border-[rgba(246,245,240,0.25)] bg-[#101C18] text-[13px] font-medium hover:border-emeraldLab-500 transition-colors duration-150"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                重新尝试连接
+                <span>重新连接摄像头</span>
               </button>
             </div>
           ) : (
@@ -107,32 +120,34 @@ export function CameraScannerModal({
                 muted
                 className="h-full w-full object-cover"
               />
-              <div className="pointer-events-none absolute inset-6 border border-white/20 rounded-2xl">
-                <div className="absolute -top-px -left-px h-6 w-6 border-t-2 border-l-2 border-emerald-400 rounded-tl-lg" />
-                <div className="absolute -top-px -right-px h-6 w-6 border-t-2 border-r-2 border-emerald-400 rounded-tr-lg" />
-                <div className="absolute -bottom-px -left-px h-6 w-6 border-b-2 border-l-2 border-emerald-400 rounded-bl-lg" />
-                <div className="absolute -bottom-px -right-px h-6 w-6 border-b-2 border-r-2 border-emerald-400 rounded-br-lg" />
-                <div className="absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-emerald-400/25 to-transparent border-t border-emerald-400 animate-scanBeam" />
+              {/* 精密静态十字对焦框（左翡翠绿、右暖琥珀橙折光角标） */}
+              <div className="pointer-events-none absolute inset-6 border border-[rgba(246,245,240,0.25)]">
+                <div className="absolute -top-px -left-px h-5 w-5 border-t-2 border-l-2 border-emeraldLab-400" />
+                <div className="absolute -top-px -right-px h-5 w-5 border-t-2 border-r-2 border-prismOrange-400" />
+                <div className="absolute -bottom-px -left-px h-5 w-5 border-b-2 border-l-2 border-emeraldLab-400" />
+                <div className="absolute -bottom-px -right-px h-5 w-5 border-b-2 border-r-2 border-prismOrange-400" />
               </div>
-              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/65 px-3.5 py-1 text-[11px] text-white/90 whitespace-nowrap max-w-[90%] truncate">
-                请将配料表或药盒成分区对准框内，避免反光
+              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-[3px] bg-[#0B1210]/85 border border-[rgba(246,245,240,0.2)] px-3.5 py-1 text-[12px] text-[#F6F5F0] whitespace-nowrap max-w-[90%] truncate">
+                {mode === 'meal'
+                  ? '请俯拍或 45° 拍全餐盘与主食，光线充足估算更准'
+                  : '请将配料表或药盒成分区对准框内，避免反光'}
               </div>
             </>
           )}
         </div>
 
-        <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-white/60">
-            拍摄后可在本地涂抹遮蔽姓名等隐私信息
+        <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3 border-t border-[rgba(246,245,240,0.14)]">
+          <span className="text-[12px] text-[rgba(246,245,240,0.7)]">
+            定格后可在浏览器本地涂抹遮蔽姓名或病历号
           </span>
           <button
             type="button"
             disabled={!ready}
             onClick={handleSnap}
-            className="inline-flex items-center gap-2 rounded-xl bg-emeraldLab-500 px-5 py-2.5 text-xs font-semibold text-[#06241B] disabled:opacity-40 hover:bg-emerald-400 transition-colors shrink-0"
+            className="inline-flex items-center gap-2 h-9 px-5 rounded-[4px] bg-prism-cta text-[13px] font-bold disabled:opacity-40 transition-[filter,transform] duration-150 shrink-0 enabled:active:scale-[0.96]"
           >
             <Camera className="h-4 w-4" />
-            <span>定格并识别</span>
+            <span>定格并核验</span>
           </button>
         </div>
       </div>

@@ -1,134 +1,147 @@
 'use client';
 
 import React from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import type { AnalysisResult } from '@/types/medilens';
+import { kjToKcal } from '@/lib/meal-engine';
 import { cn, getRiskMeta } from '@/lib/utils';
 
 interface NutritionGaugeChartProps {
   result: AnalysisResult;
 }
 
+const SCALE_MAX = 180;
+const LIMIT_LINE_PCT = (100 / SCALE_MAX) * 100; // 55.56%
+
 export function NutritionGaugeChart({ result }: NutritionGaugeChartProps) {
   if (!result.nrvMetrics || !result.nutrition) return null;
 
-  const chartData = result.nrvMetrics.map((m) => ({
-    ...m,
-    cappedPercent: Math.min(m.percent, 180),
-  }));
-
   return (
-    <div className="rounded-[26px] bg-ivory border border-black/10 p-5 sm:p-6 shadow-sm space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden">
+      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-baseline justify-between gap-2">
         <div className="min-w-0">
-          <h4 className="text-base font-bold text-[#0F1916]">营养摄入占比</h4>
-          <p className="text-xs text-[#5B6B65] mt-0.5">
+          <h3 className="font-serif text-[17px] font-bold text-[var(--ink-primary)]">
+            营养摄入占比标尺
+          </h3>
+          <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
             对照「{result.profileSnapshotName}」每日建议上限（{result.nutrition.servingLabel}）
           </p>
         </div>
-        <span className="text-[11px] rounded-lg bg-alabaster px-2.5 py-1 border border-black/[0.07] text-[#465650] shrink-0">
-          虚线 = 每日建议上限
+        <span className="font-mono text-[11px] tabular-num text-risk-danger shrink-0">
+          红线 = 100% 每日上限
         </span>
       </div>
 
-      {/* 营养柱状图 */}
-      <div className="h-[210px] w-full min-w-0">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart
-            data={chartData}
-            layout="vertical"
-            margin={{ top: 6, right: 18, left: 0, bottom: 6 }}
+      {/* 0ms 瞬时渲染的精密标尺柱图（原生响应减少动态偏好） */}
+      <div className="px-5 sm:px-6 py-5 space-y-4">
+        <div className="relative space-y-3.5">
+          {/* 100% 每日上限垂直标尺线（位于右侧轨道区域） */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 bottom-6 left-[72px] right-[52px]"
           >
-            <CartesianGrid
-              strokeDasharray="3 3"
-              stroke="rgba(15,25,22,0.08)"
-              horizontal={false}
+            <div
+              className="absolute inset-y-0 border-l-[1.5px] border-dashed border-risk-danger/85 z-10"
+              style={{ left: `${LIMIT_LINE_PCT}%` }}
             />
-            <XAxis
-              type="number"
-              domain={[0, 180]}
-              tickFormatter={(v) => `${v}%`}
-              tick={{ fontSize: 11, fill: '#5B6B65' }}
-              axisLine={false}
+            <div
+              className="absolute inset-y-0 border-l border-[var(--border-hairline)]"
+              style={{ left: '25%' }}
             />
-            <YAxis
-              type="category"
-              dataKey="label"
-              width={56}
-              tick={{ fontSize: 12, fill: '#0F1916', fontWeight: 600 }}
-              axisLine={false}
-              tickLine={false}
+            <div
+              className="absolute inset-y-0 border-l border-[var(--border-hairline)]"
+              style={{ left: '83.33%' }}
             />
-            <Tooltip
-              cursor={{ fill: 'rgba(13, 122, 90, 0.05)' }}
-              formatter={(_val, _name, item) => {
-                const payload = item?.payload as (typeof chartData)[number] | undefined;
-                if (!payload) return ['', ''];
-                return [
-                  `${payload.value}${payload.unit} / 上限 ${payload.limit}${payload.unit}（${payload.percent}%）`,
-                  payload.label,
-                ];
-              }}
-              contentStyle={{
-                borderRadius: '14px',
-                border: '1px solid rgba(15,25,22,0.12)',
-                backgroundColor: '#FCFBF8',
-                fontSize: '12px',
-              }}
-            />
-            <ReferenceLine
-              x={100}
-              stroke="#D92D20"
-              strokeDasharray="4 4"
-              strokeWidth={1.5}
-            />
-            <Bar dataKey="cappedPercent" radius={[0, 10, 10, 0]} barSize={20}>
-              {chartData.map((entry) => {
-                const fill =
-                  entry.status === 'HIGH' || entry.status === 'FATAL'
-                    ? '#D92D20'
-                    : entry.status === 'CAUTION'
-                    ? '#D98200'
-                    : '#0E8A5F';
-                return <Cell key={entry.label} fill={fill} />;
-              })}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+          </div>
+
+          {result.nrvMetrics.map((m) => {
+            const meta = getRiskMeta(m.status);
+            const ratio = Math.min(1, Math.max(0.015, m.percent / SCALE_MAX));
+            const barColor =
+              m.status === 'HIGH' || m.status === 'FATAL'
+                ? 'bg-risk-danger'
+                : m.status === 'CAUTION'
+                ? 'bg-risk-caution'
+                : 'bg-risk-safe';
+
+            return (
+              <div
+                key={m.label}
+                className="grid grid-cols-[64px_minmax(0,1fr)_44px] items-center gap-2"
+              >
+                <span className="text-[13px] font-semibold text-[var(--ink-primary)] truncate">
+                  {m.label}
+                </span>
+
+                <div className="relative h-5 w-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] rounded-[2px] overflow-hidden">
+                  <div
+                    className={cn(
+                      'h-full w-full origin-left transition-transform duration-300 ease-out',
+                      barColor
+                    )}
+                    style={{ transform: `scaleX(${m.percent === 0 ? 0 : ratio})` }}
+                  />
+                </div>
+
+                <span
+                  className={cn(
+                    'text-right font-mono text-[12px] font-semibold tabular-num',
+                    meta.colorText
+                  )}
+                >
+                  {m.percent}%
+                </span>
+              </div>
+            );
+          })}
+
+          {/* 底部游标刻度轴（首列占位保留在网格流中，确保刻度精确对齐轨道） */}
+          <div className="grid grid-cols-[64px_minmax(0,1fr)_44px] items-center gap-2 pt-1">
+            <span aria-hidden="true" className="block" />
+            <div className="relative h-4 font-mono text-[10px] tabular-num text-[var(--ink-secondary)]">
+              <span className="absolute left-0">0%</span>
+              <span className="absolute left-[25%] -translate-x-1/2">45%</span>
+              <span
+                className="absolute -translate-x-1/2 font-semibold text-risk-danger"
+                style={{ left: `${LIMIT_LINE_PCT}%` }}
+              >
+                100%
+              </span>
+              <span className="absolute right-0">180%+</span>
+            </div>
+            <span aria-hidden="true" className="block" />
+          </div>
+        </div>
       </div>
 
-      {/* 精确数字卡片 */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      {/* 单层平铺精确数字带 */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 divide-x divide-y sm:divide-y-0 divide-[var(--border-hairline)]">
         {result.nrvMetrics.map((m) => {
           const meta = getRiskMeta(m.status);
           return (
-            <div
-              key={m.label}
-              className="rounded-2xl bg-alabaster border border-black/[0.06] p-3 min-w-0"
-            >
-              <p className="text-[11px] text-[#5B6B65]">{m.label}</p>
-              <p className={cn('mt-1 font-mono text-lg font-extrabold', meta.colorText)}>
+            <div key={m.label} className="px-4 py-3.5 min-w-0">
+              <p className="text-[12px] text-[var(--ink-secondary)]">{m.label}</p>
+              <p
+                className={cn(
+                  'mt-1 font-mono text-[22px] font-semibold tabular-num leading-none',
+                  meta.colorText
+                )}
+              >
                 {m.percent}%
               </p>
-              <p className="font-mono text-[10px] text-[#667771] truncate">
+              <p className="mt-1.5 font-mono text-[11px] tabular-num text-[var(--ink-secondary)] truncate">
                 {m.value}
                 {m.unit} / {m.limit}
                 {m.unit}
               </p>
+              {m.label === '能量' && (
+                <p className="mt-0.5 font-mono text-[11px] tabular-num text-emeraldLab-700 truncate">
+                  ≈ {kjToKcal(m.value)} / {kjToKcal(m.limit)} kcal
+                </p>
+              )}
             </div>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

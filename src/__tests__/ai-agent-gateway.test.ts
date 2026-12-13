@@ -469,4 +469,63 @@ describe('安全网关、jsonrepair 容错、自主规划 Agent、混合 RAG 与
     expect(String(injectFinal?.data.text)).toContain('鏡音');
     expect(String(injectFinal?.data.text)).toContain('安全规则');
   });
+
+  it('安全建议与更优替代方案严格对齐食品/药品品类与风险级别，绝不串台或与结论自相矛盾', () => {
+    const selfProfile = DEFAULT_FAMILY_PROFILES[0];
+
+    // 1. 乐事薯片（低糖 8%、含阿斯巴甜与特丁基对苯二酚 -> CAUTION）
+    const chipsResult = runDeterministicAnalysis({
+      mode: 'food',
+      itemTitle: '乐事薯片',
+      itemSubtitle: '油炸膨化马铃薯片',
+      extractedItems: ['马铃薯', '植物油', '阿斯巴甜', '特丁基对苯二酚', '食用盐'],
+      nutrition: {
+        servingLabel: '每份 30g',
+        energyKj: 680,
+        proteinG: 2.0,
+        fatG: 10.5,
+        carbG: 15.0,
+        sugarG: 2.0,
+        sodiumMg: 185,
+      },
+      profile: selfProfile,
+    });
+
+    expect(chipsResult.overallRisk).toBe('CAUTION');
+    expect(chipsResult.verdictSummary).toContain('阿斯巴甜');
+    expect(chipsResult.verdictSummary).not.toContain('游离糖占日红线 8%');
+    expect(chipsResult.aiRecommendations.join(' ')).not.toContain('配料结构简洁清晰');
+    expect(chipsResult.aiRecommendations.join(' ')).toMatch(/抗氧化剂|阿斯巴甜/);
+    expect(chipsResult.saferAlternatives.join(' ')).toMatch(/非油炸|烤海苔|坚果/);
+    expect(chipsResult.saferAlternatives.join(' ')).not.toContain('西柚');
+    expect(chipsResult.saferAlternatives.join(' ')).not.toContain('全麦吐司');
+
+    // 2. 加工肉制品（含亚硝酸钠 -> HIGH）推荐低钠肉品而非饮品/吐司
+    const sausageResult = runDeterministicAnalysis({
+      mode: 'food',
+      itemTitle: '烟熏火腿肠',
+      itemSubtitle: '加工肉制品',
+      extractedItems: ['猪肉', '淀粉', '亚硝酸钠', '食用盐'],
+      profile: selfProfile,
+    });
+    expect(sausageResult.overallRisk).toBe('HIGH');
+    expect(sausageResult.saferAlternatives.join(' ')).toMatch(/低温肉制品|优质蛋白/);
+    expect(sausageResult.saferAlternatives.join(' ')).not.toContain('气泡水');
+
+    // 3. 氯吡格雷 + 奥美拉唑（非感冒药/非头孢）推荐泮托拉唑/雷贝拉唑，不串台感冒药
+    const stentResult = runDeterministicAnalysis({
+      mode: 'drug',
+      itemTitle: '波立维 + 耐信',
+      itemSubtitle: '多药冲突检测',
+      extractedItems: ['氯吡格雷', '奥美拉唑'],
+      drugItems: [
+        { brandName: '波立维', activeIngredients: ['氯吡格雷'] },
+        { brandName: '耐信', activeIngredients: ['奥美拉唑'] },
+      ],
+      profile: selfProfile,
+    });
+    expect(stentResult.overallRisk).toBe('FATAL');
+    expect(stentResult.saferAlternatives.join(' ')).toMatch(/泮托拉唑|雷贝拉唑/);
+    expect(stentResult.saferAlternatives.join(' ')).not.toContain('藿香正气');
+  });
 });

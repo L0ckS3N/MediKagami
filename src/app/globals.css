@@ -1,83 +1,198 @@
+/* Hallmark · v2.0.0 + Optical Prism Spectrum · idea: "Contemporary Pharmacopoeia Monograph meets Precision Optical Refraction Bench" · paper: #F6F5F0/#FCFBF8 · ink: #0F1916/#0B1210 · prism: #0D7A5A -> #10B981 -> #F59E0B -> #EA6A12 · faces: Noto Serif SC / Noto Sans SC / JetBrains Mono */
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #f6f5f0;
-  --bg-surface: #fcfbf8;
-  --ink-primary: #0f1916;
-  --ink-secondary: #4a5954;
-  --accent-emerald: #0d7a5a;
-  --accent-glow: #10b981;
-  --border-subtle: rgba(15, 25, 22, 0.09);
-  --font-scale: 1;
-}
+  --font-noto-serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'Source Han Serif SC', Georgia, serif;
+  --font-noto-sans: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-jetbrains-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-/* 长辈关怀模式：高对比度 + 放大字号 + 强化边框与点击热区 */
-html[data-elderly='true'] {
-  --bg-canvas: #ffffff;
-  --bg-surface: #ffffff;
-  --ink-primary: #000000;
-  --ink-secondary: #1f2937;
-  --border-subtle: rgba(0, 0, 0, 0.28);
-  font-size: 19px;
+  /* Locked Project Color Palette + Emerald-to-Orange Optical Prism Spectrum */
+  --bg-canvas: #F6F5F0;
+  --bg-surface: #FCFBF8;
+  --bg-obsidian: #0B1210;
+  --bg-pine: #101C18;
+
+  --ink-primary: #0F1916;
+  --ink-secondary: #4A5954;
+  --ink-on-dark: #F6F5F0;
+  --ink-on-dark-muted: rgba(246, 245, 240, 0.78);
+
+  --accent-emerald-50: #ECFDF5;
+  --accent-emerald-100: #D1FAE5;
+  --accent-emerald-400: #34D399;
+  --accent-emerald-500: #10B981;
+  --accent-emerald: #0D7A5A;
+  --accent-emerald-700: #0A5E45;
+  --accent-emerald-900: #063B2C;
+
+  --accent-amber-400: #FBBF24;
+  --accent-amber: #F59E0B;
+  --accent-orange-400: #FB923C;
+  --accent-orange: #EA6A12;
+  --accent-orange-text: #B8530A;
+
+  --prism-gradient-h: linear-gradient(90deg, #0A6248 0%, #10B981 36%, #F5A61A 68%, #EA5E0C 100%);
+  --prism-gradient-h-dark: linear-gradient(90deg, #10B981 0%, #34D399 34%, #FBBF24 68%, #FB923C 100%);
+  --prism-gradient-v: linear-gradient(180deg, #0A6248 0%, #10B981 36%, #F5A61A 68%, #EA5E0C 100%);
+  --prism-gradient-v-dark: linear-gradient(180deg, #34D399 0%, #10B981 34%, #FBBF24 68%, #FB923C 100%);
+  --prism-gradient-text: linear-gradient(96deg, #0A5E45 0%, #0D7A5A 34%, #C86008 72%, #B8530A 100%);
+  --prism-gradient-text-dark: linear-gradient(96deg, #34D399 0%, #6EE7B7 32%, #FBBF24 68%, #FB923C 100%);
+  --prism-gradient-cta: linear-gradient(95deg, #34D399 0%, #10B981 26%, #FBBF24 70%, #FB923C 100%);
+
+  --risk-safe: #0E8A5F;
+  --risk-safe-bg: #E7F7F0;
+  --risk-caution: #C27803;
+  --risk-caution-bg: #FEF6E4;
+  --risk-danger: #D92D20;
+  --risk-danger-bg: #FEECEB;
+
+  --border-hairline: rgba(15, 25, 22, 0.12);
+  --border-strong: rgba(15, 25, 22, 0.24);
+  --border-dark-hairline: rgba(246, 245, 240, 0.14);
+  --border-width: 1px;
+  --focus-ring: #0D7A5A;
 }
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 64px;
+  overflow-x: clip;
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
+  caret-color: var(--accent-emerald);
+  scrollbar-color: rgba(15, 25, 22, 0.24) transparent;
 }
 
 body {
+  overflow-x: clip;
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
-  font-feature-settings: 'tnum' on, 'lnum' on;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  text-rendering: optimizeLegibility;
 }
 
-/* 精密实验室网格纹理（浅色） */
-.bg-lab-grid {
+/* 全局即时可见焦点环（WCAG 2.4.7 & 2.4.13） */
+:where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex='-1']), [role='slider']) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex='-1']), [role='slider']):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  transition-property: none;
+}
+
+/* 深色暗房区内的键盘焦点环使用亮祖母绿，确保 ≥3:1 对比 */
+.dark-surface :where(a, button, input, textarea, select, [tabindex]:not([tabindex='-1']), [role='slider']):focus-visible {
+  outline: 2px solid var(--accent-emerald-500);
+  outline-offset: 2px;
+}
+
+::selection {
+  background-color: rgba(13, 122, 90, 0.18);
+  color: var(--accent-emerald-900);
+}
+
+.dark-surface ::selection {
+  background-color: rgba(16, 185, 129, 0.32);
+  color: #FFFFFF;
+}
+
+/* 建筑感细线容器 */
+.folio-surface {
+  background-color: var(--bg-surface);
+  border: var(--border-width) solid var(--border-hairline);
+}
+
+.folio-canvas {
+  background-color: var(--bg-canvas);
+  border: var(--border-width) solid var(--border-hairline);
+}
+
+.folio-rule {
+  border-color: var(--border-hairline);
+}
+
+/* 绿 → 琥珀 → 橙光学折光光谱工具类 */
+.bg-prism-bar {
+  background-image: var(--prism-gradient-h);
+}
+
+.bg-prism-bar-dark {
+  background-image: var(--prism-gradient-h-dark);
+}
+
+.bg-prism-beam {
+  background-image: var(--prism-gradient-v);
+}
+
+.bg-prism-beam-dark {
+  background-image: var(--prism-gradient-v-dark);
+}
+
+.text-prism-gradient {
+  background-image: var(--prism-gradient-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.text-prism-gradient-dark {
+  background-image: var(--prism-gradient-text-dark);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-prism-cta {
+  background-image: var(--prism-gradient-cta);
+  color: #0B1210;
+}
+
+@media (hover: hover) {
+  .bg-prism-cta:hover {
+    filter: brightness(1.06);
+  }
+}
+
+/* 首屏克制光学折光底光：右上祖母绿、左下暖琥珀橙 */
+.bg-prism-ambient-hero {
   background-image:
-    linear-gradient(to right, rgba(13, 122, 90, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(13, 122, 90, 0.06) 1px, transparent 1px);
-  background-size: 40px 40px;
+    radial-gradient(640px 400px at 92% 4%, rgba(16, 185, 129, 0.095), transparent 68%),
+    radial-gradient(580px 380px at 6% 96%, rgba(234, 106, 18, 0.085), transparent 68%);
 }
 
-/* 精密光学暗房网格（深色叙事区） */
-.bg-lab-grid-dark {
+/* 工作台居中欢迎区柔光：通透翡翠绿 → 琥珀金 → 暖橙折光微晕 */
+.bg-prism-ambient-workbench {
   background-image:
-    linear-gradient(to right, rgba(16, 185, 129, 0.09) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(16, 185, 129, 0.09) 1px, transparent 1px);
-  background-size: 44px 44px;
+    radial-gradient(460px 320px at 42% 46%, rgba(16, 185, 129, 0.11), transparent 72%),
+    radial-gradient(440px 310px at 60% 52%, rgba(245, 166, 26, 0.10), transparent 72%),
+    radial-gradient(380px 280px at 68% 44%, rgba(234, 94, 12, 0.065), transparent 72%);
 }
 
-/* 微噪点纸感叠加 */
-.bg-paper-grain {
-  background-image: radial-gradient(rgba(15, 25, 22, 0.045) 1px, transparent 0);
-  background-size: 18px 18px;
+/* 仅对数值、刻度、计数与编码启用等宽数字对齐 */
+.tabular-num {
+  font-variant-numeric: tabular-nums;
 }
 
-/* 玻璃拟态卡片 */
-.glass-panel {
-  background: rgba(252, 251, 248, 0.82);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--border-subtle);
+/* 标题与正文排版换行优化 */
+.display-head {
+  overflow-wrap: break-word;
+  min-width: 0;
+  text-wrap: balance;
 }
 
-html[data-elderly='true'] .glass-panel {
-  background: #ffffff;
-  border: 2px solid #111827;
+.prose-pretty {
+  text-wrap: pretty;
 }
 
-.glass-panel-dark {
-  background: rgba(16, 28, 24, 0.72);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+/* 弹窗/抽屉滚动隔离 */
+.overlay-scroll {
+  overscroll-behavior: contain;
 }
 
 /* 隐藏滚动条辅助类 */
@@ -89,18 +204,30 @@ html[data-elderly='true'] .glass-panel {
   scrollbar-width: none;
 }
 
-/* 精致滚动条 */
+/* 极简滚动条 */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(15, 25, 22, 0.16);
-  border-radius: 9999px;
+  background: rgba(15, 25, 22, 0.2);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(13, 122, 90, 0.4);
+  background-image: var(--prism-gradient-v);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
