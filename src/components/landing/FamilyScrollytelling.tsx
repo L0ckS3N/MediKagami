@@ -50,7 +50,7 @@ const SPECIMENS: BroadsheetSpecimen[] = [
     barcode: '6902891023045',
     netWeight: '每 2 枚 56g',
     imageSrc: '/samples/yolk-pie.webp',
-    imageAlt: '切开的法式夹心蛋黄派与带壳花生样本静物摄影',
+    imageAlt: '切开的法式夹心蛋黄派实拍图',
     ingredients: [
       { id: 'flour', label: '小麦粉' },
       { id: 'egg', label: '全蛋液' },
@@ -134,7 +134,7 @@ const SPECIMENS: BroadsheetSpecimen[] = [
     barcode: 'MEAL-775-KCAL',
     netWeight: '约 775 kcal',
     imageSrc: '/samples/meal-braised-pork.webp',
-    imageAlt: '红烧五花肉盖饭与紫菜蛋花例汤俯拍静物摄影',
+    imageAlt: '红烧肉盖饭配青菜、卤蛋与例汤实拍图',
     ingredients: [
       { id: 'pork', label: '红烧五花肉 120g' },
       { id: 'rice', label: '蒸白米饭 220g' },

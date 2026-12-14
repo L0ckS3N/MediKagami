@@ -368,7 +368,7 @@ export function HeroParallax() {
                 {/* 底层 A：日光实景摄影 */}
                 <img
                   src="/samples/hero-kagami-specimen.webp"
-                  alt="暖白石材台面上的红西柚气泡饮、降压药铝塑板与西柚切面静物样本"
+                  alt="杯中鲜榨红西柚气泡饮与新鲜红西柚切块实拍图"
                   className="absolute inset-0 h-full w-full object-cover outline outline-1 -outline-offset-1 outline-black/10"
                 />
 

@@ -51,7 +51,7 @@ const COLLISION_SCENES: Record<CollisionScene['id'], CollisionScene> = {
     sampleId: 'sample-cold-meds',
     tabLabel: '999 感冒灵 × 泰诺',
     imageSrc: '/samples/cold-meds.webp',
-    imageAlt: '深绿色颗粒药包与铝塑复方感冒药片临床对照静物摄影',
+    imageAlt: '泰诺对乙酰氨基酚缓释片与 999 感冒灵药盒同框实拍图',
     drugA: {
       title: '999 感冒灵颗粒',
       category: '复方感冒药 / OTC',
@@ -97,7 +97,7 @@ const COLLISION_SCENES: Record<CollisionScene['id'], CollisionScene> = {
     sampleId: 'sample-cefixime-huoxiang',
     tabLabel: '头孢克肟 × 藿香正气水',
     imageSrc: '/samples/cefixime-huoxiang.webp',
-    imageAlt: '头孢铝塑药片与棕色玻璃瓶含醇中成药对照静物摄影',
+    imageAlt: '头孢克肟药盒与藿香正气水同框实拍图',
     drugA: {
       title: '头孢克肟分散片',
       category: '头孢类抗生素 / 处方药',
