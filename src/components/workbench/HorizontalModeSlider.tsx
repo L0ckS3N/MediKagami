@@ -313,3 +313,80 @@ export function HorizontalModeSlider({
     </div>
   );
 }
+
+interface MobileGeminiModeSwitcherProps {
+  value: ScanMode;
+  onChange: (mode: ScanMode) => void;
+  layoutId?: string;
+  className?: string;
+}
+
+/**
+ * 手机端 Gemini 风格底部模式切换条：悬浮于底部对话框上方，选中项呈克制高光胶囊，未选项为纯文本。
+ */
+export function MobileGeminiModeSwitcher({
+  value,
+  onChange,
+  layoutId = 'mobileGeminiModePill',
+  className,
+}: MobileGeminiModeSwitcherProps) {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % WORKBENCH_MODES.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + WORKBENCH_MODES.length) % WORKBENCH_MODES.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = WORKBENCH_MODES.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      onChange(WORKBENCH_MODES[nextIdx].id);
+    }
+  };
+
+  return (
+    <div
+      role="tablist"
+      aria-label="切换检测功能模式"
+      className={cn('inline-flex items-center justify-center gap-1.5', className)}
+    >
+      {WORKBENCH_MODES.map((mode, idx) => {
+        const isSelected = mode.id === value;
+        return (
+          <button
+            key={mode.id}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            tabIndex={isSelected ? 0 : -1}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            onClick={() => {
+              if (mode.id !== value) onChange(mode.id);
+            }}
+            className={cn(
+              'relative inline-flex items-center justify-center h-9 px-4 rounded-full text-[13px] leading-none whitespace-nowrap select-none transition-[color,transform] duration-150 enabled:active:scale-[0.96]',
+              isSelected
+                ? 'font-semibold text-[var(--ink-primary)]'
+                : 'font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+            )}
+          >
+            {isSelected && (
+              <motion.span
+                layoutId={layoutId}
+                transition={{ type: 'spring', duration: 0.35, bounce: 0 }}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[0_1px_3px_rgba(11,18,16,0.08),0_4px_12px_-4px_rgba(11,18,16,0.12)] overflow-hidden"
+              >
+                <span className="absolute inset-x-3.5 bottom-0 h-[1.5px] rounded-full bg-prism-bar opacity-85" />
+              </motion.span>
+            )}
+            <span className="relative z-10">{mode.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

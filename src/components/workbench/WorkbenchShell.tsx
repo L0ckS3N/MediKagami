@@ -77,7 +77,11 @@ import { CameraScannerModal } from './CameraScannerModal';
 import { ConflictGraph } from './ConflictGraph';
 import { DailyCalorieTrackerCard } from './DailyCalorieTrackerCard';
 import { FamilyDrawer } from './FamilyDrawer';
-import { HorizontalModeSlider, WORKBENCH_MODES } from './HorizontalModeSlider';
+import {
+  HorizontalModeSlider,
+  MobileGeminiModeSwitcher,
+  WORKBENCH_MODES,
+} from './HorizontalModeSlider';
 import { IngredientWall } from './IngredientWall';
 import { MealBreakdownCard } from './MealBreakdownCard';
 import { NutritionGaugeChart } from './NutritionGaugeChart';
@@ -1045,6 +1049,7 @@ export function WorkbenchShell({
     setPendingUpload(null);
     setViewStage('report');
     setBottomComposerMode('followup');
+    setRecordsOpen(false);
     setMobileSidebarOpen(false);
     reportScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1331,8 +1336,8 @@ export function WorkbenchShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMode, user]);
 
-  // 左侧栏主体内容（桌面侧边栏与移动抽屉共用，严格对应三个红框分区）
-  const sidebarBody = (
+  // 左侧栏主体内容（桌面端显示模式滑块 + 当前图片 + 记录；移动端模式切换外移至底部 Gemini 样式，且展开记录时自动隐藏当前图片）
+  const renderSidebarBody = (isMobile: boolean) => (
     <div className="flex h-full flex-col bg-[var(--bg-surface)] text-[var(--ink-primary)]">
       {/* 顶部品牌抬头与折叠控制 */}
       <div className="h-14 shrink-0 px-3.5 flex items-center justify-between gap-2 border-b border-[var(--border-hairline)]">
@@ -1371,7 +1376,7 @@ export function WorkbenchShell({
           <button
             type="button"
             onClick={() => {
-              if (mobileSidebarOpen) {
+              if (isMobile) {
                 setMobileSidebarOpen(false);
               } else {
                 setSidebarOpen(false);
@@ -1386,134 +1391,138 @@ export function WorkbenchShell({
         </div>
       </div>
 
-      {/* 【红框 1】横向拖动的三功能模式选择滑块 */}
-      <div className="shrink-0 px-3 pt-3 pb-3 border-b border-[var(--border-hairline)]">
-        <HorizontalModeSlider value={activeMode} onChange={handleSwitchMode} />
-      </div>
-
-      {/* 【红框 2】单张当前图片展示槽（通过下方记录切换不同图片） */}
-      <div className="shrink-0 px-3 py-3 border-b border-[var(--border-hairline)] space-y-2.5">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <span className="text-[11.5px] font-semibold text-[var(--ink-primary)]">
-            当前图片
-          </span>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={handleTriggerUpload}
-              title={activeMode === 'meal' ? '上传餐盘照片' : '上传包装或药盒照片'}
-              className="inline-flex items-center gap-1 h-6 px-2 rounded-[5px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[11px] font-medium text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700 transition-colors duration-150"
-            >
-              <ImagePlus className="h-3 w-3 shrink-0" strokeWidth={1.85} />
-              <span>上传</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleTriggerCamera}
-              title="摄像头实时拍照"
-              aria-label="摄像头实时拍照"
-              className="inline-flex items-center justify-center h-6 w-6 rounded-[5px] bg-[#0B1210] text-[#FBBF24] hover:bg-[#101C18] transition-colors duration-150"
-            >
-              <Camera className="h-3 w-3 shrink-0" strokeWidth={1.85} />
-            </button>
-          </div>
+      {/* 【红框 1】桌面端横向拖动的三功能模式选择滑块（移动端改由底部 Gemini 风格切换条承载） */}
+      {!isMobile && (
+        <div className="shrink-0 px-3 pt-3 pb-3 border-b border-[var(--border-hairline)]">
+          <HorizontalModeSlider value={activeMode} onChange={handleSwitchMode} />
         </div>
+      )}
 
-        {/* 仅展示一张当前选中/上传图片 */}
-        {displayResult.imagePreviewDataUrl ? (
-          <button
-            type="button"
-            onClick={() => {
-              setViewStage('report');
-              setMobileSidebarOpen(false);
-            }}
-            className="group w-full text-left rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] overflow-hidden hover:border-[#0B1210] transition-colors duration-150"
-          >
-            <div className="relative aspect-[16/10] w-full bg-[#0B1210]/5">
-              <img
-                src={displayResult.imagePreviewDataUrl}
-                alt={displayResult.itemTitle}
-                className="h-full w-full object-cover outline outline-1 -outline-offset-1 outline-black/10"
-              />
-              <span className="absolute top-1.5 left-1.5 rounded-[3px] bg-[#0B1210]/88 px-1.5 py-0.5 text-[10px] font-semibold text-[#F6F5F0]">
-                实拍原图
-              </span>
+      {/* 【红框 2】单张当前图片展示槽（移动端展开上传记录后自动隐藏，避免遮挡记录列表） */}
+      {(!isMobile || !recordsOpen) && (
+        <div className="shrink-0 px-3 py-3 border-b border-[var(--border-hairline)] space-y-2.5">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <span className="text-[11.5px] font-semibold text-[var(--ink-primary)]">
+              当前图片
+            </span>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleTriggerUpload}
+                title={activeMode === 'meal' ? '上传餐盘照片' : '上传包装或药盒照片'}
+                className="inline-flex items-center gap-1 h-6 px-2 rounded-[5px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[11px] font-medium text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700 transition-colors duration-150"
+              >
+                <ImagePlus className="h-3 w-3 shrink-0" strokeWidth={1.85} />
+                <span>上传</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleTriggerCamera}
+                title="摄像头实时拍照"
+                aria-label="摄像头实时拍照"
+                className="inline-flex items-center justify-center h-6 w-6 rounded-[5px] bg-[#0B1210] text-[#FBBF24] hover:bg-[#101C18] transition-colors duration-150"
+              >
+                <Camera className="h-3 w-3 shrink-0" strokeWidth={1.85} />
+              </button>
             </div>
-            <div className="px-2.5 py-2 flex items-center justify-between gap-2">
+          </div>
+
+          {/* 仅展示一张当前选中/上传图片 */}
+          {displayResult.imagePreviewDataUrl ? (
+            <button
+              type="button"
+              onClick={() => {
+                setViewStage('report');
+                setMobileSidebarOpen(false);
+              }}
+              className="group w-full text-left rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] overflow-hidden hover:border-[#0B1210] transition-colors duration-150"
+            >
+              <div className="relative aspect-[16/10] w-full bg-[#0B1210]/5">
+                <img
+                  src={displayResult.imagePreviewDataUrl}
+                  alt={displayResult.itemTitle}
+                  className="h-full w-full object-cover outline outline-1 -outline-offset-1 outline-black/10"
+                />
+                <span className="absolute top-1.5 left-1.5 rounded-[3px] bg-[#0B1210]/88 px-1.5 py-0.5 text-[10px] font-semibold text-[#F6F5F0]">
+                  实拍原图
+                </span>
+              </div>
+              <div className="px-2.5 py-2 flex items-center justify-between gap-2">
+                <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate">
+                  {displayResult.itemTitle}
+                </p>
+                {displayResult.compressionStats && (
+                  <span className="font-mono text-[10px] tabular-num text-[var(--ink-secondary)] shrink-0">
+                    {formatBytes(displayResult.compressionStats.compressedBytes)}
+                  </span>
+                )}
+              </div>
+            </button>
+          ) : currentOrigin.type === 'sample' ? (
+            <button
+              type="button"
+              onClick={() => handleSelectSample(currentOrigin.sample)}
+              className="group w-full text-left rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] overflow-hidden hover:border-[#0B1210] transition-colors duration-150"
+            >
+              <div className="relative w-full">
+                <SamplePackagingVisual
+                  sample={currentOrigin.sample}
+                  hasLocalFile={localSampleSet.has(currentOrigin.sample.edgeOneFile)}
+                  compact
+                />
+                <span className="absolute top-1.5 left-1.5 z-10 rounded-[3px] bg-[#0B1210]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#F6F5F0]">
+                  内置示例
+                </span>
+              </div>
+              <div className="px-2.5 py-2 space-y-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate group-hover:text-emeraldLab-700 transition-colors duration-150">
+                    {currentOrigin.sample.title}
+                  </p>
+                  <span className="text-[10px] text-[var(--ink-secondary)] shrink-0">
+                    {currentOrigin.sample.tag}
+                  </span>
+                </div>
+                <p className="text-[10.5px] text-[var(--ink-secondary)] truncate">
+                  {currentOrigin.sample.subtitle}
+                </p>
+              </div>
+            </button>
+          ) : (
+            <div className="rounded-[6px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 px-3 py-5 text-center space-y-2">
               <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate">
                 {displayResult.itemTitle}
               </p>
-              {displayResult.compressionStats && (
-                <span className="font-mono text-[10px] tabular-num text-[var(--ink-secondary)] shrink-0">
-                  {formatBytes(displayResult.compressionStats.compressedBytes)}
-                </span>
-              )}
-            </div>
-          </button>
-        ) : currentOrigin.type === 'sample' ? (
-          <button
-            type="button"
-            onClick={() => handleSelectSample(currentOrigin.sample)}
-            className="group w-full text-left rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] overflow-hidden hover:border-[#0B1210] transition-colors duration-150"
-          >
-            <div className="relative w-full">
-              <SamplePackagingVisual
-                sample={currentOrigin.sample}
-                hasLocalFile={localSampleSet.has(currentOrigin.sample.edgeOneFile)}
-                compact
-              />
-              <span className="absolute top-1.5 left-1.5 z-10 rounded-[3px] bg-[#0B1210]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#F6F5F0]">
-                内置示例
-              </span>
-            </div>
-            <div className="px-2.5 py-2 space-y-0.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate group-hover:text-emeraldLab-700 transition-colors duration-150">
-                  {currentOrigin.sample.title}
-                </p>
-                <span className="text-[10px] text-[var(--ink-secondary)] shrink-0">
-                  {currentOrigin.sample.tag}
-                </span>
-              </div>
-              <p className="text-[10.5px] text-[var(--ink-secondary)] truncate">
-                {currentOrigin.sample.subtitle}
+              <p className="text-[11px] text-[var(--ink-secondary)]">
+                当前为文本核验记录，暂无关联图片
               </p>
+              <button
+                type="button"
+                onClick={handleTriggerUpload}
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[5px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--ink-primary)] hover:border-emeraldLab-600 transition-colors duration-150"
+              >
+                <ImagePlus className="h-3 w-3 text-emeraldLab-700" />
+                <span>上传实拍图片</span>
+              </button>
             </div>
-          </button>
-        ) : (
-          <div className="rounded-[6px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 px-3 py-5 text-center space-y-2">
-            <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate">
-              {displayResult.itemTitle}
-            </p>
-            <p className="text-[11px] text-[var(--ink-secondary)]">
-              当前为文本核验记录，暂无关联图片
-            </p>
+          )}
+
+          <div className="flex items-center justify-between px-0.5 text-[10.5px] text-[var(--ink-secondary)]">
+            <span>在下方记录中切换图片</span>
             <button
               type="button"
-              onClick={handleTriggerUpload}
-              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[5px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--ink-primary)] hover:border-emeraldLab-600 transition-colors duration-150"
+              onClick={() => {
+                setRecordsOpen(true);
+                setRecordCategory('samples');
+              }}
+              className="font-medium text-emeraldLab-700 hover:underline underline-offset-2"
             >
-              <ImagePlus className="h-3 w-3 text-emeraldLab-700" />
-              <span>上传实拍图片</span>
+              切换示例
             </button>
           </div>
-        )}
-
-        <div className="flex items-center justify-between px-0.5 text-[10.5px] text-[var(--ink-secondary)]">
-          <span>在下方记录中切换图片</span>
-          <button
-            type="button"
-            onClick={() => {
-              setRecordsOpen(true);
-              setRecordCategory('samples');
-            }}
-            className="font-medium text-emeraldLab-700 hover:underline underline-offset-2"
-          >
-            切换示例
-          </button>
         </div>
-      </div>
+      )}
 
       {/* 【红框 3】默认折叠起来的记录区（内含「上传记录」与「内置示例」两个独立分类） */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-canvas)]/35">
@@ -1537,7 +1546,11 @@ export function WorkbenchShell({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 text-[var(--ink-secondary)]">
-            {user ? (
+            {isMobile && recordsOpen ? (
+              <span className="text-[11px] font-medium text-emeraldLab-700">
+                收起看图
+              </span>
+            ) : user ? (
               <Cloud
                 className="h-3 w-3 text-emeraldLab-700"
                 aria-label="摘要云端同步"
@@ -1754,7 +1767,14 @@ export function WorkbenchShell({
       </div>
 
       {/* 侧边栏底部：账号身份 / 登录入口 + BYOK 模型设置齿轮（对标参考图左下角） */}
-      <div className="shrink-0 border-t border-[var(--border-hairline)] px-3 py-2.5 flex items-center justify-between gap-2 bg-[var(--bg-surface)]">
+      <div
+        className={cn(
+          'shrink-0 border-t border-[var(--border-hairline)] px-3 pt-2.5 flex items-center justify-between gap-2 bg-[var(--bg-surface)]',
+          isMobile
+            ? 'pb-[max(0.625rem,env(safe-area-inset-bottom))]'
+            : 'pb-2.5'
+        )}
+      >
         {user ? (
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[12px] font-bold text-[#F6F5F0] ring-2 ring-emeraldLab-500/40">
@@ -1834,7 +1854,7 @@ export function WorkbenchShell({
           sidebarOpen ? 'w-[288px] opacity-100' : 'w-0 opacity-0 border-r-0'
         )}
       >
-        <div className="w-[288px] h-full">{sidebarBody}</div>
+        <div className="w-[288px] h-full">{renderSidebarBody(false)}</div>
       </aside>
 
       {/* 移动端滑出侧边栏抽屉 */}
@@ -1848,7 +1868,7 @@ export function WorkbenchShell({
             onClick={(e) => e.stopPropagation()}
             className="w-[min(86vw,308px)] h-full shadow-specimen"
           >
-            {sidebarBody}
+            {renderSidebarBody(true)}
           </aside>
         </div>
       )}
@@ -1969,203 +1989,406 @@ export function WorkbenchShell({
           </div>
         </header>
 
-        {/* 状态 A：Gemini 风格居中欢迎与悬浮输入画布 */}
+        {/* 状态 A：桌面端居中悬浮画布 / 移动端 Gemini 风格底部对话画布 */}
         {viewStage === 'welcome' ? (
-          <div className="flex-1 min-h-0 overflow-y-auto bg-prism-ambient-workbench flex flex-col justify-between px-4 sm:px-8 py-6">
-            <div className="flex-1 flex flex-col items-center justify-center max-w-[720px] w-full mx-auto py-6">
-              {/* 当前守护成员上下文提示 */}
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(true)}
-                className="mb-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-sm px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-emeraldLab-600 transition-colors duration-150"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-emeraldLab-500" />
-                <span>
-                  当前适用人群：
-                  <strong className="font-semibold text-[var(--ink-primary)]">
-                    {activeProfile.name}
-                  </strong>
-                  （{activeProfile.age}岁
-                  {activeProfile.medications.length > 0
-                    ? ` · 在服 ${activeProfile.medications.length} 药`
-                    : ''}
-                  ）
-                </span>
-                <span className="text-[11px] font-mono tabular-num text-emeraldLab-700">
-                  糖≤{activeProfile.dailyLimits.sugarGrams}g / 钠≤
-                  {activeProfile.dailyLimits.sodiumMg}mg
-                </span>
-              </button>
+          <>
+            {/* 移动端欢迎态：上方居中问候与快捷入口，下方固定 Gemini 模式切换 + 对话框 */}
+            <div className="flex lg:hidden flex-1 min-h-0 flex-col overflow-hidden bg-prism-ambient-workbench">
+              <div className="flex-1 min-h-0 overflow-y-auto overlay-scroll px-4 sm:px-6 pt-4 pb-3 flex flex-col">
+                <div className="my-auto w-full max-w-[540px] mx-auto flex flex-col items-center py-3">
+                  {/* 当前守护成员上下文提示 */}
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(true)}
+                    className="mb-4 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl sm:rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-sm px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-emeraldLab-600 transition-colors duration-150"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emeraldLab-500 shrink-0" />
+                    <span>
+                      当前适用人群：
+                      <strong className="font-semibold text-[var(--ink-primary)]">
+                        {activeProfile.name}
+                      </strong>
+                      （{activeProfile.age}岁
+                      {activeProfile.medications.length > 0
+                        ? ` · 在服 ${activeProfile.medications.length} 药`
+                        : ''}
+                      ）
+                    </span>
+                    <span className="text-[11px] font-mono tabular-num text-emeraldLab-700">
+                      糖≤{activeProfile.dailyLimits.sugarGrams}g / 钠≤
+                      {activeProfile.dailyLimits.sodiumMg}mg
+                    </span>
+                  </button>
 
-              {/* 主问候标题 */}
-              <h1 className="display-head text-center font-serif font-bold text-[26px] sm:text-[36px] leading-[1.2] tracking-[-0.02em] text-[var(--ink-primary)] mb-7">
-                {welcomeCopy.prefix}
-                <span className="text-prism-gradient">{welcomeCopy.highlight}</span>
-                {welcomeCopy.suffix}
-              </h1>
+                  {/* 主问候标题 */}
+                  <h1 className="max-w-[320px] sm:max-w-none text-center font-serif font-bold text-[25px] sm:text-[32px] leading-[1.28] tracking-[-0.02em] text-[var(--ink-primary)] mb-5">
+                    <span className="inline-block">{welcomeCopy.prefix}</span>
+                    <span className="inline-block text-prism-gradient">
+                      {welcomeCopy.highlight}
+                      {welcomeCopy.suffix}
+                    </span>
+                  </h1>
 
-              {/* 居中悬浮胶囊输入栏 */}
-              <form
-                onSubmit={(e) => handleCustomSubmit(e)}
-                className="w-full max-w-[660px]"
-              >
-                <div className="relative flex items-center gap-2 rounded-[28px] bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 py-2 shadow-[0_12px_36px_-14px_rgba(11,18,16,0.16)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75 transition-[border-color,box-shadow] duration-150">
+                  {/* 快捷操作胶囊组 */}
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleTriggerUpload}
+                      className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5 text-emeraldLab-700 shrink-0" strokeWidth={1.85} />
+                      <span>
+                        {activeMode === 'meal' ? '上传餐盘照片' : '上传包装 / 药盒'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleTriggerCamera}
+                      className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-prismOrange-600 transition-colors duration-150 enabled:active:scale-[0.96]"
+                    >
+                      <Camera className="h-3.5 w-3.5 text-prismOrange-600 shrink-0" strokeWidth={1.85} />
+                      <span>实时拍照识图</span>
+                    </button>
+
+                    {activeMode === 'meal' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mealSample = PRESET_SAMPLES.find((s) => s.mode === 'meal');
+                          if (mealSample) {
+                            handleSelectSample(mealSample);
+                          } else {
+                            setViewStage('report');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
+                      >
+                        <Flame className="h-3.5 w-3.5 text-prismOrange-600 shrink-0" strokeWidth={1.85} />
+                        <span>打开今日热量账本</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 三条简洁快捷示例行 */}
+                  <div className="mt-5 w-full space-y-1">
+                    {welcomeCopy.suggestions.map((sug) => {
+                      const SugIcon = sug.Icon;
+                      return (
+                        <button
+                          key={sug.label}
+                          type="button"
+                          onClick={sug.action}
+                          className="group w-full flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]/85 hover:text-[var(--ink-primary)] transition-colors duration-150"
+                        >
+                          <SugIcon
+                            className="h-4 w-4 shrink-0 text-[var(--ink-secondary)] group-hover:text-emeraldLab-700 transition-colors duration-150"
+                            strokeWidth={1.75}
+                          />
+                          <span className="truncate min-w-0">{sug.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* 轻量访客与隐私提示 */}
+                  <div className="mt-5 w-full flex items-center justify-center text-[12px] text-[var(--ink-secondary)]">
+                    {!user ? (
+                      <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-[20px] sm:rounded-full bg-[#0B1210] text-[#F6F5F0] px-3.5 py-2 sm:pl-3.5 sm:pr-1.5 sm:py-1 border border-[rgba(246,245,240,0.14)]">
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-center">
+                          <Lock className="h-3 w-3 text-[#FBBF24] shrink-0" />
+                          <span>
+                            左侧 {PRESET_SAMPLES.length} 组标本免登录秒测；登录后解锁实拍识图与追问
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openAuthModal()}
+                          className="inline-flex items-center gap-1 h-7 px-3 rounded-full bg-prism-cta text-[11.5px] font-bold transition-[filter,transform] duration-150 enabled:active:scale-[0.96]"
+                        >
+                          <LogIn className="h-3 w-3 shrink-0" />
+                          <span>一键体验</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-[11.5px] text-[var(--ink-secondary)] text-center">
+                        实拍原图仅留存本机浏览器端侧 · 点击左上角查看标本或直接下方输入核验
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* 底部固定操作区：Gemini 风格模式切换 + 底部悬浮对话框 */}
+              <div className="shrink-0 px-3.5 sm:px-6 pt-2 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent">
+                <div className="mx-auto w-full max-w-[660px] flex flex-col items-center gap-2.5">
+                  <MobileGeminiModeSwitcher
+                    value={activeMode}
+                    onChange={handleSwitchMode}
+                    layoutId="mobileWelcomeModePill"
+                  />
+
+                  <form
+                    onSubmit={(e) => handleCustomSubmit(e)}
+                    className="w-full"
+                  >
+                    <div className="relative flex items-center gap-1.5 rounded-[28px] bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 py-1.5 shadow-[0_12px_36px_-14px_rgba(11,18,16,0.18)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75 transition-[border-color,box-shadow] duration-150">
+                      <button
+                        type="button"
+                        onClick={handleTriggerUpload}
+                        title={
+                          activeMode === 'meal'
+                            ? '上传餐盘照片'
+                            : '上传食品包装或药盒照片'
+                        }
+                        aria-label="上传图片"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                      >
+                        <Plus className="h-5 w-5" strokeWidth={1.9} />
+                      </button>
+
+                      <label htmlFor="welcome-workbench-input-mobile" className="sr-only">
+                        输入配料表、菜名或药品名称
+                      </label>
+                      <input
+                        id="welcome-workbench-input-mobile"
+                        name="customInput"
+                        type="text"
+                        value={customInput}
+                        onChange={(e) => setCustomInput(e.target.value)}
+                        placeholder={welcomeCopy.placeholder}
+                        className="flex-1 min-w-0 bg-transparent py-2 text-base sm:text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)]/80 focus:outline-none"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={handleTriggerCamera}
+                        title="摄像头实时拍照"
+                        aria-label="摄像头实时拍照"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                      >
+                        <Camera className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={isAnalyzing}
+                        aria-label="开始核验"
+                        className="relative overflow-hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[#F6F5F0] hover:bg-[#101C18] disabled:opacity-45 transition-[background-color,transform] duration-150 enabled:active:scale-[0.94]"
+                      >
+                        {isAnalyzing ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ArrowUp className="h-4 w-4 text-[#FBBF24]" strokeWidth={2.2} />
+                        )}
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar-dark"
+                        />
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+
+            {/* 桌面端欢迎态：居中悬浮输入画布 */}
+            <div className="hidden lg:flex flex-1 min-h-0 overflow-y-auto bg-prism-ambient-workbench flex-col justify-between px-8 py-6">
+              <div className="flex-1 flex flex-col items-center justify-center max-w-[720px] w-full mx-auto py-6">
+                {/* 当前守护成员上下文提示 */}
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  className="mb-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-sm px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-emeraldLab-600 transition-colors duration-150"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emeraldLab-500" />
+                  <span>
+                    当前适用人群：
+                    <strong className="font-semibold text-[var(--ink-primary)]">
+                      {activeProfile.name}
+                    </strong>
+                    （{activeProfile.age}岁
+                    {activeProfile.medications.length > 0
+                      ? ` · 在服 ${activeProfile.medications.length} 药`
+                      : ''}
+                    ）
+                  </span>
+                  <span className="text-[11px] font-mono tabular-num text-emeraldLab-700">
+                    糖≤{activeProfile.dailyLimits.sugarGrams}g / 钠≤
+                    {activeProfile.dailyLimits.sodiumMg}mg
+                  </span>
+                </button>
+
+                {/* 主问候标题 */}
+                <h1 className="display-head text-center font-serif font-bold text-[36px] leading-[1.2] tracking-[-0.02em] text-[var(--ink-primary)] mb-7">
+                  {welcomeCopy.prefix}
+                  <span className="text-prism-gradient">{welcomeCopy.highlight}</span>
+                  {welcomeCopy.suffix}
+                </h1>
+
+                {/* 居中悬浮胶囊输入栏 */}
+                <form
+                  onSubmit={(e) => handleCustomSubmit(e)}
+                  className="w-full max-w-[660px]"
+                >
+                  <div className="relative flex items-center gap-2 rounded-[28px] bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 py-2 shadow-[0_12px_36px_-14px_rgba(11,18,16,0.16)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75 transition-[border-color,box-shadow] duration-150">
+                    <button
+                      type="button"
+                      onClick={handleTriggerUpload}
+                      title={
+                        activeMode === 'meal'
+                          ? '上传餐盘照片'
+                          : '上传食品包装或药盒照片'
+                      }
+                      aria-label="上传图片"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                    >
+                      <Plus className="h-5 w-5" strokeWidth={1.9} />
+                    </button>
+
+                    <label htmlFor="welcome-workbench-input-desktop" className="sr-only">
+                      输入配料表、菜名或药品名称
+                    </label>
+                    <input
+                      id="welcome-workbench-input-desktop"
+                      name="customInput"
+                      type="text"
+                      value={customInput}
+                      onChange={(e) => setCustomInput(e.target.value)}
+                      placeholder={welcomeCopy.placeholder}
+                      className="flex-1 min-w-0 bg-transparent py-2 text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)]/80 focus:outline-none"
+                    />
+
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] shrink-0">
+                      <activeModeMeta.Icon className="h-3 w-3 text-emeraldLab-700" />
+                      <span>{activeModeMeta.label}</span>
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={handleTriggerCamera}
+                      title="摄像头实时拍照"
+                      aria-label="摄像头实时拍照"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                    >
+                      <Camera className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                    </button>
+
+                    <button
+                      type="submit"
+                      disabled={isAnalyzing}
+                      aria-label="开始核验"
+                      className="relative overflow-hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[#F6F5F0] hover:bg-[#101C18] disabled:opacity-45 transition-[background-color,transform] duration-150 enabled:active:scale-[0.94]"
+                    >
+                      {isAnalyzing ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ArrowUp className="h-4 w-4 text-[#FBBF24]" strokeWidth={2.2} />
+                      )}
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar-dark"
+                      />
+                    </button>
+                  </div>
+                </form>
+
+                {/* 胶囊下方快捷操作按钮组（对标参考图胶囊下方轻量双胶囊） */}
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={handleTriggerUpload}
-                    title={
-                      activeMode === 'meal'
-                        ? '上传餐盘照片'
-                        : '上传食品包装或药盒照片'
-                    }
-                    aria-label="上传图片"
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
                   >
-                    <Plus className="h-5 w-5" strokeWidth={1.9} />
+                    <ImagePlus className="h-3.5 w-3.5 text-emeraldLab-700" strokeWidth={1.85} />
+                    <span>
+                      {activeMode === 'meal' ? '上传餐盘照片' : '上传包装 / 药盒'}
+                    </span>
                   </button>
-
-                  <label htmlFor="welcome-workbench-input" className="sr-only">
-                    输入配料表、菜名或药品名称
-                  </label>
-                  <input
-                    id="welcome-workbench-input"
-                    name="customInput"
-                    type="text"
-                    value={customInput}
-                    onChange={(e) => setCustomInput(e.target.value)}
-                    placeholder={welcomeCopy.placeholder}
-                    className="flex-1 min-w-0 bg-transparent py-2 text-base sm:text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)]/80 focus:outline-none"
-                  />
-
-                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] shrink-0">
-                    <activeModeMeta.Icon className="h-3 w-3 text-emeraldLab-700" />
-                    <span>{activeModeMeta.label}</span>
-                  </span>
 
                   <button
                     type="button"
                     onClick={handleTriggerCamera}
-                    title="摄像头实时拍照"
-                    aria-label="摄像头实时拍照"
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-prismOrange-600 transition-colors duration-150 enabled:active:scale-[0.96]"
                   >
-                    <Camera className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                    <Camera className="h-3.5 w-3.5 text-prismOrange-600" strokeWidth={1.85} />
+                    <span>实时拍照识图</span>
                   </button>
 
-                  <button
-                    type="submit"
-                    disabled={isAnalyzing}
-                    aria-label="开始核验"
-                    className="relative overflow-hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[#F6F5F0] hover:bg-[#101C18] disabled:opacity-45 transition-[background-color,transform] duration-150 enabled:active:scale-[0.94]"
-                  >
-                    {isAnalyzing ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowUp className="h-4 w-4 text-[#FBBF24]" strokeWidth={2.2} />
-                    )}
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar-dark"
-                    />
-                  </button>
+                  {activeMode === 'meal' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const mealSample = PRESET_SAMPLES.find((s) => s.mode === 'meal');
+                        if (mealSample) {
+                          handleSelectSample(mealSample);
+                        } else {
+                          setViewStage('report');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
+                    >
+                      <Flame className="h-3.5 w-3.5 text-prismOrange-600" strokeWidth={1.85} />
+                      <span>打开今日热量账本</span>
+                    </button>
+                  )}
                 </div>
-              </form>
 
-              {/* 胶囊下方快捷操作按钮组（对标参考图胶囊下方轻量双胶囊） */}
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleTriggerUpload}
-                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
-                >
-                  <ImagePlus className="h-3.5 w-3.5 text-emeraldLab-700" strokeWidth={1.85} />
-                  <span>
-                    {activeMode === 'meal' ? '上传餐盘照片' : '上传包装 / 药盒'}
-                  </span>
-                </button>
+                {/* 三条简洁快捷示例行（对标参考图输入框下方三条推荐） */}
+                <div className="mt-7 w-full max-w-[540px] space-y-1">
+                  {welcomeCopy.suggestions.map((sug) => {
+                    const SugIcon = sug.Icon;
+                    return (
+                      <button
+                        key={sug.label}
+                        type="button"
+                        onClick={sug.action}
+                        className="group w-full flex items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-left text-[13.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]/85 hover:text-[var(--ink-primary)] transition-colors duration-150"
+                      >
+                        <SugIcon
+                          className="h-4 w-4 shrink-0 text-[var(--ink-secondary)] group-hover:text-emeraldLab-700 transition-colors duration-150"
+                          strokeWidth={1.75}
+                        />
+                        <span className="truncate">{sug.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={handleTriggerCamera}
-                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-prismOrange-600 transition-colors duration-150 enabled:active:scale-[0.96]"
-                >
-                  <Camera className="h-3.5 w-3.5 text-prismOrange-600" strokeWidth={1.85} />
-                  <span>实时拍照识图</span>
-                </button>
-
-                {activeMode === 'meal' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const mealSample = PRESET_SAMPLES.find((s) => s.mode === 'meal');
-                      if (mealSample) {
-                        handleSelectSample(mealSample);
-                      } else {
-                        setViewStage('report');
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] font-medium text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(11,18,16,0.04)] hover:border-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
-                  >
-                    <Flame className="h-3.5 w-3.5 text-prismOrange-600" strokeWidth={1.85} />
-                    <span>打开今日热量账本</span>
-                  </button>
+              {/* 底部轻量访客与隐私提示 */}
+              <div className="shrink-0 max-w-[660px] w-full mx-auto pt-2 flex flex-wrap items-center justify-center gap-3 text-[12px] text-[var(--ink-secondary)]">
+                {!user ? (
+                  <div className="inline-flex flex-wrap items-center justify-center gap-2.5 rounded-full bg-[#0B1210] text-[#F6F5F0] pl-3.5 pr-1.5 py-1 border border-[rgba(246,245,240,0.14)]">
+                    <span className="inline-flex items-center gap-1.5 text-[11.5px]">
+                      <Lock className="h-3 w-3 text-[#FBBF24]" />
+                      <span>
+                        左侧 {PRESET_SAMPLES.length} 组标本免登录秒测；登录后解锁实拍识图与追问
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal()}
+                      className="inline-flex items-center gap-1 h-7 px-3 rounded-full bg-prism-cta text-[11.5px] font-bold transition-[filter,transform] duration-150 enabled:active:scale-[0.96]"
+                    >
+                      <LogIn className="h-3 w-3" />
+                      <span>一键体验</span>
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[11.5px] text-[var(--ink-secondary)] text-center">
+                    实拍原图仅留存本机浏览器端侧 · 点击左侧任意标本图片或直接输入即可开始核验
+                  </p>
                 )}
               </div>
-
-              {/* 三条简洁快捷示例行（对标参考图输入框下方三条推荐） */}
-              <div className="mt-7 w-full max-w-[540px] space-y-1">
-                {welcomeCopy.suggestions.map((sug) => {
-                  const SugIcon = sug.Icon;
-                  return (
-                    <button
-                      key={sug.label}
-                      type="button"
-                      onClick={sug.action}
-                      className="group w-full flex items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-left text-[13.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]/85 hover:text-[var(--ink-primary)] transition-colors duration-150"
-                    >
-                      <SugIcon
-                        className="h-4 w-4 shrink-0 text-[var(--ink-secondary)] group-hover:text-emeraldLab-700 transition-colors duration-150"
-                        strokeWidth={1.75}
-                      />
-                      <span className="truncate">{sug.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
-
-            {/* 底部轻量访客与隐私提示 */}
-            <div className="shrink-0 max-w-[660px] w-full mx-auto pt-2 flex flex-wrap items-center justify-center gap-3 text-[12px] text-[var(--ink-secondary)]">
-              {!user ? (
-                <div className="inline-flex flex-wrap items-center justify-center gap-2.5 rounded-full bg-[#0B1210] text-[#F6F5F0] pl-3.5 pr-1.5 py-1 border border-[rgba(246,245,240,0.14)]">
-                  <span className="inline-flex items-center gap-1.5 text-[11.5px]">
-                    <Lock className="h-3 w-3 text-[#FBBF24]" />
-                    <span>
-                      左侧 {PRESET_SAMPLES.length} 组标本免登录秒测；登录后解锁实拍识图与追问
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => openAuthModal()}
-                    className="inline-flex items-center gap-1 h-7 px-3 rounded-full bg-prism-cta text-[11.5px] font-bold transition-[filter,transform] duration-150 enabled:active:scale-[0.96]"
-                  >
-                    <LogIn className="h-3 w-3" />
-                    <span>一键体验</span>
-                  </button>
-                </div>
-              ) : (
-                <p className="text-[11.5px] text-[var(--ink-secondary)] text-center">
-                  实拍原图仅留存本机浏览器端侧 · 点击左侧任意标本图片或直接输入即可开始核验
-                </p>
-              )}
-            </div>
-          </div>
+          </>
         ) : (
           /* 状态 B：沉浸式检测报告流 + 底部悬浮胶囊输入栏 */
           <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
             <div
               ref={reportScrollRef}
-              className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 pb-36"
+              className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 pb-6 lg:pb-36"
             >
               <div className="mx-auto max-w-[880px] space-y-5">
                 {/* 当前成员红线快览条 */}
@@ -2433,9 +2656,16 @@ export function WorkbenchShell({
               </div>
             </div>
 
-            {/* 报告态底部悬浮胶囊输入栏（支持无缝追问鏡音或发起新文本/拍照核验） */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent px-4 sm:px-6 pt-6 pb-4">
-              <div className="pointer-events-auto mx-auto max-w-[740px]">
+            {/* 报告态底部胶囊输入栏（移动端实底固定防重叠 + Gemini 模式切换；桌面端悬浮渐隐） */}
+            <div className="shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:bottom-0 z-20 border-t border-[var(--border-hairline)] lg:border-t-0 bg-[var(--bg-canvas)]/95 backdrop-blur-md lg:bg-transparent lg:backdrop-blur-none lg:bg-gradient-to-t lg:from-[var(--bg-canvas)] lg:via-[var(--bg-canvas)]/95 lg:to-transparent px-3.5 sm:px-6 pt-2.5 lg:pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))] lg:pb-4">
+              <div className="lg:pointer-events-auto mx-auto max-w-[740px]">
+                <div className="lg:hidden mb-2 flex justify-center">
+                  <MobileGeminiModeSwitcher
+                    value={activeMode}
+                    onChange={handleSwitchMode}
+                    layoutId="mobileReportModePill"
+                  />
+                </div>
                 <form
                   onSubmit={(e) => {
                     if (bottomComposerMode === 'followup') {
