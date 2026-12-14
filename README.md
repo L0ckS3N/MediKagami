@@ -60,7 +60,7 @@ npm run build
 
 访问 `http://localhost:3000` 查看视差滚动叙事首页，访问 `http://localhost:3000/workbench` 进入全屏交互工作台。
 
-## Docker 一键部署（UCloud 香港 / Linux 云服务器）
+## Docker 一键部署
 
 ```bash
 # 1. 复制并编辑生产环境变量（填入你的 OpenAI 兼容模型 Key 与自定义配额）
