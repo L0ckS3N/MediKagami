@@ -61,6 +61,26 @@ case "$MODE" in
     APP_PORT="$(grep -E '^APP_PORT=' "$SCRIPT_DIR/.env" 2>/dev/null | cut -d '=' -f2 || true)"
     APP_PORT="${APP_PORT:-3000}"
 
+    # 确保 Linux 宿主机 ./data 挂载目录对容器内 nextjs (uid 1001 / gid 1001) 可写，避免 SQLite 报 EACCES / SQLITE_CANTOPEN
+    if [ "$(uname -s)" = "Linux" ]; then
+      if [ "$(id -u)" -eq 0 ]; then
+        chown -R 1001:1001 "$SCRIPT_DIR/data"
+      else
+        chmod a+rwx "$SCRIPT_DIR/data" 2>/dev/null || true
+        chmod -R a+rwX "$SCRIPT_DIR/data" 2>/dev/null || true
+        DATA_OWNER_UID="$(stat -c '%u' "$SCRIPT_DIR/data" 2>/dev/null || echo "")"
+        DATA_PERM_OCT="$(stat -c '%a' "$SCRIPT_DIR/data" 2>/dev/null || echo "")"
+        if [ "$DATA_OWNER_UID" != "1001" ]; then
+          case "$DATA_PERM_OCT" in
+            *7) ;;
+            *)
+              echo "[警告] $SCRIPT_DIR/data 当前可能无法被容器内 uid 1001 写入，请执行：sudo chown -R 1001:1001 \"$SCRIPT_DIR/data\""
+              ;;
+          esac
+        fi
+      fi
+    fi
+
     echo "正在构建并后台启动 MediKagami Docker 容器..."
     docker compose up -d --build
 

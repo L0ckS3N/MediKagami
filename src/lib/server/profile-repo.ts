@@ -180,7 +180,7 @@ export function upsertUserProfile(userId: string, profile: FamilyProfile): Famil
         .get(userId) as { next_order: number }
     ).next_order ?? 0);
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(`
       INSERT INTO family_profiles (
@@ -228,7 +228,18 @@ export function upsertUserProfile(userId: string, profile: FamilyProfile): Famil
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    for (const med of profile.medications.slice(0, 20)) {
+    // 按药箱条目 id 去重，避免单次提交重复 id 触发主键约束 500
+    const seenMedIds = new Set<string>();
+    const uniqueMeds: ActiveMedication[] = [];
+    for (const med of profile.medications) {
+      const normalizedId = med.id.trim();
+      if (!normalizedId || seenMedIds.has(normalizedId)) continue;
+      seenMedIds.add(normalizedId);
+      uniqueMeds.push({ ...med, id: normalizedId });
+      if (uniqueMeds.length >= 20) break;
+    }
+
+    for (const med of uniqueMeds) {
       insertMed.run(
         med.id,
         profile.id,
@@ -253,22 +264,48 @@ export function upsertUserProfile(userId: string, profile: FamilyProfile): Famil
 export function deleteUserProfile(
   userId: string,
   profileId: string
-): { deleted: boolean; profiles: FamilyProfile[] } {
+): { deleted: boolean; reason?: 'not_found' | 'last_profile'; profiles: FamilyProfile[] } {
   const db = getDb();
-  const countRow = db
-    .prepare('SELECT COUNT(*) as cnt FROM family_profiles WHERE user_id = ?')
-    .get(userId) as { cnt: number };
+  let deleted = false;
+  let reason: 'not_found' | 'last_profile' | undefined;
 
-  if (countRow.cnt <= 1) {
-    return { deleted: false, profiles: listUserProfiles(userId) };
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const targetRow = db
+      .prepare('SELECT id FROM family_profiles WHERE user_id = ? AND id = ?')
+      .get(userId, profileId) as { id: string } | undefined;
+
+    if (!targetRow) {
+      reason = 'not_found';
+    } else {
+      const countRow = db
+        .prepare('SELECT COUNT(*) as cnt FROM family_profiles WHERE user_id = ?')
+        .get(userId) as { cnt: number };
+
+      if (countRow.cnt <= 1) {
+        reason = 'last_profile';
+      } else {
+        const result = db
+          .prepare('DELETE FROM family_profiles WHERE user_id = ? AND id = ?')
+          .run(userId, profileId);
+        if (Number(result.changes) > 0) {
+          deleted = true;
+        } else {
+          reason = 'not_found';
+        }
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
   }
 
-  db.prepare('DELETE FROM family_profiles WHERE user_id = ? AND id = ?').run(
-    userId,
-    profileId
-  );
-
-  return { deleted: true, profiles: listUserProfiles(userId) };
+  return {
+    deleted,
+    ...(reason ? { reason } : {}),
+    profiles: listUserProfiles(userId),
+  };
 }
 
 export function listUserScanHistory(userId: string, limit = 15): LocalHistoryRecord[] {

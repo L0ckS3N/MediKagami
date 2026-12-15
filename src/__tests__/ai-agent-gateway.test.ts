@@ -1,10 +1,25 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { POST as analyzePost } from '@/app/api/analyze/route';
+import { POST as loginPost } from '@/app/api/auth/login/route';
 import { POST as chatPost } from '@/app/api/chat/route';
 import { GET as healthGet } from '@/app/api/health/route';
-import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
-import { runDeterministicAnalysis } from '@/lib/deterministic-engine';
+import { GET as mcpGet } from '@/app/api/mcp/route';
+import {
+  DEFAULT_FAMILY_PROFILES,
+  normalizeIngredientName,
+} from '@/data/knowledge-base';
+import {
+  calculateNutritionNrv,
+  detectEmergencyCrisis,
+  evaluateDrugInteractions,
+  evaluateFoodDrugInteractions,
+  evaluateGb2760Additives,
+  expandDrugBrandToActives,
+  runDeterministicAnalysis,
+} from '@/lib/deterministic-engine';
+import { getLocalDateKey, suggestMealSlotByHour } from '@/lib/meal-engine';
 import { getHybridRagEngine } from '@/lib/rag-engine';
+import { buildMedicationIcs } from '@/lib/utils';
 import {
   applyDeterministicSafetyLock,
   planAutonomousMcpTools,
@@ -23,6 +38,7 @@ import {
 } from '@/lib/server/persona-guard';
 import {
   checkSlidingWindowRateLimit,
+  getClientIp,
   resetRateLimitersForTests,
   sanitizeUserPromptInput,
 } from '@/lib/server/security-gateway';
@@ -132,6 +148,14 @@ describe('安全网关、jsonrepair 容错、自主规划 Agent、混合 RAG 与
     });
     expect(planMinimal).toEqual(['query_gb2760_additive']);
 
+    // 1b. 食品含西柚但当前人群无在服药：绝不空传 activeMedications 给 check_food_drug_interaction
+    const planFoodNoMeds = planAutonomousMcpTools({
+      mode: 'food',
+      extractedItems: ['西柚浓缩汁', '果葡糖浆'],
+      profile: selfProfile,
+    });
+    expect(planFoodNoMeds).toEqual(['query_gb2760_additive']);
+
     // 2. 食品有营养表 + 爷爷在服降压药：自动规划 3 个工具联动
     const planFullFood = planAutonomousMcpTools({
       mode: 'food',
@@ -153,13 +177,13 @@ describe('安全网关、jsonrepair 容错、自主规划 Agent、混合 RAG 与
       'check_food_drug_interaction',
     ]);
 
-    // 3. 药品模式：调度多药冲突碰撞
+    // 3. 药品模式：只调度多药冲突碰撞，不把药品成分误传入食药工具
     const planDrug = planAutonomousMcpTools({
       mode: 'drug',
       extractedItems: ['对乙酰氨基酚', '布洛芬'],
       profile: grandpaProfile,
     });
-    expect(planDrug).toContain('check_drug_interaction');
+    expect(planDrug).toEqual(['check_drug_interaction']);
   });
 
   it('确定性安全硬覆写锁禁止 LLM 弱化 MCP 判定的 FATAL / HIGH 风险', () => {
@@ -230,12 +254,21 @@ describe('安全网关、jsonrepair 容错、自主规划 Agent、混合 RAG 与
     expect(timedOut.hits[0]?.doc.code).toContain('GB 2760');
   });
 
-  it('resolveAiConfig 自动过滤占位符 Key，防止未配置时误发无效外部请求', () => {
-    const resolved = resolveAiConfig({
-      baseUrl: 'https://api.example.com/v1',
-      apiKey: 'your_api_key_here',
-    });
-    expect(resolved.source).not.toBe('byok');
+  it('resolveAiConfig 自动过滤占位符环境变量 Key，防止未配置时误发无效外部请求', () => {
+    const prevBase = process.env.AI_BASE_URL;
+    const prevKey = process.env.AI_API_KEY;
+    try {
+      process.env.AI_BASE_URL = 'https://api.example.com/v1';
+      process.env.AI_API_KEY = 'your_api_key_here';
+      const resolved = resolveAiConfig();
+      expect(resolved.configured).toBe(false);
+      expect(resolved.source).toBe('none');
+    } finally {
+      if (prevBase === undefined) delete process.env.AI_BASE_URL;
+      else process.env.AI_BASE_URL = prevBase;
+      if (prevKey === undefined) delete process.env.AI_API_KEY;
+      else process.env.AI_API_KEY = prevKey;
+    }
   });
 
   it('模式 A 权限分层：访客可免费体验预设样本 SSE，自定义文本/图片/追问均返回 401 引导登录', async () => {
@@ -260,6 +293,24 @@ describe('安全网关、jsonrepair 容错、自主规划 Agent、混合 RAG 与
     expect(finalEvt).toBeDefined();
     expect(finalEvt?.data.runtimeMode).toBe('guest-deterministic');
     expect(guestEvents.some((e) => e.event === 'step')).toBe(true);
+
+    // 严格核验 Stage 3 MCP 链路与 Stage 5 裁决完全一致且 0 协议校验错误
+    const stepItems = guestEvents
+      .filter((e) => e.event === 'step')
+      .map((e) => e.data.step as { id: string; stage: string; status: string; payloadPreview?: Record<string, unknown> });
+    const mcpSteps = stepItems.filter((s) => s.stage === 'mcp');
+    expect(mcpSteps.length).toBe(3);
+    for (const step of mcpSteps) {
+      expect(step.payloadPreview?.isError).toBe(false);
+    }
+    const foodDrugStep = mcpSteps.find((s) => s.id === 'step-mcp-food-drug');
+    expect(foodDrugStep?.status).toBe('flagged');
+    expect(Number(foodDrugStep?.payloadPreview?.conflictsCount)).toBeGreaterThanOrEqual(1);
+    const nrvStep = mcpSteps.find((s) => s.id === 'step-mcp-nrv');
+    expect(nrvStep?.payloadPreview?.metricsCount).toBe(4);
+    const finalResult = finalEvt?.data.result as { overallRisk: string; conflicts: unknown[] };
+    expect(finalResult.overallRisk).toBe('FATAL');
+    expect(finalResult.conflicts.length).toBeGreaterThanOrEqual(1);
 
     // 2. 访客请求自定义文本检测 -> 401 AUTH_REQUIRED
     const guestTextRes = await analyzePost(
@@ -376,15 +427,24 @@ describe('安全网关、jsonrepair 容错、自主规划 Agent、混合 RAG 与
     const chatEvents = await readSseEvents(chatRes);
     const toolEvt = chatEvents.find((e) => e.event === 'tool');
     expect(toolEvt?.data.toolName).toBe('export_med_schedule_ics');
-    const icsObj = toolEvt?.data.ics as { icsContent?: string } | undefined;
+    const icsObj = toolEvt?.data.ics as
+      | { icsContent?: string; times?: string[] }
+      | undefined;
     expect(icsObj?.icsContent).toContain('BEGIN:VCALENDAR');
+    expect(icsObj?.times).toEqual(['080000', '200000']);
+    expect(icsObj?.icsContent).toContain('T080000');
+    expect(icsObj?.icsContent).toContain('T200000');
 
-    // 3. Health 自检端点验证
+    // 3. Health 自检端点验证（不暴露用户数、档案数与模型名）
     const healthRes = await healthGet();
     expect(healthRes.status).toBe(200);
     const healthJson = await healthRes.json();
     expect(healthJson.status).toBe('ok');
     expect(healthJson.database.engine).toBe('sqlite');
+    expect(healthJson.database.usersCount).toBeUndefined();
+    expect(healthJson.database.profilesCount).toBeUndefined();
+    expect(healthJson.ai.chatModel).toBeUndefined();
+    expect(healthJson.ai.visionModel).toBeUndefined();
     expect(healthJson.mcp.toolsCount).toBe(5);
   });
 
@@ -527,5 +587,227 @@ describe('安全网关、jsonrepair 容错、自主规划 Agent、混合 RAG 与
     expect(stentResult.overallRisk).toBe('FATAL');
     expect(stentResult.saferAlternatives.join(' ')).toMatch(/泮托拉唑|雷贝拉唑/);
     expect(stentResult.saferAlternatives.join(' ')).not.toContain('藿香正气');
+  });
+
+  it('P0-2 回归：历史小药箱仅存商品名时自动展开复方成分，且多种在服药同中食药冲突全部上报', () => {
+    // 1. 历史数据 activeIngredients 仅存商品名 ['999感冒灵'] 时，扫描泰诺仍检出对乙酰氨基酚叠加 FATAL
+    const legacyOverlap = evaluateDrugInteractions({
+      scannedDrugs: [{ brandName: '泰诺', activeIngredients: ['泰诺'] }],
+      cabinetDrugs: [{ brandName: '999感冒灵', activeIngredients: ['999感冒灵'] }],
+    });
+    expect(legacyOverlap.highestRisk).toBe('FATAL');
+    expect(legacyOverlap.conflicts.length).toBeGreaterThanOrEqual(2);
+
+    // 2. 历史数据 activeIngredients 仅存 ['藿香正气水']，扫描头孢克肟仍触发双硫仑 FATAL
+    const legacyDisulfiram = evaluateDrugInteractions({
+      scannedDrugs: [{ brandName: '头孢克肟' }],
+      cabinetDrugs: [{ brandName: '藿香正气水', activeIngredients: ['藿香正气水'] }],
+    });
+    expect(legacyDisulfiram.highestRisk).toBe('FATAL');
+    expect(legacyDisulfiram.conflicts[0]?.headline).toContain('双硫仑');
+
+    // 3. 食药跨界冲突：多种在服药（氨氯地平 + 辛伐他汀）同时命中西柚汁时全部报告
+    const multiFoodDrug = evaluateFoodDrugInteractions({
+      foodTitle: '鲜榨西柚汁',
+      foodIngredients: ['西柚浓缩汁'],
+      activeMedications: [
+        { brandName: '苯磺酸氨氯地平片', activeIngredients: ['苯磺酸氨氯地平片'] },
+        { brandName: '辛伐他汀片', activeIngredients: ['辛伐他汀片'] },
+      ],
+    });
+    expect(multiFoodDrug.highestRisk).toBe('FATAL');
+    expect(multiFoodDrug.conflicts.length).toBeGreaterThanOrEqual(2);
+    expect(multiFoodDrug.conflicts.map((c) => c.targetNode).join(' ')).toContain(
+      '苯磺酸氨氯地平片'
+    );
+    expect(multiFoodDrug.conflicts.map((c) => c.targetNode).join(' ')).toContain(
+      '辛伐他汀片'
+    );
+  });
+
+  it('Batch 2 (P1-7/8/10/11/12) 回归：Markdown 净化、限流防伪造、extracted 免视觉重算、时区/ICS 进位与否定词/科普保护', async () => {
+    // 1. P1-7: stripMarkdownFormatting 剥离斜体、链接、引用与表格，保留正文与 snake_case
+    const md = stripMarkdownFormatting(
+      '> *重点提醒*：请查看 [国标说明](https://example.com)\n| 项目 | 风险 |\n| --- | --- |\n| 糖 | 高 |\n保留_标识_与 foo_bar_baz'
+    );
+    expect(md).not.toContain('*重点提醒*');
+    expect(md).not.toContain('https://example.com');
+    expect(md).not.toContain('| --- |');
+    expect(md).toContain('重点提醒');
+    expect(md).toContain('国标说明');
+    expect(md).toContain('foo_bar_baz');
+
+    // 2. P1-7: /api/analyze 拒绝 0 或负 dailyLimits，防止除零
+    const badLimitsRes = await analyzePost(
+      new Request('http://localhost:3000/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          inputType: 'sample',
+          mode: 'food',
+          sampleId: 'sample-grapefruit-soda',
+          profile: {
+            ...DEFAULT_FAMILY_PROFILES[0],
+            dailyLimits: { sugarGrams: 0, sodiumMg: 2000, fatGrams: 50, energyKj: 7500 },
+          },
+        }),
+      })
+    );
+    expect(badLimitsRes.status).toBe(400);
+
+    // 3. P1-8: getClientIp 默认忽略伪造 X-Forwarded-For，仅 TRUST_PROXY=true 时信任
+    const prevTrust = process.env.TRUST_PROXY;
+    try {
+      delete process.env.TRUST_PROXY;
+      const spoofedReq = new Request('http://localhost:3000/api/analyze', {
+        headers: { 'x-forwarded-for': '8.8.8.8' },
+      });
+      expect(getClientIp(spoofedReq)).toBe('direct');
+      process.env.TRUST_PROXY = 'true';
+      expect(getClientIp(spoofedReq)).toBe('8.8.8.8');
+    } finally {
+      if (prevTrust === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = prevTrust;
+    }
+
+    // 4. P1-8: 登录按账号维度防爆破（连续 8 次后第 9 次 429）
+    for (let i = 0; i < 8; i++) {
+      await loginPost(
+        new Request('http://localhost:3000/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ account: 'victim_acct', password: 'WrongPassword!' }),
+        })
+      );
+    }
+    const blockedLogin = await loginPost(
+      new Request('http://localhost:3000/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account: 'victim_acct', password: 'WrongPassword!' }),
+      })
+    );
+    expect(blockedLogin.status).toBe(429);
+
+    // 5. P1-8: /api/mcp 速率限制生效
+    const prevMcpLimit = process.env.MCP_RATE_LIMIT_PER_MINUTE;
+    try {
+      process.env.MCP_RATE_LIMIT_PER_MINUTE = '2';
+      resetRateLimitersForTests();
+      expect((await mcpGet(new Request('http://localhost:3000/api/mcp'))).status).toBe(200);
+      expect((await mcpGet(new Request('http://localhost:3000/api/mcp'))).status).toBe(200);
+      expect((await mcpGet(new Request('http://localhost:3000/api/mcp'))).status).toBe(429);
+    } finally {
+      if (prevMcpLimit === undefined) delete process.env.MCP_RATE_LIMIT_PER_MINUTE;
+      else process.env.MCP_RATE_LIMIT_PER_MINUTE = prevMcpLimit;
+      resetRateLimitersForTests();
+    }
+
+    // 6. P1-11: /api/analyze 支持 inputType='extracted' 跳过视觉模型并保留 drugItems / extractedRawItems
+    const reg = registerUserAccount({ username: 'extracted_tester', password: 'Password123' });
+    expect(reg.ok).toBe(true);
+    if (!reg.ok) return;
+    const session = createSessionForUser(reg.user.id, 'Vitest');
+    const extractedRes = await analyzePost(
+      new Request('http://localhost:3000/api/analyze', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `${SESSION_COOKIE_NAME}=${session.token}`,
+        },
+        body: JSON.stringify({
+          inputType: 'extracted',
+          mode: 'food',
+          profile: DEFAULT_FAMILY_PROFILES[1],
+          extractedData: {
+            itemTitle: '实拍红西柚汁',
+            extractedItems: ['西柚浓缩汁', '果葡糖浆'],
+          },
+        }),
+      })
+    );
+    expect(extractedRes.status).toBe(200);
+    const extEvents = await readSseEvents(extractedRes);
+    const extSteps = extEvents
+      .filter((e) => e.event === 'step')
+      .map((e) => e.data.step as { stage: string; id: string });
+    expect(extSteps.some((s) => s.id === 'step-vision-ok')).toBe(false);
+    expect(extSteps.some((s) => s.id === 'step-vision-reused')).toBe(true);
+    expect(extSteps.some((s) => s.id === 'step-mcp-food-drug')).toBe(true);
+    const extFinal = extEvents.find((e) => e.event === 'final')?.data.result as {
+      overallRisk: string;
+      extractedRawItems?: string[];
+    };
+    expect(extFinal.overallRisk).toBe('FATAL');
+    expect(extFinal.extractedRawItems).toEqual(['西柚浓缩汁', '果葡糖浆']);
+
+    // 7. P1-10 & P1-12: 时区安全与 RFC 5545 .ics 进位/转义
+    expect(getLocalDateKey(new Date('2026-12-14T16:30:00Z'), 'Asia/Shanghai')).toBe('2026-12-15');
+    expect(suggestMealSlotByHour(new Date('2026-12-15T04:00:00Z'), 'Asia/Shanghai')).toBe('lunch');
+    const ics = buildMedicationIcs({
+      medTitle: '氨氯地平, 5mg; 注意',
+      profileName: '陈爷爷',
+      times: ['085000', '235000'],
+      days: 3,
+      note: '严禁西柚汁\n温水送服; 按时',
+      now: new Date('2026-12-14T16:30:00Z'),
+      timeZone: 'Asia/Shanghai',
+    });
+    expect(ics).toContain('DTSTART:20261215T085000');
+    expect(ics).toContain('DTEND:20261215T090500');
+    expect(ics).toContain('DTSTART:20261215T235000');
+    expect(ics).toContain('DTEND:20261216T000500');
+    expect(ics).not.toContain('086500');
+    expect(ics).not.toContain('236500');
+    expect(ics).toContain('严禁西柚汁\\n温水送服\\; 按时');
+
+    // 8. P1-12: 泛词不误匹配药典、否定词/化学名不误判酒精/花生、科普提问不误杀 120、NRV 阈值统一防除零
+    expect(expandDrugBrandToActives('片').matchedCatalogId).toBeUndefined();
+    expect(expandDrugBrandToActives('胶囊').matchedCatalogId).toBeUndefined();
+    expect(expandDrugBrandToActives('钠').matchedCatalogId).toBeUndefined();
+
+    expect(normalizeIngredientName('无酒精啤酒')).not.toBe('食用酒精');
+    expect(normalizeIngredientName('苯乙醇')).not.toBe('食用酒精');
+    expect(normalizeIngredientName('无花生燕麦')).not.toBe('花生蛋白');
+    const nonAlcCheck = evaluateGb2760Additives({
+      items: ['无酒精啤酒', '苯乙醇', '无花生燕麦'],
+      profileAllergens: ['食用酒精', '花生蛋白'],
+      profileName: '过敏人群',
+    });
+    expect(nonAlcCheck.highestRisk).toBe('SAFE');
+    expect(nonAlcCheck.allergenConflicts).toHaveLength(0);
+
+    expect(detectEmergencyCrisis('什么是过敏性休克？')).toBe(false);
+    expect(detectEmergencyCrisis('呼吸困难有哪些常见原因？')).toBe(false);
+    expect(detectEmergencyCrisis('不小心喝了半瓶感冒药现在呼吸困难')).toBe(true);
+
+    const nrv = calculateNutritionNrv({
+      nutrition: {
+        servingLabel: '每份',
+        energyKj: 300,
+        proteinG: 0,
+        fatG: 0,
+        carbG: 20,
+        sugarG: 20,
+        sodiumMg: 100,
+      },
+      dailyLimits: { sugarGrams: 0, sodiumMg: 2000, fatGrams: 50, energyKj: 7500 },
+    });
+    expect(nrv.metrics.every((m) => Number.isFinite(m.percent))).toBe(true);
+    const nrvMid = calculateNutritionNrv({
+      nutrition: {
+        servingLabel: '每份',
+        energyKj: 400,
+        proteinG: 0,
+        fatG: 5,
+        carbG: 22,
+        sugarG: 22,
+        sodiumMg: 100,
+      },
+      dailyLimits: { sugarGrams: 25, sodiumMg: 2000, fatGrams: 50, energyKj: 7500 },
+    });
+    // 22/25 = 88% -> 统一阈值下单项与总评均为 CAUTION（>=45%, <100%）
+    expect(nrvMid.metrics.find((m) => m.label === '游离糖')?.status).toBe('CAUTION');
+    expect(nrvMid.highestRisk).toBe('CAUTION');
   });
 });

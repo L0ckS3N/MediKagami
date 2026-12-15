@@ -21,6 +21,12 @@ export async function DELETE(
 
   const outcome = deleteUserProfile(user.id, id);
   if (!outcome.deleted) {
+    if (outcome.reason === 'not_found') {
+      return NextResponse.json(
+        { error: '未找到对应的健康档案', profiles: outcome.profiles },
+        { status: 404 }
+      );
+    }
     return NextResponse.json(
       { error: '至少保留一个健康档案', profiles: outcome.profiles },
       { status: 400 }

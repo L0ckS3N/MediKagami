@@ -5,9 +5,7 @@
 @tailwind utilities;
 
 :root {
-  --font-noto-serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'Source Han Serif SC', Georgia, serif;
-  --font-noto-sans: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
-  --font-jetbrains-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* 字体变量由 layout.tsx 的 next/font/google 自托管加载器挂载到 html，避免外链阻塞首屏 */
 
   /* Locked Project Color Palette + Emerald-to-Orange Optical Prism Spectrum */
   --bg-canvas: #F6F5F0;

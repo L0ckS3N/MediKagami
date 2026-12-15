@@ -8,10 +8,8 @@ import {
   ArrowUpRight,
   LogIn,
   LogOut,
-  Settings2,
 } from 'lucide-react';
 import { AuthModal } from '@/components/auth/AuthModal';
-import { ByokSettingsModal } from '@/components/layout/ByokSettingsModal';
 import { KagamiSeal, MediKagamiMark } from '@/components/brand/MediKagamiMark';
 import { cn } from '@/lib/utils';
 import { useMediLensStore } from '@/store/useMediLensStore';
@@ -37,7 +35,6 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
   } = useMediLensStore();
 
   const [scrolled, setScrolled] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     void hydrate();
@@ -151,18 +148,6 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
               </button>
             )}
 
-            {variant === 'workbench' && (
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                title="模型接口设置"
-                aria-label="模型接口设置"
-                className="inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] transition-[border-color,color,transform] duration-150 shrink-0 enabled:active:scale-[0.96]"
-              >
-                <Settings2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={1.75} />
-              </button>
-            )}
-
             {variant === 'landing' ? (
               <Link
                 href="/workbench"
@@ -206,12 +191,6 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
 
       {/* 登录 / 注册弹窗 */}
       <AuthModal />
-
-      {/* 模型接口设置弹窗 */}
-      <ByokSettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-      />
     </>
   );
 }

@@ -58,6 +58,101 @@ export function getRiskMeta(level: RiskLevel) {
   }
 }
 
+const DEFAULT_ICS_TIMEZONE = 'Asia/Shanghai';
+
+function resolveIcsTimeZone(explicitTimeZone?: string): string {
+  if (explicitTimeZone && explicitTimeZone.trim().length > 0) {
+    return explicitTimeZone.trim();
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (browserTz) return browserTz;
+    } catch {
+      // ignore and fall back
+    }
+    return DEFAULT_ICS_TIMEZONE;
+  }
+  const envTz =
+    typeof process !== 'undefined' && process.env?.TZ?.trim()
+      ? process.env.TZ.trim()
+      : '';
+  return envTz || DEFAULT_ICS_TIMEZONE;
+}
+
+function getDatePartsInTimeZone(
+  date: Date,
+  timeZone: string
+): { year: number; month: number; day: number } {
+  const extract = (tz: string) => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const year = Number.parseInt(
+      parts.find((p) => p.type === 'year')?.value ?? '',
+      10
+    );
+    const month = Number.parseInt(
+      parts.find((p) => p.type === 'month')?.value ?? '',
+      10
+    );
+    const day = Number.parseInt(
+      parts.find((p) => p.type === 'day')?.value ?? '',
+      10
+    );
+    if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+      return { year, month, day };
+    }
+    return null;
+  };
+
+  try {
+    const primary = extract(timeZone);
+    if (primary) return primary;
+  } catch {
+    // fall through to default timezone
+  }
+
+  try {
+    const fallback = extract(DEFAULT_ICS_TIMEZONE);
+    if (fallback) return fallback;
+  } catch {
+    // fall through to local Date getters
+  }
+
+  return {
+    year: date.getFullYear(),
+    month: date.getMonth() + 1,
+    day: date.getDate(),
+  };
+}
+
+function formatUtcWallStamp(date: Date): string {
+  const y = String(date.getUTCFullYear()).padStart(4, '0');
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  const ss = String(date.getUTCSeconds()).padStart(2, '0');
+  return `${y}${m}${d}T${hh}${mm}${ss}`;
+}
+
+/**
+ * RFC 5545 Section 3.3.11 TEXT 转义：
+ * 移除非法控制字符，并严格按顺序转义反斜杠、换行、分号与逗号。
+ */
+export function escapeIcsText(text: string): string {
+  return text
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
 /**
  * 确定性工具 export_med_schedule_ics：生成标准 RFC 5545 手机服药提醒日历文件
  */
@@ -67,33 +162,64 @@ export function buildMedicationIcs(params: {
   times?: string[]; // e.g., ['083000', '123000', '193000']
   days?: number;
   note: string;
+  timeZone?: string;
+  now?: Date;
 }): string {
-  const { medTitle, profileName, times = ['083000', '193000'], days = 7, note } = params;
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const dtStamp = `${y}${m}${d}T000000Z`;
+  const {
+    medTitle,
+    profileName,
+    times = ['083000', '193000'],
+    days = 7,
+    note,
+    timeZone,
+    now = new Date(),
+  } = params;
+  const tz = resolveIcsTimeZone(timeZone);
+  const { year, month, day } = getDatePartsInTimeZone(now, tz);
+  const dtStamp = `${formatUtcWallStamp(now)}Z`;
+  const safeDays = Math.max(
+    1,
+    Math.min(365, Math.floor(Number.isFinite(days) ? days : 7))
+  );
+  const uidBase = now.getTime();
+
+  const summaryText = escapeIcsText(
+    `【食药明鉴提醒】${profileName} 服药核对 - ${medTitle}`
+  );
+  const descriptionText = escapeIcsText(note);
+  const alarmDescText = escapeIcsText(
+    `请核对服药剂量并避开冲突饮食：${medTitle}`
+  );
 
   const events = times
-    .map((t, idx) => {
-      const startDate = `${y}${m}${d}T${t}`;
-      const endHour = String(Number(t.slice(0, 2))).padStart(2, '0');
-      const endMin = String(Number(t.slice(2, 4)) + 15).padStart(2, '0');
-      const endDate = `${y}${m}${d}T${endHour}${endMin}00`;
+    .map((rawTime, idx) => {
+      const digits = rawTime.replace(/\D/g, '').padEnd(6, '0');
+      const rawH = Number.parseInt(digits.slice(0, 2), 10);
+      const rawM = Number.parseInt(digits.slice(2, 4), 10);
+      const rawS = Number.parseInt(digits.slice(4, 6), 10);
+      const hh = Number.isFinite(rawH) ? Math.min(23, Math.max(0, rawH)) : 8;
+      const mm = Number.isFinite(rawM) ? Math.min(59, Math.max(0, rawM)) : 30;
+      const ss = Number.isFinite(rawS) ? Math.min(59, Math.max(0, rawS)) : 0;
+
+      // 使用 UTC Date 执行纯日历+15分钟进位运算（正确处理 085000 -> 090500 及 235000 -> 次日 000500）
+      const startWall = new Date(Date.UTC(year, month - 1, day, hh, mm, ss));
+      const endWall = new Date(startWall.getTime() + 15 * 60 * 1000);
+      const startDate = formatUtcWallStamp(startWall);
+      const endDate = formatUtcWallStamp(endWall);
+
       return [
         'BEGIN:VEVENT',
-        `UID:medikagami-${Date.now()}-${idx}@medikagami.ai`,
+        `UID:medikagami-${uidBase}-${idx}@medikagami.ai`,
         `DTSTAMP:${dtStamp}`,
         `DTSTART:${startDate}`,
         `DTEND:${endDate}`,
-        `RRULE:FREQ=DAILY;COUNT=${days}`,
-        `SUMMARY:【食药明鉴提醒】${profileName} 服药核对 - ${medTitle}`,
-        `DESCRIPTION:${note.replace(/\n/g, '\\n')}`,
+        `RRULE:FREQ=DAILY;COUNT=${safeDays}`,
+        `SUMMARY:${summaryText}`,
+        `DESCRIPTION:${descriptionText}`,
         'BEGIN:VALARM',
         'TRIGGER:-PT5M',
         'ACTION:DISPLAY',
-        `DESCRIPTION:请核对服药剂量并避开冲突饮食：${medTitle}`,
+        `DESCRIPTION:${alarmDescText}`,
         'END:VALARM',
         'END:VEVENT',
       ].join('\r\n');

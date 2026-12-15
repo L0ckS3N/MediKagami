@@ -1,6 +1,11 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { createMediKagamiMcpServer } from '@/mcp/server';
 import { KNOWLEDGE_BASE_STATS } from '@/data/knowledge-base';
+import {
+  checkSlidingWindowRateLimit,
+  getClientIp,
+  getMcpRateLimitPerMinute,
+} from '@/lib/server/security-gateway';
+import { createMediKagamiMcpServer } from '@/mcp/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,7 +61,39 @@ async function handleMcpRequest(request: Request): Promise<Response> {
   }
 }
 
+function enforceMcpRateLimit(request: Request): Response | null {
+  const ip = getClientIp(request);
+  const rate = checkSlidingWindowRateLimit(
+    `mcp:${ip}`,
+    getMcpRateLimitPerMinute(),
+    60 * 1000
+  );
+  if (!rate.allowed) {
+    return withCors(
+      Response.json(
+        {
+          jsonrpc: '2.0',
+          error: {
+            code: -32029,
+            message: `MCP 请求过于频繁，请 ${rate.retryAfterSec} 秒后再试`,
+          },
+          id: null,
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(rate.retryAfterSec),
+          },
+        }
+      )
+    );
+  }
+  return null;
+}
+
 export async function POST(request: Request): Promise<Response> {
+  const limited = enforceMcpRateLimit(request);
+  if (limited) return limited;
   return handleMcpRequest(request);
 }
 
@@ -65,6 +102,9 @@ export async function POST(request: Request): Promise<Response> {
  * 若客户端带 Accept: text/event-stream 则按 MCP Streamable HTTP 规范转交传输层。
  */
 export async function GET(request: Request): Promise<Response> {
+  const limited = enforceMcpRateLimit(request);
+  if (limited) return limited;
+
   const accept = request.headers.get('accept') || '';
   if (accept.includes('text/event-stream')) {
     return handleMcpRequest(request);
@@ -96,6 +136,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function DELETE(request: Request): Promise<Response> {
+  const limited = enforceMcpRateLimit(request);
+  if (limited) return limited;
   return handleMcpRequest(request);
 }
 

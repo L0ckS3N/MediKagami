@@ -20,15 +20,94 @@ export function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-export function getLocalDateKey(now: Date = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+const DEFAULT_SERVER_TIMEZONE = 'Asia/Shanghai';
+
+function resolveDefaultTimeZone(explicitTimeZone?: string): string {
+  if (explicitTimeZone && explicitTimeZone.trim().length > 0) {
+    return explicitTimeZone.trim();
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (browserTz) return browserTz;
+    } catch {
+      // ignore and fall back
+    }
+    return DEFAULT_SERVER_TIMEZONE;
+  }
+  const envTz =
+    typeof process !== 'undefined' && process.env?.TZ?.trim()
+      ? process.env.TZ.trim()
+      : '';
+  return envTz || DEFAULT_SERVER_TIMEZONE;
 }
 
-export function suggestMealSlotByHour(now: Date = new Date()): MealSlot {
-  const hour = now.getHours();
+function formatDateKeyInZone(date: Date, timeZone: string): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const parts = formatter.formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value;
+  const month = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
+  if (year && month && day) {
+    return `${year}-${month}-${day}`;
+  }
+  return formatter.format(date);
+}
+
+function getHourInZone(date: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: 'numeric',
+    hour12: false,
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const hourStr = parts.find((p) => p.type === 'hour')?.value;
+  const parsed = Number.parseInt(hourStr ?? '', 10);
+  if (Number.isFinite(parsed)) {
+    return parsed % 24;
+  }
+  return date.getHours();
+}
+
+export function getLocalDateKey(
+  now: Date = new Date(),
+  timeZone?: string
+): string {
+  const tz = resolveDefaultTimeZone(timeZone);
+  try {
+    return formatDateKeyInZone(now, tz);
+  } catch {
+    try {
+      return formatDateKeyInZone(now, DEFAULT_SERVER_TIMEZONE);
+    } catch {
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+  }
+}
+
+export function suggestMealSlotByHour(
+  now: Date = new Date(),
+  timeZone?: string
+): MealSlot {
+  const tz = resolveDefaultTimeZone(timeZone);
+  let hour: number;
+  try {
+    hour = getHourInZone(now, tz);
+  } catch {
+    try {
+      hour = getHourInZone(now, DEFAULT_SERVER_TIMEZONE);
+    } catch {
+      hour = now.getHours();
+    }
+  }
   if (hour >= 5 && hour < 10) return 'breakfast';
   if (hour >= 10 && hour < 14) return 'lunch';
   if (hour >= 17 && hour < 21) return 'dinner';

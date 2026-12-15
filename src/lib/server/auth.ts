@@ -63,8 +63,13 @@ export function extractSessionTokenFromRequest(request: Request): string | null 
     if (idx === -1) continue;
     const key = pair.slice(0, idx).trim();
     if (key === SESSION_COOKIE_NAME) {
-      const value = pair.slice(idx + 1).trim();
-      return value ? decodeURIComponent(value) : null;
+      const rawVal = pair.slice(idx + 1).trim();
+      if (!rawVal) return null;
+      try {
+        return decodeURIComponent(rawVal);
+      } catch {
+        return null;
+      }
     }
   }
   return null;
@@ -186,42 +191,67 @@ export function registerUserAccount(input: {
   }
 
   const db = getDb();
-  const existingUsername = db
-    .prepare('SELECT id FROM users WHERE username = ?')
-    .get(username) as { id: string } | undefined;
-  if (existingUsername) {
-    return { ok: false, error: '该用户名已被注册，请换一个或直接登录', status: 409 };
-  }
-
-  if (email) {
-    const existingEmail = db
-      .prepare('SELECT id FROM users WHERE email = ?')
-      .get(email) as { id: string } | undefined;
-    if (existingEmail) {
-      return { ok: false, error: '该邮箱已被注册，请直接登录', status: 409 };
-    }
-  }
-
   const now = Date.now();
   const userId = `user-${crypto.randomUUID()}`;
   const dailyLimit = getDefaultUserDailyAiLimit();
   const passwordHash = hashPasswordScrypt(password);
 
-  db.prepare(`
-    INSERT INTO users (
-      id, username, email, display_name, password_hash, role, daily_ai_limit, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 'user', ?, ?, ?)
-  `).run(userId, username, email, displayName, passwordHash, dailyLimit, now, now);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const existingUsername = db
+      .prepare('SELECT id FROM users WHERE username = ?')
+      .get(username) as { id: string } | undefined;
+    if (existingUsername) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: '该用户名已被注册，请换一个或直接登录', status: 409 };
+    }
 
-  seedStarterProfilesForUser(db, userId);
+    if (email) {
+      const existingEmail = db
+        .prepare('SELECT id FROM users WHERE email = ?')
+        .get(email) as { id: string } | undefined;
+      if (existingEmail) {
+        db.exec('ROLLBACK');
+        return { ok: false, error: '该邮箱已被注册，请直接登录', status: 409 };
+      }
+    }
 
-  const created = db
-    .prepare(
-      'SELECT id, username, email, display_name, password_hash, role, daily_ai_limit, created_at FROM users WHERE id = ?'
-    )
-    .get(userId) as unknown as DbUserRow;
+    db.prepare(`
+      INSERT INTO users (
+        id, username, email, display_name, password_hash, role, daily_ai_limit, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 'user', ?, ?, ?)
+    `).run(userId, username, email, displayName, passwordHash, dailyLimit, now, now);
 
-  return { ok: true, user: mapUserRow(created) };
+    seedStarterProfilesForUser(db, userId);
+
+    const created = db
+      .prepare(
+        'SELECT id, username, email, display_name, password_hash, role, daily_ai_limit, created_at FROM users WHERE id = ?'
+      )
+      .get(userId) as unknown as DbUserRow;
+
+    db.exec('COMMIT');
+    return { ok: true, user: mapUserRow(created) };
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // transaction already closed
+    }
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const errCode = (err as { code?: string } | null)?.code;
+    if (
+      errMsg.includes('UNIQUE constraint failed') ||
+      (errCode === 'ERR_SQLITE_ERROR' && /UNIQUE/i.test(errMsg))
+    ) {
+      return {
+        ok: false,
+        status: 409,
+        error: '该用户名或邮箱已被注册',
+      };
+    }
+    throw err;
+  }
 }
 
 export function authenticateUserCredentials(input: {
@@ -319,4 +349,138 @@ export function recordAiUsageLog(params: {
     getTodayDateKey(),
     Date.now()
   );
+}
+
+export type QuotaReservationResult =
+  | {
+      allowed: true;
+      reservationId: number;
+      quota: UserQuotaInfo;
+    }
+  | {
+      allowed: false;
+      reason: 'user_daily_limit' | 'global_daily_limit';
+      message: string;
+      quota: UserQuotaInfo;
+    };
+
+/**
+ * 原子预占 AI 每日配额槽位（SQLite BEGIN IMMEDIATE 事务，彻底杜绝并发 TOCTOU 竞态超发）
+ */
+export function reserveAiQuotaSlot(params: {
+  userId?: string;
+  ipAddress: string;
+  endpoint: string;
+  user: AuthUser;
+}): QuotaReservationResult {
+  const db = getDb();
+  const effectiveUserId = params.userId ?? params.user.id;
+  const dateKey = getTodayDateKey();
+  const globalLimit = getGlobalDailyAiLimit();
+  const userLimit = params.user.dailyAiLimit;
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const userUsedRow = db
+      .prepare(
+        `SELECT COUNT(*) as cnt FROM ai_usage_logs
+         WHERE user_id = ? AND date_key = ? AND runtime_mode = 'live-ai'`
+      )
+      .get(effectiveUserId, dateKey) as { cnt: number };
+
+    const globalUsedRow = db
+      .prepare(
+        `SELECT COUNT(*) as cnt FROM ai_usage_logs
+         WHERE date_key = ? AND runtime_mode = 'live-ai'`
+      )
+      .get(dateKey) as { cnt: number };
+
+    const usedToday = userUsedRow?.cnt ?? 0;
+    const globalUsedToday = globalUsedRow?.cnt ?? 0;
+
+    if (globalUsedToday >= globalLimit) {
+      db.exec('ROLLBACK');
+      return {
+        allowed: false,
+        reason: 'global_daily_limit',
+        message: `平台今日共享 AI 总额度（${globalLimit} 次）已触达安全熔断上限，已自动切换为确定性规则保护模式（次日 00:00 自动重置）。`,
+        quota: {
+          usedToday,
+          limit: userLimit,
+          remaining: Math.max(0, userLimit - usedToday),
+          globalUsedToday,
+          globalLimit,
+          dateKey,
+        },
+      };
+    }
+
+    if (usedToday >= userLimit) {
+      db.exec('ROLLBACK');
+      return {
+        allowed: false,
+        reason: 'user_daily_limit',
+        message: `您今日的 AI 深度推理额度（${userLimit} 次/日）已用完，已自动切换为本地国标与药典确定性核验模式（次日 00:00 自动重置）。`,
+        quota: {
+          usedToday,
+          limit: userLimit,
+          remaining: 0,
+          globalUsedToday,
+          globalLimit,
+          dateKey,
+        },
+      };
+    }
+
+    const insertRes = db
+      .prepare(`
+        INSERT INTO ai_usage_logs (user_id, ip_address, endpoint, runtime_mode, date_key, created_at)
+        VALUES (?, ?, ?, 'live-ai', ?, ?)
+      `)
+      .run(effectiveUserId, params.ipAddress, params.endpoint, dateKey, Date.now());
+
+    const reservationId = Number(insertRes.lastInsertRowid);
+    db.exec('COMMIT');
+
+    const nextUsedToday = usedToday + 1;
+    const nextGlobalUsedToday = globalUsedToday + 1;
+
+    return {
+      allowed: true,
+      reservationId,
+      quota: {
+        usedToday: nextUsedToday,
+        limit: userLimit,
+        remaining: Math.max(0, userLimit - nextUsedToday),
+        globalUsedToday: nextGlobalUsedToday,
+        globalLimit,
+        dateKey,
+      },
+    };
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // transaction already closed
+    }
+    throw err;
+  }
+}
+
+/**
+ * 释放未实际消耗云端大模型的预占槽位（默认降级记为 demo-protection 保留审计日志但不扣 live-ai 配额）
+ */
+export function releaseAiQuotaSlot(
+  reservationId: number,
+  fallbackMode: 'demo-protection' | 'delete' = 'demo-protection'
+): void {
+  if (!Number.isFinite(reservationId) || reservationId <= 0) return;
+  const db = getDb();
+  if (fallbackMode === 'delete') {
+    db.prepare('DELETE FROM ai_usage_logs WHERE id = ?').run(reservationId);
+    return;
+  }
+  db.prepare(
+    `UPDATE ai_usage_logs SET runtime_mode = 'demo-protection' WHERE id = ?`
+  ).run(reservationId);
 }

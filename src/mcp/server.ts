@@ -64,18 +64,20 @@ export function createMediKagamiMcpServer(): McpServer {
           .optional()
           .describe('家庭成员致敏原列表，如 ["花生蛋白", "食用酒精"]'),
         profileName: z.string().optional().describe('家庭成员称呼'),
+        itemTitle: z.string().optional().describe('食品或样本名称'),
       },
       annotations: {
         readOnlyHint: true,
         idempotentHint: true,
       },
     },
-    async ({ items, profileConditions, profileAllergens, profileName }) => {
+    async ({ items, profileConditions, profileAllergens, profileName, itemTitle }) => {
       const evaluated = evaluateGb2760Additives({
         items,
         profileConditions,
         profileAllergens,
         profileName,
+        itemTitle,
       });
 
       const rag = getHybridRagEngine();
@@ -99,12 +101,16 @@ export function createMediKagamiMcpServer(): McpServer {
         ingredients: evaluated.ingredients.map((i) => ({
           input: i.name,
           canonical: i.normalizedName,
+          category: i.category,
           riskLevel: i.riskLevel,
           reason: i.shortReason,
           citationCode: i.ragRef?.code ?? null,
           newStandard2024: Boolean(i.ragRef?.newStandard2024),
+          ragRef: i.ragRef,
         })),
+        allergenConflictsCount: evaluated.allergenConflicts.length,
         allergenConflicts: evaluated.allergenConflicts,
+        ragRefs: evaluated.ragRefs,
         ragEvidence: ragSupplemental,
       };
 
@@ -160,13 +166,18 @@ export function createMediKagamiMcpServer(): McpServer {
         evaluatedDrugs: evaluated.evaluatedDrugs,
         conflicts: evaluated.conflicts.map((c) => ({
           id: c.id,
+          type: c.type,
           severity: c.severity,
+          sourceNode: c.sourceNode,
+          targetNode: c.targetNode,
+          sharedOrTriggerIngredient: c.sharedOrTriggerIngredient,
           pair: `${c.sourceNode} ✕ ${c.targetNode}`,
           trigger: c.sharedOrTriggerIngredient,
           headline: c.headline,
           mechanism: c.mechanism,
           actionAdvice: c.actionAdvice,
           citation: c.ragRef.code,
+          ragRef: c.ragRef,
         })),
       };
 
@@ -219,14 +230,19 @@ export function createMediKagamiMcpServer(): McpServer {
         conflictsCount: evaluated.conflicts.length,
         conflicts: evaluated.conflicts.map((c) => ({
           id: c.id,
+          type: c.type,
           severity: c.severity,
+          sourceNode: c.sourceNode,
+          targetNode: c.targetNode,
           foodNode: c.sourceNode,
           drugNode: c.targetNode,
+          sharedOrTriggerIngredient: c.sharedOrTriggerIngredient,
           trigger: c.sharedOrTriggerIngredient,
           headline: c.headline,
           mechanism: c.mechanism,
           actionAdvice: c.actionAdvice,
           citation: c.ragRef.code,
+          ragRef: c.ragRef,
         })),
       };
 
@@ -324,10 +340,11 @@ export function createMediKagamiMcpServer(): McpServer {
       },
     },
     async ({ medTitle, profileName, times, days, note }) => {
+      const resolvedTimes = times && times.length > 0 ? times : ['083000', '193000'];
       const icsContent = buildMedicationIcs({
         medTitle,
         profileName,
-        times,
+        times: resolvedTimes,
         days,
         note,
       });
@@ -341,6 +358,7 @@ export function createMediKagamiMcpServer(): McpServer {
                 filename: `medikagami-${profileName}-服药提醒.ics`,
                 mimeType: 'text/calendar;charset=utf-8',
                 days,
+                times: resolvedTimes,
                 icsContent,
               },
               null,

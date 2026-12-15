@@ -273,20 +273,75 @@ export const INGREDIENT_ALIAS_MAP: Record<string, string> = {
   甘草话梅: '甘草',
 };
 
+const ALCOHOL_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*酒精/,
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*乙醇/,
+  /无醇/,
+  /(?:苯乙醇|聚乙烯醇|十六醇|鲸蜡醇|丙二醇|丁二醇|甘露醇|山梨糖醇|山梨醇|木糖醇|赤藓糖醇|麦芽糖醇|乳糖醇|异麦芽酮糖醇|聚乙二醇|硬脂醇|十八醇|鲸蜡硬脂醇|苯甲醇|泛醇)/,
+];
+
+const PEANUT_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*花生/,
+];
+
+const SUGAR_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*(?:蔗糖|白砂糖|砂糖|添加糖|糖)/,
+];
+
+/**
+ * 判断原始配料文本是否命中否定标注（如“无酒精”“不含花生”“零蔗糖”）
+ * 或化学名称同字误伤（如“苯乙醇”“丙二醇”“山梨糖醇”），避免子串映射误报。
+ */
+export function isExcludedCanonicalMapping(
+  rawLowered: string,
+  canonical: string
+): boolean {
+  if (canonical === '食用酒精') {
+    return ALCOHOL_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered));
+  }
+  if (canonical === '花生蛋白') {
+    return PEANUT_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered));
+  }
+  if (canonical === '白砂糖') {
+    return SUGAR_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered));
+  }
+  return false;
+}
+
+const EXACT_ALIAS_LOOKUP = new Map<string, string>(
+  Object.entries(INGREDIENT_ALIAS_MAP).map(([alias, canonical]) => [
+    alias.toLowerCase(),
+    canonical,
+  ])
+);
+
+const SORTED_SUBSTRING_ALIASES: Array<[string, string]> = Object.entries(
+  INGREDIENT_ALIAS_MAP
+)
+  .map(([alias, canonical]): [string, string] => [alias.toLowerCase(), canonical])
+  .sort((a, b) => b[0].length - a[0].length);
+
 export function normalizeIngredientName(raw: string): string {
   const cleaned = raw.trim();
+  if (!cleaned) return '';
   const lowered = cleaned.toLowerCase();
-  // 先精确命中，再包含匹配，避免短词误覆盖长词
-  for (const [alias, canonical] of Object.entries(INGREDIENT_ALIAS_MAP)) {
-    if (lowered === alias.toLowerCase()) {
+
+  // 1. 精确命中优先（大小写不敏感）
+  const exact = EXACT_ALIAS_LOOKUP.get(lowered);
+  if (exact && !isExcludedCanonicalMapping(lowered, exact)) {
+    return exact;
+  }
+
+  // 2. 子串匹配前先过滤否定词/化学同名误伤，并按别名长度降序匹配（长词优先）
+  for (const [aliasLower, canonical] of SORTED_SUBSTRING_ALIASES) {
+    if (lowered.includes(aliasLower)) {
+      if (isExcludedCanonicalMapping(lowered, canonical)) {
+        continue;
+      }
       return canonical;
     }
   }
-  for (const [alias, canonical] of Object.entries(INGREDIENT_ALIAS_MAP)) {
-    if (lowered.includes(alias.toLowerCase())) {
-      return canonical;
-    }
-  }
+
   return cleaned;
 }
 

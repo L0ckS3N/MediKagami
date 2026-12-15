@@ -1,9 +1,14 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Cloud, Lock, Pill, Plus, Trash2, UserPlus, X } from 'lucide-react';
+import { AlertTriangle, Cloud, Lock, Pill, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import type { ActiveMedication, FamilyProfile } from '@/types/medilens';
+import {
+  evaluateDrugInteractions,
+  expandDrugBrandToActives,
+  resolveMedicationActives,
+} from '@/lib/deterministic-engine';
 import { useMediLensStore } from '@/store/useMediLensStore';
 import { cn } from '@/lib/utils';
 
@@ -83,6 +88,18 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) || profiles[0];
 
+  const cabinetInternalConflicts = useMemo(() => {
+    if (!activeProfile || activeProfile.medications.length < 2) return [];
+    const evaluated = evaluateDrugInteractions({
+      scannedDrugs: activeProfile.medications.map((m) => ({
+        brandName: m.brandName,
+        activeIngredients: m.activeIngredients,
+      })),
+      cabinetDrugs: [],
+    });
+    return evaluated.conflicts;
+  }, [activeProfile]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -156,13 +173,18 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   const handleAddCustomMed = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProfile || !customMedName.trim()) return;
-    const actives = (customMedActive.trim() || customMedName.trim())
-      .split(/[、,，\s]+/)
-      .filter(Boolean);
+    const trimmedName = customMedName.trim();
+    const rawActiveText = customMedActive.trim();
+    const actives = rawActiveText
+      ? resolveMedicationActives(
+          trimmedName,
+          rawActiveText.split(/[、,，\s]+/).filter(Boolean)
+        )
+      : expandDrugBrandToActives(trimmedName).activeIngredients;
     await addMedicationToProfile(activeProfile.id, {
-      id: `med-${Date.now()}`,
-      brandName: customMedName.trim(),
-      activeIngredients: actives,
+      id: `med-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      brandName: trimmedName,
+      activeIngredients: actives.length > 0 ? actives : [trimmedName],
       dosageNote: '按说明书服用',
       scheduleHint: '已加入常备药箱自动核对',
     });
@@ -485,6 +507,30 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   <p className="text-[12px] text-[#6B4510] leading-[1.55]">
                     添加后，在检测食品或新购药品时会自动比对是否存在药物或食药冲突。
                   </p>
+
+                  {cabinetInternalConflicts.length > 0 && (
+                    <div
+                      role="alert"
+                      className="rounded-[4px] border border-risk-danger/50 bg-risk-dangerBg px-3.5 py-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#991B1B]">
+                        <AlertTriangle className="h-4 w-4 text-risk-danger shrink-0" />
+                        <span>
+                          常备药箱存量药存在 {cabinetInternalConflicts.length} 组同服冲突！
+                        </span>
+                      </div>
+                      <ul className="space-y-1 text-[11.5px] text-[#7F1D1D] leading-[1.5]">
+                        {cabinetInternalConflicts.map((c) => (
+                          <li key={c.id}>
+                            <span className="font-semibold">
+                              {c.sourceNode} × {c.targetNode}
+                            </span>
+                            ：{c.headline}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   {activeProfile.medications.length === 0 ? (
                     <p className="rounded-[3px] bg-[var(--bg-surface)] px-3 py-2.5 text-[12px] text-[var(--ink-secondary)] border border-[var(--border-hairline)]">

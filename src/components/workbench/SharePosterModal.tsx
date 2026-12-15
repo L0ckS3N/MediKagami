@@ -9,16 +9,22 @@ import { cn, getRiskMeta } from '@/lib/utils';
 
 interface SharePosterModalProps {
   result: AnalysisResult;
+  portionMultiplier?: number;
   onClose: () => void;
 }
 
-export function SharePosterModal({ result, onClose }: SharePosterModalProps) {
+export function SharePosterModal({
+  result,
+  portionMultiplier = 1,
+  onClose,
+}: SharePosterModalProps) {
   const posterRef = useRef<HTMLDivElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const meta = getRiskMeta(result.overallRisk);
+  const hasPortionScale = portionMultiplier !== 1;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -40,7 +46,8 @@ export function SharePosterModal({ result, onClose }: SharePosterModalProps) {
       });
       const a = document.createElement('a');
       a.href = dataUrl;
-      a.download = `食药明鉴安全提示-${result.profileSnapshotName}-${result.itemTitle}.png`;
+      const portionSuffix = hasPortionScale ? `-${portionMultiplier}x` : '';
+      a.download = `食药明鉴安全提示-${result.profileSnapshotName}-${result.itemTitle}${portionSuffix}.png`;
       a.click();
       setExported(true);
     } catch {
@@ -98,20 +105,39 @@ export function SharePosterModal({ result, onClose }: SharePosterModalProps) {
                     </p>
                   </div>
                 </div>
-                <span
-                  className={cn(
-                    'shrink-0 rounded-[3px] px-2.5 py-1 text-[11px] font-bold text-white',
-                    meta.solidBg
-                  )}
-                >
-                  {meta.label}
-                </span>
+                <div className="shrink-0 flex flex-col items-end gap-1">
+                  <span
+                    className={cn(
+                      'rounded-[3px] px-2.5 py-1 text-[11px] font-bold text-white',
+                      meta.solidBg
+                    )}
+                  >
+                    {meta.label}
+                  </span>
+                  <span className="font-mono text-[10.5px] tabular-num text-[#4A5954]">
+                    安全指数{' '}
+                    <strong className={cn('font-semibold', meta.colorText)}>
+                      {result.riskScore}
+                    </strong>
+                    /100
+                  </span>
+                </div>
               </div>
 
               <div className="space-y-1.5 pb-3.5 border-b border-[#0F1916]/12">
-                <p className="text-[12px] text-[#4A5954]">
-                  适用人群：<strong className="text-[#0F1916]">{result.profileSnapshotName}</strong>
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#4A5954]">
+                  <p>
+                    适用人群：
+                    <strong className="text-[#0F1916]">
+                      {result.profileSnapshotName}
+                    </strong>
+                  </p>
+                  {hasPortionScale && (
+                    <span className="rounded-[2px] bg-[#0F1916] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-num text-[#FCFBF8]">
+                      份量校准 {portionMultiplier}×
+                    </span>
+                  )}
+                </div>
                 <p className="font-serif text-[18px] font-bold text-[#0F1916] leading-[1.3]">
                   {result.itemTitle}
                 </p>
@@ -121,15 +147,82 @@ export function SharePosterModal({ result, onClose }: SharePosterModalProps) {
                 <p className="text-[13px] leading-[1.6] text-[#4A5954]">
                   {result.verdictSummary}
                 </p>
-                {result.mealAnalysis && (
-                  <div className="mt-2 pt-2 border-t border-[#0F1916]/10 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-num text-[#0F1916]">
-                    <span className="font-semibold">
-                      约 {result.mealAnalysis.totalCaloriesKcal} kcal
-                    </span>
-                    <span>蛋白 {result.mealAnalysis.totalProteinG}g</span>
-                    <span>碳水 {result.mealAnalysis.totalCarbG}g</span>
-                    <span>脂肪 {result.mealAnalysis.totalFatG}g</span>
-                    <span>钠 {result.mealAnalysis.totalSodiumMg}mg</span>
+                {result.mealAnalysis ? (
+                  <div className="mt-2.5 pt-2.5 border-t border-[#0F1916]/10 space-y-2">
+                    <p className="text-[11px] font-semibold text-[#0F1916]">
+                      {result.nutrition?.servingLabel ||
+                        (hasPortionScale
+                          ? `${portionMultiplier}× 份量估算（约 ${result.mealAnalysis.totalCaloriesKcal} kcal）`
+                          : `整餐估算（约 ${result.mealAnalysis.totalCaloriesKcal} kcal）`)}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-num text-[#0F1916]">
+                      <span className="font-semibold">
+                        约 {result.mealAnalysis.totalCaloriesKcal} kcal
+                      </span>
+                      <span>蛋白 {result.mealAnalysis.totalProteinG}g</span>
+                      <span>碳水 {result.mealAnalysis.totalCarbG}g</span>
+                      <span>脂肪 {result.mealAnalysis.totalFatG}g</span>
+                      <span>糖 {result.mealAnalysis.totalSugarG}g</span>
+                      <span>钠 {result.mealAnalysis.totalSodiumMg}mg</span>
+                    </div>
+                    {result.mealAnalysis.items.length > 0 && (
+                      <div className="space-y-1 pt-1.5 border-t border-[#0F1916]/8">
+                        {result.mealAnalysis.items.slice(0, 5).map((dish) => (
+                          <div
+                            key={dish.id}
+                            className="flex items-baseline justify-between gap-2 text-[11px] text-[#4A5954]"
+                          >
+                            <span className="min-w-0 truncate">
+                              <strong className="font-medium text-[#0F1916]">
+                                {dish.name}
+                              </strong>
+                              <span className="ml-1 text-[10.5px]">
+                                ({dish.portionLabel})
+                              </span>
+                            </span>
+                            <span className="shrink-0 font-mono text-[10.5px] tabular-num text-[#0F1916]">
+                              {dish.caloriesKcal} kcal
+                            </span>
+                          </div>
+                        ))}
+                        {result.mealAnalysis.items.length > 5 && (
+                          <p className="text-[10px] text-[#4A5954]">
+                            等共 {result.mealAnalysis.items.length} 项食物
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : result.nutrition ? (
+                  <div className="mt-2.5 pt-2.5 border-t border-[#0F1916]/10 space-y-1.5">
+                    <p className="text-[11px] font-semibold text-[#0F1916]">
+                      营养摘要（{result.nutrition.servingLabel}）
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-num text-[#0F1916]">
+                      <span>能量 {result.nutrition.energyKj} kJ</span>
+                      <span>糖 {result.nutrition.sugarG}g</span>
+                      <span>脂肪 {result.nutrition.fatG}g</span>
+                      <span>钠 {result.nutrition.sodiumMg}mg</span>
+                    </div>
+                  </div>
+                ) : null}
+                {result.nrvMetrics && result.nrvMetrics.length > 0 && (
+                  <div className="pt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-num">
+                    {result.nrvMetrics.map((m) => (
+                      <span
+                        key={m.label}
+                        className={cn(
+                          'rounded-[2px] border px-1.5 py-0.5',
+                          m.status === 'HIGH' || m.status === 'FATAL'
+                            ? 'border-[#D92D20]/35 bg-[#FEECEB] text-[#991B1B] font-semibold'
+                            : m.status === 'CAUTION'
+                            ? 'border-[#C27803]/35 bg-[#FEF6E4] text-[#854D0E]'
+                            : 'border-[#0F1916]/12 bg-[#F6F5F0] text-[#4A5954]'
+                        )}
+                      >
+                        {m.label} {m.percent}%
+                      </span>
+                    ))}
                   </div>
                 )}
               </div>
@@ -149,18 +242,29 @@ export function SharePosterModal({ result, onClose }: SharePosterModalProps) {
               )}
 
               <div className="space-y-1.5">
-                <p className="text-[12px] font-bold text-[#0F1916]">行动与食用提醒</p>
-                {result.aiInsight ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12px] font-bold text-[#0F1916]">行动与食用提醒</p>
+                  {hasPortionScale && (
+                    <span className="font-mono text-[10px] tabular-num text-[#4A5954]">
+                      已按 {portionMultiplier}× 份量重算
+                    </span>
+                  )}
+                </div>
+                {result.aiInsight && !hasPortionScale ? (
                   <p className="text-[12px] text-[#4A5954] leading-[1.6] whitespace-pre-line">
                     {result.aiInsight}
                   </p>
-                ) : (
+                ) : result.aiRecommendations.length > 0 ? (
                   result.aiRecommendations.slice(0, 3).map((rec, idx) => (
                     <p key={`${rec}-${idx}`} className="text-[12px] text-[#4A5954] leading-[1.6]">
                       — {rec}
                     </p>
                   ))
-                )}
+                ) : result.aiInsight ? (
+                  <p className="text-[12px] text-[#4A5954] leading-[1.6] whitespace-pre-line">
+                    {result.aiInsight}
+                  </p>
+                ) : null}
               </div>
 
               <div className="pt-3 border-t border-[#0F1916]/12 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#4A5954]">

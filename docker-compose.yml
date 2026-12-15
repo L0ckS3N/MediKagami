@@ -13,5 +13,6 @@ services:
     environment:
       - NODE_ENV=production
       - DATABASE_PATH=/app/data/medikagami.db
+      - TZ=${TZ:-Asia/Shanghai}
     volumes:
       - ./data:/app/data

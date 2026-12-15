@@ -5,13 +5,15 @@ import { Check, Eraser, PaintBucket, ShieldCheck, X } from 'lucide-react';
 
 interface PrivacyRedactionModalProps {
   imageUrl: string;
-  onCancel: () => void;
+  onAbort: () => void;
+  onSkipRedaction: () => void;
   onConfirm: (redactedDataUrl: string, wasRedacted: boolean) => void;
 }
 
 export function PrivacyRedactionModal({
   imageUrl,
-  onCancel,
+  onAbort,
+  onSkipRedaction,
   onConfirm,
 }: PrivacyRedactionModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -40,12 +42,12 @@ export function PrivacyRedactionModal({
   useEffect(() => {
     drawBaseImage();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape') onAbort();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imageUrl]);
+  }, [imageUrl, onAbort]);
 
   const getCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -121,8 +123,8 @@ export function PrivacyRedactionModal({
           </div>
           <button
             type="button"
-            aria-label="关闭隐私涂抹"
-            onClick={onCancel}
+            aria-label="取消上传并关闭"
+            onClick={onAbort}
             className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] hover:bg-[var(--bg-canvas)] text-[var(--ink-secondary)] shrink-0 transition-colors duration-150"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
@@ -168,13 +170,20 @@ export function PrivacyRedactionModal({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onCancel}
-              className="h-9 px-4 rounded-[4px] text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+              onClick={onAbort}
+              className="h-9 px-3.5 rounded-[4px] text-[13px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150"
             >
-              跳过打码
+              取消上传
+            </button>
+            <button
+              type="button"
+              onClick={onSkipRedaction}
+              className="h-9 px-3.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+            >
+              跳过打码直接分析
             </button>
             <button
               type="button"

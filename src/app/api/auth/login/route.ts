@@ -10,6 +10,7 @@ import { listUserProfiles, listUserScanHistory } from '@/lib/server/profile-repo
 import {
   checkSlidingWindowRateLimit,
   getClientIp,
+  getLoginRateLimitPerMinute,
 } from '@/lib/server/security-gateway';
 
 export const runtime = 'nodejs';
@@ -22,7 +23,11 @@ const LoginSchema = z.object({
 
 export async function POST(request: Request): Promise<NextResponse> {
   const ip = getClientIp(request);
-  const rate = checkSlidingWindowRateLimit(`auth:login:${ip}`, 15, 5 * 60 * 1000);
+  const rate = checkSlidingWindowRateLimit(
+    `auth:login:${ip}`,
+    getLoginRateLimitPerMinute(),
+    60 * 1000
+  );
   if (!rate.allowed) {
     return NextResponse.json(
       { error: `登录尝试过多，请在 ${rate.retryAfterSec} 秒后再试` },
@@ -40,6 +45,20 @@ export async function POST(request: Request): Promise<NextResponse> {
   const parsed = LoginSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: '请输入账号和密码' }, { status: 400 });
+  }
+
+  // 按账号维度滑动窗口限流（每 5 分钟最多 8 次），即使轮换 IP 也无法对单一账号撞库爆破
+  const normalizedAccount = parsed.data.account.trim().toLowerCase();
+  const acctRate = checkSlidingWindowRateLimit(
+    `login:acct:${normalizedAccount}`,
+    8,
+    5 * 60 * 1000
+  );
+  if (!acctRate.allowed) {
+    return NextResponse.json(
+      { error: `该账号登录尝试过多，请在 ${acctRate.retryAfterSec} 秒后再试` },
+      { status: 429 }
+    );
   }
 
   const outcome = authenticateUserCredentials(parsed.data);

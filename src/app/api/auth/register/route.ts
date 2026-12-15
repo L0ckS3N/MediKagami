@@ -49,7 +49,10 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const outcome = registerUserAccount(parsed.data);
   if (!outcome.ok) {
-    return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+    return NextResponse.json(
+      { error: outcome.error },
+      { status: outcome.status ?? 400 }
+    );
   }
 
   const session = createSessionForUser(

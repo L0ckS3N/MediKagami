@@ -1,16 +1,16 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { runAutonomousAgentAnalysis } from '@/lib/server/agent-orchestrator';
-import { resolveAiConfig } from '@/lib/server/ai-provider';
 import {
   getAuthenticatedUser,
   getUserQuotaInfo,
   recordAiUsageLog,
+  releaseAiQuotaSlot,
+  reserveAiQuotaSlot,
 } from '@/lib/server/auth';
 import { saveUserScanHistory } from '@/lib/server/profile-repo';
 import {
   checkSlidingWindowRateLimit,
-  evaluateAiQuotaGate,
   getAnalyzeRateLimitPerMinute,
   getClientIp,
 } from '@/lib/server/security-gateway';
@@ -18,46 +18,115 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const MealFoodItemSchema = z.object({
+  id: z.string().max(80),
+  name: z.string().min(1).max(80),
+  portionLabel: z.string().max(60),
+  estimatedGrams: z.number().finite().min(0).max(10000),
+  cookingMethod: z.string().max(40).optional(),
+  caloriesKcal: z.number().finite().min(0).max(20000),
+  proteinG: z.number().finite().min(0).max(2000),
+  fatG: z.number().finite().min(0).max(2000),
+  carbG: z.number().finite().min(0).max(2000),
+  sugarG: z.number().finite().min(0).max(2000),
+  sodiumMg: z.number().finite().min(0).max(100000),
+  fiberG: z.number().finite().min(0).max(500).optional(),
+  giLevel: z.enum(['low', 'medium', 'high']).optional(),
+  riskNote: z.string().max(160).optional(),
+});
+
+const MealAnalysisSchema = z.object({
+  mealTitle: z.string().min(1).max(120),
+  mealSlotSuggested: z.enum(['breakfast', 'lunch', 'dinner', 'snack']).optional(),
+  totalCaloriesKcal: z.number().finite().min(0).max(30000),
+  totalEnergyKj: z.number().finite().min(0).max(130000),
+  totalProteinG: z.number().finite().min(0).max(3000),
+  totalFatG: z.number().finite().min(0).max(3000),
+  totalCarbG: z.number().finite().min(0).max(3000),
+  totalSugarG: z.number().finite().min(0).max(3000),
+  totalSodiumMg: z.number().finite().min(0).max(150000),
+  totalFiberG: z.number().finite().min(0).max(1000),
+  macroRatios: z.object({
+    proteinPct: z.number().finite().min(0).max(100),
+    fatPct: z.number().finite().min(0).max(100),
+    carbPct: z.number().finite().min(0).max(100),
+  }),
+  items: z.array(MealFoodItemSchema).max(24),
+  healthHighlights: z.array(z.string().max(160)).max(12),
+  dietaryWarnings: z.array(z.string().max(160)).max(12),
+  exerciseEquivalent: z.object({
+    briskWalkMin: z.number().finite().min(0).max(10000),
+    joggingMin: z.number().finite().min(0).max(10000),
+  }),
+  confidence: z.number().finite().min(0).max(1),
+  estimationNote: z.string().max(300),
+  isEstimated: z.boolean(),
+});
+
+const NutritionFactsSchema = z.object({
+  servingLabel: z.string().max(60),
+  energyKj: z.number().finite().min(0).max(130000),
+  proteinG: z.number().finite().min(0).max(3000),
+  fatG: z.number().finite().min(0).max(3000),
+  carbG: z.number().finite().min(0).max(3000),
+  sugarG: z.number().finite().min(0).max(3000),
+  sodiumMg: z.number().finite().min(0).max(150000),
+});
+
+const ExtractedDataSchema = z.object({
+  itemTitle: z.string().min(1).max(120),
+  itemSubtitle: z.string().max(160).optional(),
+  extractedItems: z.array(z.string().max(80)).max(48),
+  drugItems: z
+    .array(
+      z.object({
+        brandName: z.string().min(1).max(80),
+        activeIngredients: z.array(z.string().max(64)).max(12),
+        singleDoseMg: z.number().finite().nonnegative().max(100000).optional(),
+        dailyFreq: z.number().finite().nonnegative().max(100).optional(),
+      })
+    )
+    .max(24)
+    .optional(),
+  nutrition: NutritionFactsSchema.optional(),
+  mealAnalysis: MealAnalysisSchema.optional(),
+});
+
 const AnalyzeRequestSchema = z.object({
-  inputType: z.enum(['sample', 'text', 'image']),
+  inputType: z.enum(['sample', 'text', 'image', 'extracted']),
   mode: z.enum(['food', 'meal', 'drug']).default('food'),
   sampleId: z.string().max(80).optional(),
   rawText: z.string().max(2500).optional(),
   imageDataUrl: z.string().max(1_600_000).optional(),
+  extractedData: ExtractedDataSchema.optional(),
   profile: z.object({
-    id: z.string(),
-    name: z.string(),
-    roleLabel: z.string(),
-    age: z.number(),
-    avatarEmoji: z.string(),
-    accentColor: z.string(),
-    conditions: z.array(z.string()),
-    allergens: z.array(z.string()),
-    medications: z.array(
-      z.object({
-        id: z.string(),
-        brandName: z.string(),
-        activeIngredients: z.array(z.string()),
-        dosageNote: z.string(),
-        scheduleHint: z.string(),
-      })
-    ),
+    id: z.string().min(1).max(80),
+    name: z.string().min(1).max(60),
+    roleLabel: z.string().max(60),
+    age: z.number().finite().min(0).max(130),
+    avatarEmoji: z.string().max(16),
+    accentColor: z.string().max(32),
+    conditions: z.array(z.string().max(64)).max(16),
+    allergens: z.array(z.string().max(64)).max(16),
+    medications: z
+      .array(
+        z.object({
+          id: z.string().max(80),
+          brandName: z.string().max(80),
+          activeIngredients: z.array(z.string().max(64)).max(12),
+          dosageNote: z.string().max(120),
+          scheduleHint: z.string().max(120),
+        })
+      )
+      .max(24),
     dailyLimits: z.object({
-      sugarGrams: z.number(),
-      sodiumMg: z.number(),
-      fatGrams: z.number(),
-      energyKj: z.number(),
+      sugarGrams: z.number().finite().positive().max(1000),
+      sodiumMg: z.number().finite().positive().max(50000),
+      fatGrams: z.number().finite().positive().max(1000),
+      energyKj: z.number().finite().positive().max(100000),
     }),
-    summaryNote: z.string(),
+    summaryNote: z.string().max(200),
   }),
-  byok: z
-    .object({
-      baseUrl: z.string().max(300).optional(),
-      apiKey: z.string().max(300).optional(),
-      visionModel: z.string().max(120).optional(),
-      chatModel: z.string().max(120).optional(),
-    })
-    .optional(),
 });
 
 function encodeSse(event: string, data: unknown): Uint8Array {
@@ -89,7 +158,7 @@ export async function POST(request: Request): Promise<Response> {
 
   // 模式 A 权限分层：
   // 1) 未登录访客仅可体验 6 组内置预设样本（纯确定性 MCP+RAG，0 消耗 AI 额度）；
-  // 2) 实拍/上传识图与自定义文本深度 AI 检测需登录后使用。
+  // 2) 实拍/上传识图、自定义文本与结构化成分复算均需登录后使用。
   if (!user && payload.inputType !== 'sample') {
     return NextResponse.json(
       {
@@ -101,9 +170,19 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  if (payload.inputType === 'extracted' && !payload.extractedData) {
+    return NextResponse.json(
+      { error: '缺少结构化成分数据，请重新发起检测' },
+      { status: 400 }
+    );
+  }
+
   // 单 IP 滑动窗口防刷限流（访客查看预设放宽至 30/min，登录 AI 检测按 RATE_LIMIT_PER_MINUTE 控制）
   const perMinLimit = user
-    ? Math.max(getAnalyzeRateLimitPerMinute(), payload.inputType === 'sample' ? 18 : getAnalyzeRateLimitPerMinute())
+    ? Math.max(
+        getAnalyzeRateLimitPerMinute(),
+        payload.inputType === 'sample' ? 18 : getAnalyzeRateLimitPerMinute()
+      )
     : 30;
   const rate = checkSlidingWindowRateLimit(
     `analyze:${user ? user.id : ip}`,
@@ -120,20 +199,70 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  // 登录用户的单日配额与全局硬熔断校验
-  const aiConfig = resolveAiConfig(payload.byok);
-  const usingOwnByok = aiConfig.source === 'byok';
+  // 登录用户的单日配额与全局硬熔断原子预占（SQLite BEGIN IMMEDIATE 防止并发 TOCTOU 超发）
   let allowLiveAi = false;
   let quotaNotice: string | undefined;
+  let reservationId: number | null = null;
 
   if (user) {
-    const gate = evaluateAiQuotaGate(user, usingOwnByok);
-    allowLiveAi = gate.allowLiveAi;
-    quotaNotice = gate.message;
+    const reservation = reserveAiQuotaSlot({
+      userId: user.id,
+      ipAddress: ip,
+      endpoint: '/api/analyze',
+      user,
+    });
+    if (reservation.allowed) {
+      allowLiveAi = true;
+      reservationId = reservation.reservationId;
+    } else {
+      allowLiveAi = false;
+      quotaNotice = reservation.message;
+    }
   }
+
+  const streamAbort = new AbortController();
+  const onRequestAbort = () => {
+    streamAbort.abort();
+  };
+  if (request.signal.aborted) {
+    streamAbort.abort();
+  } else {
+    request.signal.addEventListener('abort', onRequestAbort, { once: true });
+  }
+
+  let visionAiCalled = false;
+  let streamedAiDelta = false;
+  let slotSettled = false;
+
+  const settleQuotaSlot = (usedLiveAi: boolean) => {
+    if (slotSettled || !user) return;
+    slotSettled = true;
+    const consumed = usedLiveAi || visionAiCalled || streamedAiDelta;
+    if (reservationId !== null) {
+      if (!consumed) {
+        releaseAiQuotaSlot(reservationId, 'demo-protection');
+      }
+    } else if (!consumed) {
+      recordAiUsageLog({
+        userId: user.id,
+        ipAddress: ip,
+        endpoint: '/api/analyze',
+        runtimeMode: 'demo-protection',
+      });
+    }
+  };
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      const safeEnqueue = (chunk: Uint8Array) => {
+        if (streamAbort.signal.aborted) return;
+        try {
+          controller.enqueue(chunk);
+        } catch {
+          streamAbort.abort();
+        }
+      };
+
       try {
         for await (const evt of runAutonomousAgentAnalysis({
           inputType: payload.inputType,
@@ -141,40 +270,41 @@ export async function POST(request: Request): Promise<Response> {
           sampleId: payload.sampleId,
           rawText: payload.rawText,
           imageDataUrl: payload.imageDataUrl,
+          extractedData: payload.extractedData,
           profile: payload.profile,
-          byok: payload.byok,
           allowLiveAi,
           quotaNotice,
           isGuest: !user,
+          abortSignal: streamAbort.signal,
+          onVisionAiCalled: () => {
+            visionAiCalled = true;
+          },
         })) {
-          if (evt.type === 'final') {
-            // 记录 AI 调用日志（仅真实调用平台模型才扣减日额度）
-            if (user) {
-              recordAiUsageLog({
-                userId: user.id,
-                ipAddress: ip,
-                endpoint: '/api/analyze',
-                runtimeMode:
-                  evt.usedLiveAi && !usingOwnByok ? 'live-ai' : 'demo-protection',
-              });
+          if (streamAbort.signal.aborted) break;
 
-              // 云端数据库保存检测摘要（隐私分级：绝不保存原始实拍图片）
-              if (!evt.result.emergencyIntercept?.triggered) {
-                saveUserScanHistory(user.id, {
-                  id: evt.result.id,
-                  mode: evt.result.mode,
-                  itemTitle: evt.result.itemTitle,
-                  profileName: evt.result.profileSnapshotName,
-                  overallRisk: evt.result.overallRisk,
-                  sampleId: payload.sampleId,
-                  summary: evt.result.verdictTitle,
-                  createdAt: evt.result.timestamp,
-                });
-              }
+          if (evt.type === 'ai_delta') {
+            streamedAiDelta = true;
+            safeEnqueue(encodeSse(evt.type, evt));
+          } else if (evt.type === 'final') {
+            // 结算预占配额：若未实际消耗云端视觉/语言模型则自动降级释放槽位
+            settleQuotaSlot(evt.usedLiveAi);
+
+            // 云端数据库保存检测摘要（隐私分级：绝不保存原始实拍图片）
+            if (user && !evt.result.emergencyIntercept?.triggered) {
+              saveUserScanHistory(user.id, {
+                id: evt.result.id,
+                mode: evt.result.mode,
+                itemTitle: evt.result.itemTitle,
+                profileName: evt.result.profileSnapshotName,
+                overallRisk: evt.result.overallRisk,
+                sampleId: payload.sampleId,
+                summary: evt.result.verdictTitle,
+                createdAt: evt.result.timestamp,
+              });
             }
 
             const updatedQuota = user ? getUserQuotaInfo(user) : null;
-            controller.enqueue(
+            safeEnqueue(
               encodeSse('final', {
                 result: evt.result,
                 runtimeMode: evt.runtimeMode,
@@ -183,19 +313,32 @@ export async function POST(request: Request): Promise<Response> {
               })
             );
           } else {
-            controller.enqueue(encodeSse(evt.type, evt));
+            safeEnqueue(encodeSse(evt.type, evt));
           }
         }
       } catch (err) {
-        controller.enqueue(
-          encodeSse('error', {
-            error:
-              err instanceof Error ? err.message : '分析过程中发生意外，请稍后重试',
-          })
-        );
+        if (!streamAbort.signal.aborted) {
+          safeEnqueue(
+            encodeSse('error', {
+              error:
+                err instanceof Error ? err.message : '分析过程中发生意外，请稍后重试',
+            })
+          );
+        }
       } finally {
-        controller.close();
+        request.signal.removeEventListener('abort', onRequestAbort);
+        settleQuotaSlot(false);
+        try {
+          controller.close();
+        } catch {
+          // stream already closed or cancelled
+        }
       }
+    },
+    cancel() {
+      streamAbort.abort();
+      request.signal.removeEventListener('abort', onRequestAbort);
+      settleQuotaSlot(false);
     },
   });
 

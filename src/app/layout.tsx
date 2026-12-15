@@ -1,6 +1,43 @@
 import type { Metadata, Viewport } from 'next';
+import { JetBrains_Mono, Noto_Sans_SC, Noto_Serif_SC } from 'next/font/google';
 import { MotionProvider } from '@/components/providers/MotionProvider';
 import './globals.css';
+
+const notoSansSc = Noto_Sans_SC({
+  weight: ['400', '500', '700'],
+  display: 'swap',
+  preload: false,
+  variable: '--font-noto-sans',
+  fallback: [
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'system-ui',
+    'sans-serif',
+  ],
+});
+
+const notoSerifSc = Noto_Serif_SC({
+  weight: ['500', '700'],
+  display: 'swap',
+  preload: false,
+  variable: '--font-noto-serif',
+  fallback: [
+    'Songti SC',
+    'STSong',
+    'Source Han Serif SC',
+    'Georgia',
+    'serif',
+  ],
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  display: 'swap',
+  variable: '--font-jetbrains-mono',
+  fallback: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+});
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -20,16 +57,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-CN" suppressHydrationWarning>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;700&display=swap"
-        />
-      </head>
+    <html
+      lang="zh-CN"
+      suppressHydrationWarning
+      className={`${notoSansSc.variable} ${notoSerifSc.variable} ${jetbrainsMono.variable}`}
+    >
       <body className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] font-sans antialiased">
         <a
           href="#main-content"

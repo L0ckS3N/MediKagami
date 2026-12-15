@@ -213,11 +213,13 @@ export interface UserQuotaInfo {
   dateKey: string;
 }
 
-export interface ByokConfig {
-  baseUrl: string;
-  apiKey: string;
-  visionModel?: string;
-  chatModel?: string;
+export interface ExtractedAnalyzePayload {
+  itemTitle: string;
+  itemSubtitle?: string;
+  extractedItems: string[];
+  drugItems?: PresetSample['drugItems'];
+  nutrition?: NutritionFacts;
+  mealAnalysis?: MealAnalysis;
 }
 
 export interface AnalysisResult {
@@ -232,6 +234,8 @@ export interface AnalysisResult {
   riskScore: number; // 0-100 safety score (100 = safest)
   verdictTitle: string;
   verdictSummary: string;
+  extractedRawItems?: string[];
+  drugItems?: PresetSample['drugItems'];
   emergencyIntercept?: {
     triggered: boolean;
     headline: string;

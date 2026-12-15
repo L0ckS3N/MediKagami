@@ -12,7 +12,10 @@ import {
   KNOWLEDGE_BASE_STATS,
 } from '@/data/knowledge-base';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
-import { runDeterministicAnalysis } from '@/lib/deterministic-engine';
+import {
+  runDeterministicAnalysis,
+  type PrecomputedMcpResults,
+} from '@/lib/deterministic-engine';
 import { getHybridRagEngine } from '@/lib/rag-engine';
 import {
   createAiProviderFromConfig,
@@ -31,7 +34,13 @@ import {
   VisionExtractionSchema,
 } from '@/lib/server/vision-extractor';
 import { callMediKagamiMcpTool } from '@/mcp/client';
-import type { RiskLevel } from '@/types/medilens';
+import type {
+  AnalysisResult,
+  ConflictLink,
+  ParsedIngredient,
+  RagReference,
+  RiskLevel,
+} from '@/types/medilens';
 
 const RISK_ORDER: Record<RiskLevel, number> = {
   SAFE: 0,
@@ -228,11 +237,23 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
 
   let mcpHighestRisk: RiskLevel = 'SAFE';
   let mcpConflictCount = 0;
+  const precomputedMcp: PrecomputedMcpResults = {};
 
   if (c.mode === 'food') {
     const addRes = await callMediKagamiMcpTool<{
       highestRisk: RiskLevel;
+      deterministicOverride: boolean;
+      ingredients: Array<{
+        input: string;
+        canonical: string;
+        category: ParsedIngredient['category'];
+        riskLevel: RiskLevel;
+        reason: string;
+        ragRef?: RagReference;
+      }>;
+      allergenConflicts: ConflictLink[];
       allergenConflictsCount: number;
+      ragRefs: RagReference[];
     }>('query_gb2760_additive', {
       items: c.extractedItems,
       profileConditions: profile.conditions,
@@ -240,15 +261,34 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
       profileName: profile.name,
       itemTitle: c.title,
     });
+    if (addRes.isError) {
+      throw new Error(`MCP query_gb2760_additive 校验失败 (${c.id}): ${addRes.rawText}`);
+    }
     if (addRes.parsed) {
       mcpHighestRisk = maxRisk(mcpHighestRisk, addRes.parsed.highestRisk);
-      mcpConflictCount += addRes.parsed.allergenConflictsCount;
+      mcpConflictCount += addRes.parsed.allergenConflicts?.length ?? 0;
+      precomputedMcp.additiveEval = {
+        highestRisk: addRes.parsed.highestRisk,
+        deterministicOverride: Boolean(addRes.parsed.deterministicOverride),
+        ingredients: (addRes.parsed.ingredients || []).map((i) => ({
+          name: i.input,
+          normalizedName: i.canonical,
+          category: i.category || 'main',
+          riskLevel: i.riskLevel,
+          shortReason: i.reason,
+          ragRef: i.ragRef,
+        })),
+        allergenConflicts: addRes.parsed.allergenConflicts || [],
+        ragRefs: addRes.parsed.ragRefs || [],
+      };
     }
 
     if (profile.medications.length > 0) {
       const fdRes = await callMediKagamiMcpTool<{
         highestRisk: RiskLevel;
+        deterministicOverride: boolean;
         conflictsCount: number;
+        conflicts: ConflictLink[];
       }>('check_food_drug_interaction', {
         foodTitle: c.title,
         foodIngredients: c.extractedItems,
@@ -257,21 +297,44 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
           activeIngredients: m.activeIngredients,
         })),
       });
+      if (fdRes.isError) {
+        throw new Error(`MCP check_food_drug_interaction 校验失败 (${c.id}): ${fdRes.rawText}`);
+      }
       if (fdRes.parsed) {
         mcpHighestRisk = maxRisk(mcpHighestRisk, fdRes.parsed.highestRisk);
-        mcpConflictCount += fdRes.parsed.conflictsCount;
+        mcpConflictCount += fdRes.parsed.conflictsCount ?? 0;
+        precomputedMcp.foodDrugEval = {
+          highestRisk: fdRes.parsed.highestRisk,
+          deterministicOverride: Boolean(fdRes.parsed.deterministicOverride),
+          conflicts: fdRes.parsed.conflicts || [],
+        };
       }
     }
 
     if (c.nutrition) {
       const nrvRes = await callMediKagamiMcpTool<{
         highestRisk: RiskLevel;
+        metrics: NonNullable<AnalysisResult['nrvMetrics']>;
       }>('calc_nutrition_nrv', {
-        nutrition: c.nutrition,
-        dailyLimits: profile.dailyLimits,
+        servingLabel: c.nutrition.servingLabel || '每份',
+        sugarG: Math.max(0, c.nutrition.sugarG),
+        sodiumMg: Math.max(0, c.nutrition.sodiumMg),
+        fatG: Math.max(0, c.nutrition.fatG),
+        energyKj: Math.max(0, c.nutrition.energyKj),
+        dailySugarLimitG: Math.max(1, profile.dailyLimits.sugarGrams),
+        dailySodiumLimitMg: Math.max(1, profile.dailyLimits.sodiumMg),
+        dailyFatLimitG: Math.max(1, profile.dailyLimits.fatGrams),
+        dailyEnergyLimitKj: Math.max(1, profile.dailyLimits.energyKj),
       });
+      if (nrvRes.isError) {
+        throw new Error(`MCP calc_nutrition_nrv 校验失败 (${c.id}): ${nrvRes.rawText}`);
+      }
       if (nrvRes.parsed) {
         mcpHighestRisk = maxRisk(mcpHighestRisk, nrvRes.parsed.highestRisk);
+        precomputedMcp.nrvEval = {
+          highestRisk: nrvRes.parsed.highestRisk,
+          metrics: nrvRes.parsed.metrics || [],
+        };
       }
     }
   } else {
@@ -285,7 +348,10 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
 
     const drugRes = await callMediKagamiMcpTool<{
       highestRisk: RiskLevel;
+      deterministicOverride: boolean;
       conflictsCount: number;
+      conflicts: ConflictLink[];
+      evaluatedDrugs: Array<{ brandName: string; activeIngredients: string[] }>;
     }>('check_drug_interaction', {
       scannedDrugs,
       cabinetDrugs: profile.medications.map((m) => ({
@@ -293,9 +359,18 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
         activeIngredients: m.activeIngredients,
       })),
     });
+    if (drugRes.isError) {
+      throw new Error(`MCP check_drug_interaction 校验失败 (${c.id}): ${drugRes.rawText}`);
+    }
     if (drugRes.parsed) {
       mcpHighestRisk = maxRisk(mcpHighestRisk, drugRes.parsed.highestRisk);
-      mcpConflictCount += drugRes.parsed.conflictsCount;
+      mcpConflictCount += drugRes.parsed.conflictsCount ?? 0;
+      precomputedMcp.drugEval = {
+        highestRisk: drugRes.parsed.highestRisk,
+        deterministicOverride: Boolean(drugRes.parsed.deterministicOverride),
+        conflicts: drugRes.parsed.conflicts || [],
+        evaluatedDrugs: drugRes.parsed.evaluatedDrugs || [],
+      };
     }
   }
 
@@ -307,6 +382,7 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
     drugItems: c.drugItems,
     nutrition: c.nutrition,
     profile,
+    precomputedMcp,
   });
 
   const elapsedMs = Math.round((performance.now() - t0) * 100) / 100;

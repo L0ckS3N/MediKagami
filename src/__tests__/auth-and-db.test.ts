@@ -8,6 +8,8 @@ import {
   loginOrGetDemoUser,
   recordAiUsageLog,
   registerUserAccount,
+  releaseAiQuotaSlot,
+  reserveAiQuotaSlot,
   SESSION_COOKIE_NAME,
 } from '@/lib/server/auth';
 import {
@@ -173,7 +175,7 @@ describe('SQLite 用户系统、多端档案同步与配额持久化测试', () 
     expect(list[0].source).toBe('cloud');
   });
 
-  it('持久化统计单用户每日 AI 配额并在触顶时优雅触发熔断（BYOK 不受共享配额限制）', () => {
+  it('持久化统计单用户每日 AI 配额并在触顶时优雅触发熔断', () => {
     const u = registerUserAccount({ username: 'quota_user', password: 'Password123' });
     expect(u.ok).toBe(true);
     if (!u.ok) return;
@@ -203,13 +205,88 @@ describe('SQLite 用户系统、多端档案同步与配额持久化测试', () 
       runtimeMode: 'live-ai',
     });
 
-    const gateBlocked = evaluateAiQuotaGate(testUser, false);
+    const gateBlocked = evaluateAiQuotaGate(testUser);
     expect(gateBlocked.allowLiveAi).toBe(false);
     expect(gateBlocked.reason).toBe('user_daily_limit');
     expect(gateBlocked.quota.remaining).toBe(0);
+  });
 
-    // 自备 BYOK 仍放行
-    const gateByok = evaluateAiQuotaGate(testUser, true);
-    expect(gateByok.allowLiveAi).toBe(true);
+  it('P1-8/P1-9 回归：畸形 Cookie 不抛 500、medications 跨成员/重复 ID 不冲突、原子配额预占防并发绕过', () => {
+    // 1. 畸形百分号编码 Cookie 返回 null 而不抛 URIError 500
+    const badCookieReq = new Request('http://localhost:3000/api/auth/me', {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=%E0%A4%A` },
+    });
+    expect(getAuthenticatedUser(badCookieReq)).toBeNull();
+
+    // 2. 重复注册返回 status 409
+    const r1 = registerUserAccount({ username: 'dup_user', password: 'Password123' });
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    const r2 = registerUserAccount({ username: 'dup_user', password: 'Password123' });
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) {
+      expect(r2.status).toBe(409);
+    }
+
+    // 3. 同一用户不同成员复用相同 med.id 且单请求内含重复 med.id 均不报主键冲突
+    const profiles = listUserProfiles(r1.user.id);
+    expect(profiles.length).toBeGreaterThanOrEqual(2);
+    const sharedMed = {
+      id: 'med-shared-1',
+      brandName: '布洛芬缓释胶囊',
+      activeIngredients: ['布洛芬'],
+      dosageNote: '300mg',
+      scheduleHint: '餐后',
+    };
+    const p0Updated = upsertUserProfile(r1.user.id, {
+      ...profiles[0],
+      medications: [sharedMed, sharedMed],
+    });
+    expect(p0Updated.find((p) => p.id === profiles[0].id)?.medications).toHaveLength(1);
+    const p1Updated = upsertUserProfile(r1.user.id, {
+      ...profiles[1],
+      medications: [...profiles[1].medications, sharedMed],
+    });
+    expect(
+      p1Updated.find((p) => p.id === profiles[1].id)?.medications.some((m) => m.id === 'med-shared-1')
+    ).toBe(true);
+
+    // 4. 删除不存在的档案返回 deleted=false, reason='not_found'
+    const delMissing = deleteUserProfile(r1.user.id, 'profile-non-existent');
+    expect(delMissing.deleted).toBe(false);
+    expect(delMissing.reason).toBe('not_found');
+
+    // 5. 原子预占防 TOCTOU 并发超配 + release 归还槽位
+    const limitedUser = { ...r1.user, dailyAiLimit: 1 };
+    const slot1 = reserveAiQuotaSlot({
+      userId: limitedUser.id,
+      ipAddress: '127.0.0.1',
+      endpoint: '/api/analyze',
+      user: limitedUser,
+    });
+    expect(slot1.allowed).toBe(true);
+    if (!slot1.allowed) return;
+    expect(slot1.reservationId).toBeGreaterThan(0);
+
+    const slot2 = reserveAiQuotaSlot({
+      userId: limitedUser.id,
+      ipAddress: '127.0.0.1',
+      endpoint: '/api/analyze',
+      user: limitedUser,
+    });
+    expect(slot2.allowed).toBe(false);
+    if (!slot2.allowed) {
+      expect(slot2.reason).toBe('user_daily_limit');
+    }
+
+    releaseAiQuotaSlot(slot1.reservationId, 'demo-protection');
+    expect(getUserQuotaInfo(limitedUser).usedToday).toBe(0);
+    const slot3 = reserveAiQuotaSlot({
+      userId: limitedUser.id,
+      ipAddress: '127.0.0.1',
+      endpoint: '/api/analyze',
+      user: limitedUser,
+    });
+    expect(slot3.allowed).toBe(true);
   });
 });

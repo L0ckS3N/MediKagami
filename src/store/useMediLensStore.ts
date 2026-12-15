@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 import {
+  GUEST_OWNER_ID,
   deleteMealLogFromDb,
   deleteProfileFromDb,
   deleteReportCacheFromDb,
@@ -11,6 +12,7 @@ import {
   loadHistoryFromDb,
   loadMealLogsFromDb,
   loadReportCacheFromDb,
+  replaceProfilesInDb,
   saveChatCacheToDb,
   saveHistoryToDb,
   saveMealLogToDb,
@@ -21,7 +23,6 @@ import type {
   ActiveMedication,
   AnalysisResult,
   AuthUser,
-  ByokConfig,
   DailyMealLogEntry,
   FamilyProfile,
   LocalHistoryRecord,
@@ -75,13 +76,7 @@ interface MediLensState {
   history: LocalHistoryRecord[];
   mealLogs: DailyMealLogEntry[];
 
-  // BYOK (仅存浏览器当前会话内存，不落盘)
-  byokBaseUrl: string;
-  byokApiKey: string;
-  byokVisionModel: string;
-  byokChatModel: string;
-
-  // 会话级分析结果与多轮对话缓存（按 样本/输入 + 家庭成员画像指纹 键控，切换卡片回来零重复调用 AI）
+  // 会话级分析结果与多轮对话缓存（按当前账号 ownerId 分区隔离，切换/退出账号绝不串号）
   reportCache: Record<string, CachedReportEntry>;
   chatCache: Record<string, CachedChatMessage[]>;
 
@@ -103,13 +98,55 @@ interface MediLensState {
   syncMealLogs: () => Promise<void>;
   addMealLog: (entry: DailyMealLogEntry) => Promise<void>;
   removeMealLog: (id: string) => Promise<void>;
-  setByokConfig: (config: Partial<ByokConfig>) => void;
   setCachedReport: (key: string, entry: CachedReportEntry) => void;
   deleteCachedReport: (key: string) => void;
   setCachedChat: (key: string, messages: CachedChatMessage[]) => void;
 }
 
 let hydratePromise: Promise<void> | null = null;
+
+function resolveOwnerId(user: AuthUser | null): string {
+  return user?.id || GUEST_OWNER_ID;
+}
+
+function mergeCloudAndScopedLocalHistory(
+  cloudHistory: LocalHistoryRecord[] | null | undefined,
+  scopedLocalHistory: LocalHistoryRecord[]
+): LocalHistoryRecord[] {
+  const localMap = new Map(scopedLocalHistory.map((h) => [h.id, h]));
+  const cloudIds = new Set<string>();
+  const merged: LocalHistoryRecord[] = (cloudHistory || []).map((item) => {
+    cloudIds.add(item.id);
+    const local = localMap.get(item.id);
+    return {
+      ...item,
+      profileId: local?.profileId,
+      thumbnailDataUrl: local?.thumbnailDataUrl,
+      rawText: local?.rawText,
+      cacheKey: local?.cacheKey,
+      reportSnapshot: local?.reportSnapshot,
+      source: 'cloud',
+    };
+  });
+  for (const local of scopedLocalHistory) {
+    if (!cloudIds.has(local.id)) {
+      merged.push(local);
+    }
+  }
+  merged.sort((a, b) => b.createdAt - a.createdAt);
+  return merged.slice(0, 20);
+}
+
+async function loadScopedLocalBundle(ownerId: string) {
+  const [profiles, history, mealLogs, reportCache, chatCache] = await Promise.all([
+    ensureSeedProfiles(ownerId),
+    loadHistoryFromDb(ownerId),
+    loadMealLogsFromDb(ownerId),
+    loadReportCacheFromDb(ownerId),
+    loadChatCacheFromDb(ownerId),
+  ]);
+  return { profiles, history, mealLogs, reportCache, chatCache };
+}
 
 export const useMediLensStore = create<MediLensState>((set, get) => ({
   initialized: false,
@@ -128,11 +165,6 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   history: [],
   mealLogs: [],
 
-  byokBaseUrl: '',
-  byokApiKey: '',
-  byokVisionModel: '',
-  byokChatModel: '',
-
   reportCache: {},
   chatCache: {},
 
@@ -141,27 +173,18 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     if (hydratePromise) return hydratePromise;
 
     hydratePromise = (async () => {
-      const [
-        localProfiles,
-        localHistory,
-        localMealLogs,
-        persistedReports,
-        persistedChats,
-      ] = await Promise.all([
-        ensureSeedProfiles(),
-        loadHistoryFromDb(),
-        loadMealLogsFromDb(),
-        loadReportCacheFromDb(),
-        loadChatCacheFromDb(),
-      ]);
+      const guestBundle = await loadScopedLocalBundle(GUEST_OWNER_ID);
 
       set({
         initialized: true,
-        profiles: localProfiles.length > 0 ? localProfiles : DEFAULT_FAMILY_PROFILES,
-        history: localHistory,
-        mealLogs: localMealLogs,
-        reportCache: persistedReports,
-        chatCache: persistedChats,
+        profiles:
+          guestBundle.profiles.length > 0
+            ? guestBundle.profiles
+            : DEFAULT_FAMILY_PROFILES,
+        history: guestBundle.history,
+        mealLogs: guestBundle.mealLogs,
+        reportCache: guestBundle.reportCache,
+        chatCache: guestBundle.chatCache,
       });
 
       await get().refreshAuth();
@@ -192,39 +215,23 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
       };
 
       if (data.authenticated && data.user) {
+        const ownerId = data.user.id;
+        const userBundle = await loadScopedLocalBundle(ownerId);
         const cloudProfiles =
           data.profiles && data.profiles.length > 0
             ? data.profiles
-            : get().profiles;
+            : userBundle.profiles;
+        if (data.profiles && data.profiles.length > 0) {
+          void replaceProfilesInDb(ownerId, data.profiles);
+        }
+
         const currentActiveExists = cloudProfiles.some(
           (p) => p.id === get().activeProfileId
         );
-
-        // 合并云端摘要记录与本机完整快照/缩略图（隐私原则：原图与完整快照只留本机）
-        const localHistory = get().history;
-        const localMap = new Map(localHistory.map((h) => [h.id, h]));
-        const cloudIds = new Set<string>();
-        const mergedHistory: LocalHistoryRecord[] = (data.history || []).map(
-          (item) => {
-            cloudIds.add(item.id);
-            const local = localMap.get(item.id);
-            return {
-              ...item,
-              profileId: local?.profileId,
-              thumbnailDataUrl: local?.thumbnailDataUrl,
-              rawText: local?.rawText,
-              cacheKey: local?.cacheKey,
-              reportSnapshot: local?.reportSnapshot,
-              source: 'cloud',
-            };
-          }
+        const mergedHistory = mergeCloudAndScopedLocalHistory(
+          data.history,
+          userBundle.history
         );
-        for (const local of localHistory) {
-          if (!cloudIds.has(local.id)) {
-            mergedHistory.push(local);
-          }
-        }
-        mergedHistory.sort((a, b) => b.createdAt - a.createdAt);
 
         set({
           authChecked: true,
@@ -233,21 +240,48 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
           profiles: cloudProfiles,
           activeProfileId: currentActiveExists
             ? get().activeProfileId
-            : cloudProfiles[0].id,
-          history:
-            mergedHistory.length > 0 ? mergedHistory.slice(0, 20) : localHistory,
+            : (cloudProfiles[1] ?? cloudProfiles[0] ?? DEFAULT_FAMILY_PROFILES[0]).id,
+          history: mergedHistory,
+          mealLogs: userBundle.mealLogs,
+          reportCache: userBundle.reportCache,
+          chatCache: userBundle.chatCache,
           demoLoginEnabled: data.demoLoginEnabled,
           aiConfigured: data.aiConfigured,
         });
         void get().syncMealLogs();
       } else {
-        set({
-          authChecked: true,
-          user: null,
-          quota: null,
-          demoLoginEnabled: data.demoLoginEnabled,
-          aiConfigured: data.aiConfigured,
-        });
+        const wasLoggedIn = Boolean(get().user);
+        if (wasLoggedIn) {
+          const guestBundle = await loadScopedLocalBundle(GUEST_OWNER_ID);
+          set({
+            authChecked: true,
+            user: null,
+            quota: null,
+            profiles:
+              guestBundle.profiles.length > 0
+                ? guestBundle.profiles
+                : DEFAULT_FAMILY_PROFILES,
+            activeProfileId: (
+              guestBundle.profiles[1] ??
+              guestBundle.profiles[0] ??
+              DEFAULT_FAMILY_PROFILES[0]
+            ).id,
+            history: guestBundle.history,
+            mealLogs: guestBundle.mealLogs,
+            reportCache: guestBundle.reportCache,
+            chatCache: guestBundle.chatCache,
+            demoLoginEnabled: data.demoLoginEnabled,
+            aiConfigured: data.aiConfigured,
+          });
+        } else {
+          set({
+            authChecked: true,
+            user: null,
+            quota: null,
+            demoLoginEnabled: data.demoLoginEnabled,
+            aiConfigured: data.aiConfigured,
+          });
+        }
       }
     } catch {
       set({ authChecked: true });
@@ -255,40 +289,66 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   },
 
   applyAuthSuccess: (payload) => {
-    const nextProfiles =
+    const ownerId = payload.user.id;
+    const immediateProfiles =
       payload.profiles && payload.profiles.length > 0
         ? payload.profiles
-        : get().profiles;
-    const activeExists = nextProfiles.some((p) => p.id === get().activeProfileId);
-
-    const localHistory = get().history;
-    const localMap = new Map(localHistory.map((h) => [h.id, h]));
-    const mergedFromPayload: LocalHistoryRecord[] = (payload.history || []).map(
-      (item) => {
-        const local = localMap.get(item.id);
-        return {
-          ...item,
-          profileId: local?.profileId,
-          thumbnailDataUrl: local?.thumbnailDataUrl,
-          rawText: local?.rawText,
-          cacheKey: local?.cacheKey,
-          reportSnapshot: local?.reportSnapshot,
-          source: 'cloud',
-        };
-      }
+        : DEFAULT_FAMILY_PROFILES;
+    const activeExists = immediateProfiles.some(
+      (p) => p.id === get().activeProfileId
     );
 
+    // 立即隔离并清空上一账号/访客的内存态缓存，再异步加载当前账号专属本地分区
     set({
       authChecked: true,
       user: payload.user,
       quota: payload.quota,
-      profiles: nextProfiles,
-      activeProfileId: activeExists ? get().activeProfileId : nextProfiles[0].id,
-      history: mergedFromPayload.length > 0 ? mergedFromPayload : localHistory,
+      profiles: immediateProfiles,
+      activeProfileId: activeExists
+        ? get().activeProfileId
+        : (immediateProfiles[1] ?? immediateProfiles[0]).id,
+      history: (payload.history || []).slice(0, 20),
+      mealLogs: [],
+      reportCache: {},
+      chatCache: {},
       authModalOpen: false,
       authModalReason: '',
     });
-    void get().syncMealLogs();
+
+    if (payload.profiles && payload.profiles.length > 0) {
+      void replaceProfilesInDb(ownerId, payload.profiles);
+    }
+
+    void (async () => {
+      const userBundle = await loadScopedLocalBundle(ownerId);
+      // 防止异步期间用户已退出或切换至其他账号
+      if (get().user?.id !== ownerId) return;
+
+      const resolvedProfiles =
+        payload.profiles && payload.profiles.length > 0
+          ? payload.profiles
+          : userBundle.profiles;
+      const mergedHistory = mergeCloudAndScopedLocalHistory(
+        payload.history,
+        userBundle.history
+      );
+      const stillActive = resolvedProfiles.some(
+        (p) => p.id === get().activeProfileId
+      );
+
+      set({
+        profiles: resolvedProfiles,
+        activeProfileId: stillActive
+          ? get().activeProfileId
+          : (resolvedProfiles[1] ?? resolvedProfiles[0]).id,
+        history: mergedHistory,
+        mealLogs: userBundle.mealLogs,
+        reportCache: userBundle.reportCache,
+        chatCache: userBundle.chatCache,
+      });
+
+      await get().syncMealLogs();
+    })();
   },
 
   setQuota: (quota) => set({ quota }),
@@ -302,18 +362,23 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     } catch {
       // ignore network error
     }
-    const [localProfiles, localHistory, localMealLogs] = await Promise.all([
-      ensureSeedProfiles(),
-      loadHistoryFromDb(),
-      loadMealLogsFromDb(),
-    ]);
+    const guestBundle = await loadScopedLocalBundle(GUEST_OWNER_ID);
     set({
       user: null,
       quota: null,
-      profiles: localProfiles.length > 0 ? localProfiles : DEFAULT_FAMILY_PROFILES,
-      activeProfileId: (localProfiles[1] ?? localProfiles[0] ?? DEFAULT_FAMILY_PROFILES[0]).id,
-      history: localHistory,
-      mealLogs: localMealLogs,
+      profiles:
+        guestBundle.profiles.length > 0
+          ? guestBundle.profiles
+          : DEFAULT_FAMILY_PROFILES,
+      activeProfileId: (
+        guestBundle.profiles[1] ??
+        guestBundle.profiles[0] ??
+        DEFAULT_FAMILY_PROFILES[0]
+      ).id,
+      history: guestBundle.history,
+      mealLogs: guestBundle.mealLogs,
+      reportCache: guestBundle.reportCache,
+      chatCache: guestBundle.chatCache,
     });
   },
 
@@ -327,7 +392,8 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   setActiveMode: (mode) => set({ activeMode: mode }),
 
   upsertProfile: async (profile) => {
-    await saveProfileToDb(profile);
+    const ownerId = resolveOwnerId(get().user);
+    await saveProfileToDb(profile, ownerId);
     const current = get().profiles;
     const exists = current.some((p) => p.id === profile.id);
     const next = exists
@@ -345,12 +411,17 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
         });
         if (res.ok) {
           const data = (await res.json()) as { profiles?: FamilyProfile[] };
-          if (data.profiles && data.profiles.length > 0) {
+          if (
+            data.profiles &&
+            data.profiles.length > 0 &&
+            resolveOwnerId(get().user) === ownerId
+          ) {
+            void replaceProfilesInDb(ownerId, data.profiles);
             set({ profiles: data.profiles });
           }
         }
       } catch {
-        // 离线时已保存在本地 IndexedDB
+        // 离线时已保存在当前账号专属本地 IndexedDB
       }
     }
   },
@@ -358,7 +429,8 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   removeProfile: async (id) => {
     const current = get().profiles;
     if (current.length <= 1) return;
-    await deleteProfileFromDb(id);
+    const ownerId = resolveOwnerId(get().user);
+    await deleteProfileFromDb(id, ownerId);
     const next = current.filter((p) => p.id !== id);
     const nextActive =
       get().activeProfileId === id ? next[0].id : get().activeProfileId;
@@ -372,7 +444,12 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
         });
         if (res.ok) {
           const data = (await res.json()) as { profiles?: FamilyProfile[] };
-          if (data.profiles && data.profiles.length > 0) {
+          if (
+            data.profiles &&
+            data.profiles.length > 0 &&
+            resolveOwnerId(get().user) === ownerId
+          ) {
+            void replaceProfilesInDb(ownerId, data.profiles);
             const existsActive = data.profiles.some(
               (p) => p.id === get().activeProfileId
             );
@@ -411,10 +488,11 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   },
 
   recordHistory: async (record) => {
-    await saveHistoryToDb(record);
+    const ownerId = resolveOwnerId(get().user);
+    await saveHistoryToDb(record, ownerId);
     const next = [record, ...get().history.filter((h) => h.id !== record.id)].slice(
       0,
-      15
+      20
     );
     set({ history: next });
 
@@ -443,7 +521,9 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   },
 
   syncMealLogs: async () => {
-    if (!get().user) return;
+    const user = get().user;
+    if (!user) return;
+    const ownerId = user.id;
     try {
       const res = await fetch('/api/meal-logs', {
         method: 'GET',
@@ -453,9 +533,13 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
       if (!res.ok) return;
       const data = (await res.json()) as { mealLogs?: DailyMealLogEntry[] };
       if (!data.mealLogs) return;
+      // 防止并发退出/切号导致写入错误账号状态
+      if (get().user?.id !== ownerId) return;
 
-      const localLogs = get().mealLogs;
-      const localMap = new Map(localLogs.map((l) => [l.id, l]));
+      const scopedLocalLogs = await loadMealLogsFromDb(ownerId);
+      if (get().user?.id !== ownerId) return;
+
+      const localMap = new Map(scopedLocalLogs.map((l) => [l.id, l]));
       const cloudIds = new Set<string>();
       const merged: DailyMealLogEntry[] = data.mealLogs.map((cloud) => {
         cloudIds.add(cloud.id);
@@ -466,7 +550,7 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
           source: 'cloud',
         };
       });
-      for (const local of localLogs) {
+      for (const local of scopedLocalLogs) {
         if (!cloudIds.has(local.id)) {
           merged.push(local);
         }
@@ -479,7 +563,8 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   },
 
   addMealLog: async (entry) => {
-    await saveMealLogToDb(entry);
+    const ownerId = resolveOwnerId(get().user);
+    await saveMealLogToDb(entry, ownerId);
     const next = [entry, ...get().mealLogs.filter((l) => l.id !== entry.id)]
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 120);
@@ -513,13 +598,14 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
           }),
         });
       } catch {
-        // 离线时已保存在本地 IndexedDB
+        // 离线时已保存在当前账号专属本地 IndexedDB
       }
     }
   },
 
   removeMealLog: async (id) => {
-    await deleteMealLogFromDb(id);
+    const ownerId = resolveOwnerId(get().user);
+    await deleteMealLogFromDb(id, ownerId);
     set((state) => ({
       mealLogs: state.mealLogs.filter((l) => l.id !== id),
     }));
@@ -536,16 +622,9 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     }
   },
 
-  setByokConfig: (config) =>
-    set((state) => ({
-      byokBaseUrl: config.baseUrl ?? state.byokBaseUrl,
-      byokApiKey: config.apiKey ?? state.byokApiKey,
-      byokVisionModel: config.visionModel ?? state.byokVisionModel,
-      byokChatModel: config.chatModel ?? state.byokChatModel,
-    })),
-
   setCachedReport: (key, entry) => {
-    void saveReportCacheToDb(key, entry);
+    const ownerId = resolveOwnerId(get().user);
+    void saveReportCacheToDb(key, entry, ownerId);
     set((state) => {
       const next = { ...state.reportCache, [key]: entry };
       const keys = Object.keys(next);
@@ -560,7 +639,8 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   },
 
   deleteCachedReport: (key) => {
-    void deleteReportCacheFromDb(key);
+    const ownerId = resolveOwnerId(get().user);
+    void deleteReportCacheFromDb(key, ownerId);
     set((state) => {
       const next = { ...state.reportCache };
       delete next[key];
@@ -569,10 +649,11 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   },
 
   setCachedChat: (key, messages) => {
-    // 流式输出完成后再写入 IndexedDB，避免逐字刷盘
+    const ownerId = resolveOwnerId(get().user);
+    // 流式输出完成后再写入当前账号专属 IndexedDB 分区，避免逐字刷盘
     const isStillStreaming = messages.some((m) => m.streaming);
     if (!isStillStreaming) {
-      void saveChatCacheToDb(key, messages);
+      void saveChatCacheToDb(key, messages, ownerId);
     }
     set((state) => ({
       chatCache: {

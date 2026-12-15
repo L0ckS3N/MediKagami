@@ -106,7 +106,7 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean): void {
       dosage_note TEXT NOT NULL DEFAULT '',
       schedule_hint TEXT NOT NULL DEFAULT '',
       created_at INTEGER NOT NULL,
-      PRIMARY KEY (user_id, id),
+      PRIMARY KEY (user_id, profile_id, id),
       FOREIGN KEY (user_id, profile_id) REFERENCES family_profiles(user_id, id) ON DELETE CASCADE
     );
 
@@ -169,6 +169,49 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean): void {
     CREATE INDEX IF NOT EXISTS idx_daily_meal_logs_user_date
       ON daily_meal_logs(user_id, date_key, profile_id, created_at DESC);
   `);
+
+  // 幂等表结构迁移：若旧版数据库 medications 主键仍为 (user_id, id)，自动升级为 (user_id, profile_id, id)
+  const medCols = db.prepare('PRAGMA table_info(medications)').all() as unknown as Array<{
+    name: string;
+    pk: number;
+  }>;
+  const profileIdCol = medCols.find((col) => col.name === 'profile_id');
+  if (profileIdCol && profileIdCol.pk === 0) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(`
+        CREATE TABLE medications_migrated (
+          id TEXT NOT NULL,
+          profile_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          brand_name TEXT NOT NULL,
+          active_ingredients_json TEXT NOT NULL DEFAULT '[]',
+          dosage_note TEXT NOT NULL DEFAULT '',
+          schedule_hint TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, profile_id, id),
+          FOREIGN KEY (user_id, profile_id) REFERENCES family_profiles(user_id, id) ON DELETE CASCADE
+        );
+
+        INSERT OR IGNORE INTO medications_migrated (
+          id, profile_id, user_id, brand_name, active_ingredients_json,
+          dosage_note, schedule_hint, created_at
+        )
+        SELECT
+          id, profile_id, user_id, brand_name, active_ingredients_json,
+          dosage_note, schedule_hint, created_at
+        FROM medications;
+
+        DROP TABLE medications;
+        ALTER TABLE medications_migrated RENAME TO medications;
+        CREATE INDEX IF NOT EXISTS idx_medications_profile ON medications(user_id, profile_id);
+      `);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
 }
 
 export function seedStarterProfilesForUser(db: DatabaseSync, userId: string): void {
@@ -193,7 +236,8 @@ export function seedStarterProfilesForUser(db: DatabaseSync, userId: string): vo
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  db.exec('BEGIN');
+  // 使用 SAVEPOINT 支持在独立调用或外层注册事务内安全嵌套执行
+  db.exec('SAVEPOINT sp_seed_starter_profiles');
   try {
     DEFAULT_FAMILY_PROFILES.forEach((profile, index) => {
       insertProfile.run(
@@ -226,29 +270,46 @@ export function seedStarterProfilesForUser(db: DatabaseSync, userId: string): vo
         );
       }
     });
-    db.exec('COMMIT');
+    db.exec('RELEASE SAVEPOINT sp_seed_starter_profiles');
   } catch (err) {
-    db.exec('ROLLBACK');
+    db.exec('ROLLBACK TO SAVEPOINT sp_seed_starter_profiles');
+    db.exec('RELEASE SAVEPOINT sp_seed_starter_profiles');
     throw err;
   }
 }
 
 export function ensureDemoUserSeeded(db: DatabaseSync): string {
+  const demoPassword =
+    process.env.DEMO_USER_PASSWORD?.trim() ||
+    process.env.DEMO_PASSWORD?.trim() ||
+    'MediKagami2026!';
+  const demoLimit = Math.max(
+    5,
+    Number.parseInt(process.env.DEMO_DAILY_AI_LIMIT || '30', 10) || 30
+  );
+
   const existing = db
-    .prepare('SELECT id FROM users WHERE username = ?')
-    .get('demo') as { id: string } | undefined;
+    .prepare('SELECT id, password_hash, daily_ai_limit FROM users WHERE username = ?')
+    .get('demo') as
+    | { id: string; password_hash: string; daily_ai_limit: number }
+    | undefined;
 
   if (existing?.id) {
+    const needsLimitSync = existing.daily_ai_limit !== demoLimit;
+    const needsPasswordSync = !verifyPasswordScrypt(demoPassword, existing.password_hash);
+    if (needsLimitSync || needsPasswordSync) {
+      const nextHash = needsPasswordSync
+        ? hashPasswordScrypt(demoPassword)
+        : existing.password_hash;
+      db.prepare(
+        'UPDATE users SET password_hash = ?, daily_ai_limit = ?, updated_at = ? WHERE id = ?'
+      ).run(nextHash, demoLimit, Date.now(), existing.id);
+    }
     seedStarterProfilesForUser(db, existing.id);
     return existing.id;
   }
 
   const now = Date.now();
-  const demoPassword = process.env.DEMO_USER_PASSWORD?.trim() || 'MediKagami2026!';
-  const demoLimit = Math.max(
-    5,
-    Number.parseInt(process.env.DEMO_DAILY_AI_LIMIT || '30', 10) || 30
-  );
 
   db.prepare(`
     INSERT INTO users (

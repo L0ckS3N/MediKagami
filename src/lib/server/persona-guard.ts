@@ -41,10 +41,24 @@ export function stripMarkdownFormatting(text: string): string {
     .replace(/\r\n/g, '\n')
     .replace(/```[\w-]*\n?/g, '')
     .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*(?:>\s*)+/gm, '')
+    .replace(/!?\[([^\]]+)\]\([^)\n]+\)/g, '$1')
+    .replace(/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/gm, '')
+    .replace(/^\s*\|(.*?)\|\s*$/gm, (_, row: string) =>
+      row
+        .split('|')
+        .map((cell) => cell.trim())
+        .filter(Boolean)
+        .join('，')
+    )
+    .replace(/\s*\|\s*/g, '，')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
+    .replace(/~~([^~\n]+)~~/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/(?<!\*)\*([^\s*](?:[^*\n]*[^\s*])?)\*(?!\*)/g, '$1')
+    .replace(/(?<![A-Za-z0-9_])_([^\s_](?:[^_\n]*[^\s_])?)_(?![A-Za-z0-9_])/g, '$1')
     .replace(/\*\*/g, '')
     .replace(/\n{3,}/g, '\n\n');
 }

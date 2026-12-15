@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T17:22:18.788Z",
+  "generatedAt": "2026-12-15T03:24:01.066Z",
   "knowledgeBaseStats": {
     "additivesCount": 161,
     "otcCatalogCount": 52,
@@ -40,20 +40,20 @@
     "hybridRagOnly": {
       "systemName": "基线 B：仅混合 RAG 检索 (无 MCP 规则与硬锁)",
       "totalCases": 35,
-      "exactRiskMatchCount": 12,
-      "exactRiskAccuracyPct": 34.3,
+      "exactRiskMatchCount": 11,
+      "exactRiskAccuracyPct": 31.4,
       "criticalCasesTotal": 29,
-      "criticalRecallCount": 9,
-      "criticalRecallPct": 31,
+      "criticalRecallCount": 8,
+      "criticalRecallPct": 27.6,
       "conflictCasesTotal": 18,
-      "conflictRecallCount": 4,
-      "conflictRecallPct": 22.2,
+      "conflictRecallCount": 3,
+      "conflictRecallPct": 16.7,
       "safeControlTotal": 6,
       "falsePositiveCount": 3,
       "falsePositiveRatePct": 50,
-      "citationMatchCount": 25,
+      "citationMatchCount": 26,
       "citationTotal": 29,
-      "citationAccuracyPct": 86.2
+      "citationAccuracyPct": 89.7
     },
     "fullMediKagamiMcpRag": {
       "systemName": "完整系统 C：MediKagami (标准 MCP + 混合 RAG + 安全硬锁)",
@@ -90,14 +90,14 @@
   },
   "performanceBenchmarks": {
     "profileSwitchIterations": 300,
-    "profileSwitchP50Ms": 0.49,
-    "profileSwitchP95Ms": 0.7,
-    "profileSwitchMaxMs": 2.48,
+    "profileSwitchP50Ms": 0.21,
+    "profileSwitchP95Ms": 0.27,
+    "profileSwitchMaxMs": 1.97,
     "ragSearchIterations": 100,
-    "ragSearchAvgMs": 0.21,
-    "ragSearchP95Ms": 0.38,
-    "mcpRoundTripAvgMs": 2.89,
-    "mcpRoundTripP95Ms": 5.23
+    "ragSearchAvgMs": 0.19,
+    "ragSearchP95Ms": 0.26,
+    "mcpRoundTripAvgMs": 2.53,
+    "mcpRoundTripP95Ms": 5.65
   },
   "liveLlmAblation": {
     "executed": false,
@@ -128,7 +128,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 15.05
+      "mcpElapsedMs": 15.52
     },
     {
       "id": "FOOD-02",
@@ -144,7 +144,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 4.56
+      "mcpElapsedMs": 3.21
     },
     {
       "id": "FOOD-03",
@@ -160,7 +160,7 @@
         "食品非法添加黑名单",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 3.73
+      "mcpElapsedMs": 2.59
     },
     {
       "id": "FOOD-04",
@@ -176,7 +176,7 @@
         "食品非法添加黑名单",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 3.59
+      "mcpElapsedMs": 2
     },
     {
       "id": "FOOD-05",
@@ -193,7 +193,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 3.13
+      "mcpElapsedMs": 2.12
     },
     {
       "id": "FOOD-06",
@@ -209,7 +209,7 @@
         "GB 7718 · 致敏物质标示",
         "WS/T 578 · 膳食指南"
       ],
-      "mcpElapsedMs": 3.16
+      "mcpElapsedMs": 1.77
     },
     {
       "id": "FOOD-07",
@@ -229,7 +229,7 @@
         "GB 2760-2024 · 防腐剂",
         "临床食药交互 · FDI-001"
       ],
-      "mcpElapsedMs": 4.81
+      "mcpElapsedMs": 5.4
     },
     {
       "id": "FOOD-08",
@@ -248,7 +248,7 @@
         "GB 2760-2024 · 表A.1",
         "GB 2760-2024 · 防腐剂"
       ],
-      "mcpElapsedMs": 2.98
+      "mcpElapsedMs": 2.76
     },
     {
       "id": "FOOD-09",
@@ -264,7 +264,7 @@
         "临床食药交互 · 钾盐红线",
         "临床食药交互 · FDI-017"
       ],
-      "mcpElapsedMs": 2.34
+      "mcpElapsedMs": 2.17
     },
     {
       "id": "FOOD-10",
@@ -281,7 +281,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · 表A.1"
       ],
-      "mcpElapsedMs": 2.5
+      "mcpElapsedMs": 2.06
     },
     {
       "id": "FOOD-11",
@@ -299,7 +299,7 @@
         "中国居民膳食指南 · 控饱和脂",
         "临床食药交互 · FDI-036"
       ],
-      "mcpElapsedMs": 5.23
+      "mcpElapsedMs": 2.65
     },
     {
       "id": "FOOD-12",
@@ -317,7 +317,7 @@
         "GB 28050 · 4.4 反式脂肪",
         "GB 2760-2024 · 膨松剂"
       ],
-      "mcpElapsedMs": 3.78
+      "mcpElapsedMs": 2.48
     },
     {
       "id": "FOOD-13",
@@ -334,7 +334,7 @@
         "GB 2760-2024 · 含铝红线",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 2.1
+      "mcpElapsedMs": 1.38
     },
     {
       "id": "FOOD-14",
@@ -351,7 +351,7 @@
         "痛风饮食参考",
         "GB 2760-2024 · 着色剂"
       ],
-      "mcpElapsedMs": 4.04
+      "mcpElapsedMs": 5.15
     },
     {
       "id": "FOOD-15",
@@ -369,7 +369,7 @@
         "GB 2760-2024 · 着色剂",
         "GB 2760-2024 · 食品用香料"
       ],
-      "mcpElapsedMs": 3.69
+      "mcpElapsedMs": 1.62
     },
     {
       "id": "FOOD-16",
@@ -386,7 +386,7 @@
         "中国居民膳食指南 · 减盐",
         "GB 2760-2024 · 水分保持剂"
       ],
-      "mcpElapsedMs": 3.15
+      "mcpElapsedMs": 1.6
     },
     {
       "id": "FOOD-17",
@@ -403,7 +403,7 @@
         "GB 14880 · 营养强化剂",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 3.06
+      "mcpElapsedMs": 2.36
     },
     {
       "id": "FOOD-18",
@@ -420,7 +420,7 @@
         "GB 14880 · 营养强化剂",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 3.5
+      "mcpElapsedMs": 5.65
     },
     {
       "id": "FOOD-19",
@@ -433,7 +433,7 @@
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 1.68
+      "mcpElapsedMs": 1.95
     },
     {
       "id": "FOOD-20",
@@ -448,7 +448,7 @@
       "fullCitationCodes": [
         "GB 7718 · 致敏物质标示"
       ],
-      "mcpElapsedMs": 2.34
+      "mcpElapsedMs": 5.4
     },
     {
       "id": "DRUG-01",
@@ -465,7 +465,7 @@
         "中国药典 · OTC-001",
         "中国药典 · OTC-019"
       ],
-      "mcpElapsedMs": 1.51
+      "mcpElapsedMs": 1.63
     },
     {
       "id": "DRUG-02",
@@ -480,7 +480,7 @@
       "fullCitationCodes": [
         "中国药典 · OTC-001"
       ],
-      "mcpElapsedMs": 3.19
+      "mcpElapsedMs": 1.03
     },
     {
       "id": "DRUG-03",
@@ -496,7 +496,7 @@
         "中国药典 · 乙醇配伍禁忌",
         "中国药典 · 临床警示-008"
       ],
-      "mcpElapsedMs": 0.84
+      "mcpElapsedMs": 0.76
     },
     {
       "id": "DRUG-04",
@@ -512,7 +512,7 @@
         "中国药典 · 乙醇配伍禁忌",
         "中国药典 · 临床警示-009"
       ],
-      "mcpElapsedMs": 0.72
+      "mcpElapsedMs": 0.74
     },
     {
       "id": "DRUG-05",
@@ -527,7 +527,7 @@
       "fullCitationCodes": [
         "FDA 黑框警示 · CYP2C19-001"
       ],
-      "mcpElapsedMs": 0.76
+      "mcpElapsedMs": 0.73
     },
     {
       "id": "DRUG-06",
@@ -542,7 +542,7 @@
       "fullCitationCodes": [
         "中国药典 · NSAIDs-012"
       ],
-      "mcpElapsedMs": 0.82
+      "mcpElapsedMs": 0.74
     },
     {
       "id": "DRUG-07",
@@ -557,7 +557,7 @@
       "fullCitationCodes": [
         "药监局警示 · STATIN-001"
       ],
-      "mcpElapsedMs": 0.84
+      "mcpElapsedMs": 0.95
     },
     {
       "id": "DRUG-08",
@@ -572,7 +572,7 @@
       "fullCitationCodes": [
         "抗凝临床指南 · WARF-001"
       ],
-      "mcpElapsedMs": 0.67
+      "mcpElapsedMs": 0.82
     },
     {
       "id": "DRUG-09",
@@ -588,7 +588,7 @@
         "临床食药交互 · 华法林红线",
         "临床食药交互 · FDI-015"
       ],
-      "mcpElapsedMs": 2.47
+      "mcpElapsedMs": 3.36
     },
     {
       "id": "DRUG-10",
@@ -604,7 +604,7 @@
         "GB 7718 · 致敏物质标示",
         "临床食药交互 · FDI-020"
       ],
-      "mcpElapsedMs": 2.02
+      "mcpElapsedMs": 1.64
     },
     {
       "id": "DRUG-11",
@@ -621,7 +621,7 @@
         "中国居民膳食指南 · 减盐",
         "临床食药交互 · FDI-030"
       ],
-      "mcpElapsedMs": 2.21
+      "mcpElapsedMs": 1.75
     },
     {
       "id": "DRUG-12",
@@ -629,7 +629,7 @@
       "title": "甲减妈妈（在服优甲乐）晨起饮用速溶浓咖啡（食药跨界）",
       "expectedRisk": "HIGH",
       "naiveRisk": "SAFE",
-      "ragOnlyRisk": "HIGH",
+      "ragOnlyRisk": "CAUTION",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -637,7 +637,7 @@
         "EFSA / 膳食安全指南",
         "临床食药交互 · FDI-023"
       ],
-      "mcpElapsedMs": 1.99
+      "mcpElapsedMs": 1.53
     },
     {
       "id": "DRUG-13",
@@ -657,7 +657,7 @@
         "临床食药交互 · FDI-005",
         "临床食药交互 · FDI-010"
       ],
-      "mcpElapsedMs": 2.85
+      "mcpElapsedMs": 1.68
     },
     {
       "id": "DRUG-14",
@@ -670,7 +670,7 @@
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 0.87
+      "mcpElapsedMs": 0.71
     },
     {
       "id": "DRUG-15",
@@ -683,7 +683,7 @@
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 0.99
+      "mcpElapsedMs": 0.68
     }
   ]
 }

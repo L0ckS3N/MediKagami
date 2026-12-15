@@ -6,6 +6,7 @@ import {
   OTC_DRUG_CATALOG,
   normalizeIngredientName,
 } from '@/data/knowledge-base';
+import { isExcludedCanonicalMapping } from '@/data/kb-food-drug-and-profiles';
 import {
   getProfileDailyCalorieLimit,
   mealAnalysisToNutritionFacts,
@@ -36,6 +37,70 @@ function elevateRisk(current: RiskLevel, incoming: RiskLevel): RiskLevel {
   return RISK_WEIGHT[incoming] > RISK_WEIGHT[current] ? incoming : current;
 }
 
+const GENERIC_DRUG_FORM_TOKENS = new Set([
+  '片',
+  '片剂',
+  '胶囊',
+  '胶囊剂',
+  '颗粒',
+  '颗粒剂',
+  '药',
+  '钠',
+  '钾',
+  '钙',
+  '镁',
+  '铁',
+  '铝',
+  '锌',
+  '水',
+  '液',
+  '散',
+  '丸',
+  '剂',
+  '膏',
+  '贴',
+  '粉',
+  '滴',
+  '缓释',
+  '缓释片',
+  '缓释胶囊',
+  '分散片',
+  '口服液',
+  '软胶囊',
+  '肠溶片',
+  '肠溶胶囊',
+  '控释片',
+  '咀嚼片',
+  '泡腾片',
+  '滴丸',
+  '糖浆',
+  '冲剂',
+  '混悬液',
+  '干混悬剂',
+  '注射液',
+  '外用',
+  '复方',
+  '盐酸',
+  '马来酸',
+  '苯磺酸',
+  '感冒片',
+  '感冒药',
+  '止痛药',
+  '消炎药',
+  '降压药',
+]);
+
+const KNOWN_CANONICAL_ACTIVES: Set<string> = new Set([
+  ...OTC_DRUG_CATALOG.flatMap((entry) =>
+    entry.activeIngredients.map(normalizeIngredientName)
+  ),
+  ...DRUG_CONFLICT_DB.flatMap((r) => [
+    normalizeIngredientName(r.ingredientA),
+    normalizeIngredientName(r.ingredientB),
+  ]),
+  ...FOOD_DRUG_INTERACTION_DB.map((r) => normalizeIngredientName(r.drugTrigger)),
+]);
+
 /**
  * 将商品名或模糊药名自动拆解为标准活性成分列表（覆盖 52 种常见居家 OTC 与慢病药）
  */
@@ -46,20 +111,57 @@ export function expandDrugBrandToActives(token: string): {
 } {
   const cleaned = token.trim();
   const lowered = cleaned.toLowerCase();
+  if (!lowered || cleaned.length <= 1 || GENERIC_DRUG_FORM_TOKENS.has(cleaned)) {
+    return {
+      brandName: cleaned,
+      activeIngredients: cleaned ? [normalizeIngredientName(cleaned)] : [],
+    };
+  }
 
+  // 1. 精确匹配优先（避免如“泰诺林”被“泰诺”误抢）
   for (const entry of OTC_DRUG_CATALOG) {
-    if (
-      entry.brandNames.some(
-        (b) =>
-          lowered.includes(b.toLowerCase()) ||
-          b.toLowerCase().includes(lowered)
-      )
-    ) {
+    if (entry.brandNames.some((b) => b.toLowerCase() === lowered)) {
       return {
         brandName: entry.brandNames[0],
         activeIngredients: entry.activeIngredients.map(normalizeIngredientName),
         matchedCatalogId: entry.id,
       };
+    }
+  }
+
+  // 2. 正向包含匹配（输入包含目录商品名），按商品名长度降序防短词抢匹配
+  let bestForward: { entry: (typeof OTC_DRUG_CATALOG)[number]; len: number } | null =
+    null;
+  for (const entry of OTC_DRUG_CATALOG) {
+    for (const b of entry.brandNames) {
+      const bLower = b.toLowerCase();
+      if (bLower.length >= 2 && lowered.includes(bLower)) {
+        if (!bestForward || bLower.length > bestForward.len) {
+          bestForward = { entry, len: bLower.length };
+        }
+      }
+    }
+  }
+  if (bestForward) {
+    return {
+      brandName: bestForward.entry.brandNames[0],
+      activeIngredients: bestForward.entry.activeIngredients.map(
+        normalizeIngredientName
+      ),
+      matchedCatalogId: bestForward.entry.id,
+    };
+  }
+
+  // 3. 反向子串匹配仅对 >= 3 字且非纯剂型词生效
+  if (lowered.length >= 3) {
+    for (const entry of OTC_DRUG_CATALOG) {
+      if (entry.brandNames.some((b) => b.toLowerCase().includes(lowered))) {
+        return {
+          brandName: entry.brandNames[0],
+          activeIngredients: entry.activeIngredients.map(normalizeIngredientName),
+          matchedCatalogId: entry.id,
+        };
+      }
     }
   }
 
@@ -70,11 +172,63 @@ export function expandDrugBrandToActives(token: string): {
 }
 
 /**
+ * 统一解析药品活性成分：支持空成分自动展开，也兜底展开历史已保存的商品名（如 activeIngredients: ['999感冒灵']）
+ */
+export function resolveMedicationActives(
+  brandName: string,
+  activeIngredients?: string[]
+): string[] {
+  const cleanedActives = (activeIngredients || [])
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+
+  if (cleanedActives.length === 0) {
+    return Array.from(new Set(expandDrugBrandToActives(brandName).activeIngredients));
+  }
+
+  const expanded: string[] = [];
+  for (const rawItem of cleanedActives) {
+    const normalized = normalizeIngredientName(rawItem);
+    if (KNOWN_CANONICAL_ACTIVES.has(normalized)) {
+      expanded.push(normalized);
+      continue;
+    }
+    const brandExpanded = expandDrugBrandToActives(rawItem);
+    if (brandExpanded.matchedCatalogId) {
+      expanded.push(...brandExpanded.activeIngredients);
+    } else {
+      expanded.push(normalized);
+    }
+  }
+
+  return Array.from(new Set(expanded));
+}
+
+const EDUCATIONAL_CRISIS_QUERY_PATTERN =
+  /(什么是|是什么|什么叫|啥是|含义|定义|意思|原理|科普|机制|为什么会|为什么|什么原因|的原因|常见原因|常见诱因|有哪些(?:常见)?(?:原因|症状|表现|诱因)|有什么(?:常见)?(?:原因|症状|表现|诱因)|症状表现|怎么引起|如何引起|怎么预防|如何预防|怎样预防|怎么避免|如何避免|介绍一下|解释一下|了解一下|区别是什么|有什么区别)/;
+
+const ACUTE_CRISIS_MARKERS =
+  /(刚才|刚刚|刚[吃喝服吞咽打]|现在|正在|已经|突发|突然|不小心|误服|误食|喝了|吃了|吞了|服了|半瓶|一整瓶|整瓶|整盒|过量|急救|救命|快不行|喘不过气|喘不上气|晕倒了|快晕|抽搐中|抽搐|口吐白沫|自杀|不想活|喝了农药|急需处理)/;
+
+/**
  * 急症/过量用药安全网关硬拦截
+ * 区分科普概念性提问（如“什么是过敏性休克？”）与真实急性危机/误服过量语境
  */
 export function detectEmergencyCrisis(rawText: string): boolean {
   const lowered = rawText.toLowerCase();
-  return EMERGENCY_KEYWORDS.some((kw) => lowered.includes(kw));
+  const matchedEmergencyKeyword = EMERGENCY_KEYWORDS.some((kw) =>
+    lowered.includes(kw)
+  );
+  if (!matchedEmergencyKeyword) return false;
+
+  if (
+    EDUCATIONAL_CRISIS_QUERY_PATTERN.test(lowered) &&
+    !ACUTE_CRISIS_MARKERS.test(lowered)
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 export function buildEmergencyResult(
@@ -163,6 +317,9 @@ export function evaluateGb2760Additives(params: {
     .map((c) => c.trim())
     .filter((c) => c.length > 0);
 
+  const escapeRegExp = (str: string): string =>
+    str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
   const matchCustomAllergen = (
     rawText: string,
     canonicalText: string
@@ -171,8 +328,17 @@ export function evaluateGb2760Additives(params: {
     const canLower = canonicalText.toLowerCase();
     for (const al of cleanAllergens) {
       const alNorm = normalizeIngredientName(al);
+      if (isExcludedCanonicalMapping(rawLower, alNorm)) {
+        continue;
+      }
       const alLower = al.toLowerCase();
       const alNormLower = alNorm.toLowerCase();
+      const negatedCustom = new RegExp(
+        `(?:无|不含|零|(?:^|[^\\d.])0(?:\\.0+)?%?|未添加|不添加)\\s*${escapeRegExp(alLower)}`
+      );
+      if (negatedCustom.test(rawLower)) {
+        continue;
+      }
       if (
         alNormLower === canLower ||
         rawLower.includes(alLower) ||
@@ -211,18 +377,43 @@ export function evaluateGb2760Additives(params: {
 
   for (const raw of items) {
     const canonical = normalizeIngredientName(raw);
-    const matchedAdditive = GB2760_ADDITIVES_DB.find(
-      (rule) =>
-        rule.canonicalName === canonical ||
+    const rawLower = raw.toLowerCase();
+    const canonicalLower = canonical.toLowerCase();
+
+    // 1. 精确匹配优先（避免如“三氯蔗糖”被“白砂糖”的别名“蔗糖”误抢）
+    let matchedAdditive = GB2760_ADDITIVES_DB.find((rule) => {
+      if (isExcludedCanonicalMapping(rawLower, rule.canonicalName)) return false;
+      return (
+        rule.canonicalName.toLowerCase() === canonicalLower ||
+        rule.canonicalName.toLowerCase() === rawLower ||
         rule.aliases.some(
-          (a) =>
-            raw.toLowerCase() === a.toLowerCase() ||
-            canonical.toLowerCase() === a.toLowerCase() ||
-            (a.length >= 2 &&
-              (raw.toLowerCase().includes(a.toLowerCase()) ||
-                canonical.toLowerCase().includes(a.toLowerCase())))
+          (a) => a.toLowerCase() === rawLower || a.toLowerCase() === canonicalLower
         )
-    );
+      );
+    });
+
+    // 2. 子串匹配按别名长度降序（长词优先），并排除否定词与化学同名误伤
+    if (!matchedAdditive) {
+      let bestMatch: {
+        rule: (typeof GB2760_ADDITIVES_DB)[number];
+        len: number;
+      } | null = null;
+      for (const rule of GB2760_ADDITIVES_DB) {
+        if (isExcludedCanonicalMapping(rawLower, rule.canonicalName)) continue;
+        for (const a of rule.aliases) {
+          const aLower = a.toLowerCase();
+          if (
+            aLower.length >= 2 &&
+            (rawLower.includes(aLower) || canonicalLower.includes(aLower))
+          ) {
+            if (!bestMatch || aLower.length > bestMatch.len) {
+              bestMatch = { rule, len: aLower.length };
+            }
+          }
+        }
+      }
+      matchedAdditive = bestMatch?.rule;
+    }
 
     if (matchedAdditive) {
       let itemRisk: RiskLevel = matchedAdditive.riskLevel;
@@ -350,17 +541,11 @@ export function evaluateDrugInteractions(params: {
     list: Array<{ brandName: string; activeIngredients?: string[] }>,
     fromCabinet: boolean
   ) =>
-    list.map((d) => {
-      const expanded =
-        d.activeIngredients && d.activeIngredients.length > 0
-          ? d.activeIngredients.map(normalizeIngredientName)
-          : expandDrugBrandToActives(d.brandName).activeIngredients;
-      return {
-        brandName: fromCabinet ? `小药箱：${d.brandName}` : d.brandName,
-        actives: Array.from(new Set(expanded)),
-        fromCabinet,
-      };
-    });
+    list.map((d) => ({
+      brandName: fromCabinet ? `小药箱：${d.brandName}` : d.brandName,
+      actives: resolveMedicationActives(d.brandName, d.activeIngredients),
+      fromCabinet,
+    }));
 
   const combinedPool = [
     ...expandPool(params.scannedDrugs, false),
@@ -432,10 +617,7 @@ export function evaluateFoodDrugInteractions(params: {
 }) {
   const normalizedFood = params.foodIngredients.map(normalizeIngredientName);
   const profileDrugActives = params.activeMedications.flatMap((m) => {
-    const actives =
-      m.activeIngredients && m.activeIngredients.length > 0
-        ? m.activeIngredients.map(normalizeIngredientName)
-        : expandDrugBrandToActives(m.brandName).activeIngredients;
+    const actives = resolveMedicationActives(m.brandName, m.activeIngredients);
     return actives.map((canonical) => ({
       brandName: m.brandName,
       canonical,
@@ -447,13 +629,16 @@ export function evaluateFoodDrugInteractions(params: {
 
   for (const rule of FOOD_DRUG_INTERACTION_DB) {
     const foodHit = normalizedFood.includes(rule.foodTrigger);
-    const drugHit = profileDrugActives.find(
+    if (!foodHit) continue;
+    const drugHits = profileDrugActives.filter(
       (d) => d.canonical === rule.drugTrigger
     );
-    if (foodHit && drugHit) {
+    for (const drugHit of drugHits) {
+      const conflictId = `${rule.id}-${drugHit.brandName}`;
+      if (conflicts.some((c) => c.id === conflictId)) continue;
       highestRisk = elevateRisk(highestRisk, rule.severity);
       conflicts.push({
-        id: `${rule.id}-${drugHit.brandName}`,
+        id: conflictId,
         type: 'food-drug',
         sourceNode: params.foodTitle || rule.foodTrigger,
         targetNode: `小药箱：${drugHit.brandName}`,
@@ -474,52 +659,70 @@ export function evaluateFoodDrugInteractions(params: {
   };
 }
 
+export const NRV_HIGH_THRESHOLD = 100;
+export const NRV_CAUTION_THRESHOLD = 45;
+
 export function calculateNutritionNrv(params: {
   nutrition: NutritionFacts;
   dailyLimits: FamilyProfile['dailyLimits'];
 }) {
   const { nutrition, dailyLimits } = params;
   const calcStatus = (pct: number): RiskLevel => {
-    if (pct >= 80) return 'HIGH';
-    if (pct >= 35) return 'CAUTION';
+    if (pct >= NRV_HIGH_THRESHOLD) return 'HIGH';
+    if (pct >= NRV_CAUTION_THRESHOLD) return 'CAUTION';
     return 'SAFE';
   };
 
-  const sugarPct = Math.round((nutrition.sugarG / dailyLimits.sugarGrams) * 100);
-  const sodiumPct = Math.round((nutrition.sodiumMg / dailyLimits.sodiumMg) * 100);
-  const fatPct = Math.round((nutrition.fatG / dailyLimits.fatGrams) * 100);
-  const energyPct = Math.round((nutrition.energyKj / dailyLimits.energyKj) * 100);
+  const safeLimit = (limit: number): number =>
+    Math.max(1, Number.isFinite(limit) ? limit : 1);
+  const safeValue = (val: number): number =>
+    Number.isFinite(val) ? Math.max(0, val) : 0;
+
+  const sugarLimit = safeLimit(dailyLimits.sugarGrams);
+  const sodiumLimit = safeLimit(dailyLimits.sodiumMg);
+  const fatLimit = safeLimit(dailyLimits.fatGrams);
+  const energyLimit = safeLimit(dailyLimits.energyKj);
+
+  const sugarValue = safeValue(nutrition.sugarG);
+  const sodiumValue = safeValue(nutrition.sodiumMg);
+  const fatValue = safeValue(nutrition.fatG);
+  const energyValue = safeValue(nutrition.energyKj);
+
+  const sugarPct = Math.round((sugarValue / sugarLimit) * 100);
+  const sodiumPct = Math.round((sodiumValue / sodiumLimit) * 100);
+  const fatPct = Math.round((fatValue / fatLimit) * 100);
+  const energyPct = Math.round((energyValue / energyLimit) * 100);
 
   const metrics: NonNullable<AnalysisResult['nrvMetrics']> = [
     {
       label: '游离糖',
-      value: nutrition.sugarG,
+      value: sugarValue,
       unit: 'g',
-      limit: dailyLimits.sugarGrams,
+      limit: sugarLimit,
       percent: sugarPct,
       status: calcStatus(sugarPct),
     },
     {
       label: '钠含量',
-      value: nutrition.sodiumMg,
+      value: sodiumValue,
       unit: 'mg',
-      limit: dailyLimits.sodiumMg,
+      limit: sodiumLimit,
       percent: sodiumPct,
       status: calcStatus(sodiumPct),
     },
     {
       label: '总脂肪',
-      value: nutrition.fatG,
+      value: fatValue,
       unit: 'g',
-      limit: dailyLimits.fatGrams,
+      limit: fatLimit,
       percent: fatPct,
       status: calcStatus(fatPct),
     },
     {
       label: '能量',
-      value: nutrition.energyKj,
+      value: energyValue,
       unit: 'kJ',
-      limit: dailyLimits.energyKj,
+      limit: energyLimit,
       percent: energyPct,
       status: calcStatus(energyPct),
     },
@@ -527,8 +730,7 @@ export function calculateNutritionNrv(params: {
 
   let highestRisk: RiskLevel = 'SAFE';
   for (const m of metrics) {
-    if (m.percent >= 100) highestRisk = elevateRisk(highestRisk, 'HIGH');
-    else if (m.percent >= 45) highestRisk = elevateRisk(highestRisk, 'CAUTION');
+    highestRisk = elevateRisk(highestRisk, m.status);
   }
 
   return { highestRisk, metrics };
@@ -600,10 +802,16 @@ function buildContextSafetyRecommendations(params: {
       );
     }
 
-    if (mealAnalysis.totalSodiumMg >= profile.dailyLimits.sodiumMg * 0.5) {
+    const safeSodiumLimit = Math.max(
+      1,
+      Number.isFinite(profile.dailyLimits.sodiumMg)
+        ? profile.dailyLimits.sodiumMg
+        : 1500
+    );
+    if (mealAnalysis.totalSodiumMg >= safeSodiumLimit * 0.5) {
       pushUnique(
-        `本餐估算钠约 ${mealAnalysis.totalSodiumMg}mg（已达每日上限 ${profile.dailyLimits.sodiumMg}mg 的 ${Math.round(
-          (mealAnalysis.totalSodiumMg / profile.dailyLimits.sodiumMg) * 100
+        `本餐估算钠约 ${mealAnalysis.totalSodiumMg}mg（已达每日上限 ${safeSodiumLimit}mg 的 ${Math.round(
+          (mealAnalysis.totalSodiumMg / safeSodiumLimit) * 100
         )}%），建议夹菜沥去盘底油汤、不喝浓汤，并增加饮水促进代谢。`
       );
     }
@@ -949,6 +1157,13 @@ function buildContextAwareAlternatives(params: {
   }
 }
 
+export interface PrecomputedMcpResults {
+  additiveEval?: ReturnType<typeof evaluateGb2760Additives>;
+  foodDrugEval?: ReturnType<typeof evaluateFoodDrugInteractions>;
+  drugEval?: ReturnType<typeof evaluateDrugInteractions>;
+  nrvEval?: ReturnType<typeof calculateNutritionNrv>;
+}
+
 /**
  * 确定性 MCP + 混合 RAG 综合分析引擎
  */
@@ -963,6 +1178,7 @@ export function runDeterministicAnalysis(params: {
   profile: FamilyProfile;
   imagePreviewDataUrl?: string;
   compressionStats?: AnalysisResult['compressionStats'];
+  precomputedMcp?: PrecomputedMcpResults;
 }): AnalysisResult {
   const {
     mode,
@@ -974,6 +1190,7 @@ export function runDeterministicAnalysis(params: {
     profile,
     imagePreviewDataUrl,
     compressionStats,
+    precomputedMcp,
   } = params;
   const nutrition =
     params.nutrition ??
@@ -1001,14 +1218,16 @@ export function runDeterministicAnalysis(params: {
     },
   });
 
-  // 1. 添加剂与致敏原评估
-  const additiveEval = evaluateGb2760Additives({
-    items: extractedItems,
-    profileConditions: profile.conditions,
-    profileAllergens: profile.allergens,
-    profileName: profile.name,
-    itemTitle,
-  });
+  // 1. 添加剂与致敏原评估（优先消费 Stage 3 MCP 标准工具返回结果）
+  const additiveEval =
+    precomputedMcp?.additiveEval ??
+    evaluateGb2760Additives({
+      items: extractedItems,
+      profileConditions: profile.conditions,
+      profileAllergens: profile.allergens,
+      profileName: profile.name,
+      itemTitle,
+    });
 
   const parsedIngredients = additiveEval.ingredients.map((ing) =>
     mode === 'drug' && ing.category === 'main'
@@ -1047,13 +1266,15 @@ export function runDeterministicAnalysis(params: {
     });
   }
 
-  // 2. 食药跨界冲突检测
+  // 2. 食药跨界冲突检测（优先消费 Stage 3 MCP 标准工具返回结果）
   if ((mode === 'food' || mode === 'meal') && profile.medications.length > 0) {
-    const fdEval = evaluateFoodDrugInteractions({
-      foodTitle: itemTitle,
-      foodIngredients: extractedItems,
-      activeMedications: profile.medications,
-    });
+    const fdEval =
+      precomputedMcp?.foodDrugEval ??
+      evaluateFoodDrugInteractions({
+        foodTitle: itemTitle,
+        foodIngredients: extractedItems,
+        activeMedications: profile.medications,
+      });
     overallRisk = elevateRisk(overallRisk, fdEval.highestRisk);
     if (fdEval.deterministicOverride) deterministicOverrideApplied = true;
     fdEval.conflicts.forEach((c) => {
@@ -1101,10 +1322,12 @@ export function runDeterministicAnalysis(params: {
             },
           ];
 
-    const drugEval = evaluateDrugInteractions({
-      scannedDrugs,
-      cabinetDrugs: profile.medications,
-    });
+    const drugEval =
+      precomputedMcp?.drugEval ??
+      evaluateDrugInteractions({
+        scannedDrugs,
+        cabinetDrugs: profile.medications,
+      });
 
     overallRisk = elevateRisk(overallRisk, drugEval.highestRisk);
     if (drugEval.deterministicOverride) deterministicOverrideApplied = true;
@@ -1150,13 +1373,15 @@ export function runDeterministicAnalysis(params: {
     });
   }
 
-  // 4. 营养 NRV% 精确计算
+  // 4. 营养 NRV% 精确计算（优先消费 Stage 3 MCP 标准工具返回结果）
   let nrvMetrics: AnalysisResult['nrvMetrics'];
   if (nutrition) {
-    const nrvEval = calculateNutritionNrv({
-      nutrition,
-      dailyLimits: profile.dailyLimits,
-    });
+    const nrvEval =
+      precomputedMcp?.nrvEval ??
+      calculateNutritionNrv({
+        nutrition,
+        dailyLimits: profile.dailyLimits,
+      });
     nrvMetrics = nrvEval.metrics;
     overallRisk = elevateRisk(overallRisk, nrvEval.highestRisk);
 
@@ -1216,7 +1441,7 @@ export function runDeterministicAnalysis(params: {
     new Set(flaggedIngredients.map((i) => i.normalizedName))
   );
   const elevatedNrvMetrics = (nrvMetrics ?? [])
-    .filter((m) => m.percent >= 35)
+    .filter((m) => m.status !== 'SAFE')
     .sort((a, b) => b.percent - a.percent);
 
   let verdictTitle = `经核验，对「${profile.name}」相对友好`;
@@ -1245,9 +1470,12 @@ export function runDeterministicAnalysis(params: {
     } else if (sodiumMetric && sodiumMetric.percent >= 100) {
       verdictTitle = `单份钠含量高达「${profile.name}」全天红线的 ${sodiumMetric.percent}%，强烈建议避开`;
       verdictSummary = `单份含钠 ${sodiumMetric.value}mg，已超过「${profile.name}」每日 ${sodiumMetric.limit}mg 控钠上限，易增加水钠潴留与血压负担。`;
-    } else if (fatMetric && fatMetric.percent >= 100) {
+    } else if (fatMetric && fatMetric.percent >= NRV_HIGH_THRESHOLD) {
       verdictTitle = `单份脂肪含量已达「${profile.name}」全天上限的 ${fatMetric.percent}%，不建议直接食用`;
       verdictSummary = `单份含脂肪 ${fatMetric.value}g（上限 ${fatMetric.limit}g），油脂与热量密度偏高，建议更换更清爽低脂替代品。`;
+    } else if (energyMetric && energyMetric.percent >= NRV_HIGH_THRESHOLD) {
+      verdictTitle = `单份能量已达「${profile.name}」全天参考值的 ${energyMetric.percent}%，不建议一次性吃完`;
+      verdictSummary = `单份能量 ${energyMetric.value}kJ（全天参考 ${energyMetric.limit}kJ），热量密度偏高，建议分次小份食用或改选低热量替代品。`;
     } else {
       verdictTitle = `检出高风险成分，不推荐「${profile.name}」使用`;
       verdictSummary = `配料/活性成分与「${profile.name}」健康档案存在明显冲突，请仔细核对下方高危标注项。`;
@@ -1332,6 +1560,8 @@ export function runDeterministicAnalysis(params: {
     riskScore,
     verdictTitle,
     verdictSummary,
+    extractedRawItems: [...extractedItems],
+    drugItems,
     ingredients: parsedIngredients,
     conflicts,
     nutrition,

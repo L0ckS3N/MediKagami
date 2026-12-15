@@ -21,15 +21,36 @@ export function resetRateLimitersForTests(): void {
   getRateLimitStore().clear();
 }
 
+function sanitizeIpToken(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/^\[|\]$/g, '');
+  if (!trimmed || trimmed.length > 64) return null;
+  if (!/^[a-fA-F0-9.:]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function getClientIp(request: Request): string {
+  const trustProxy =
+    process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
+  if (!trustProxy) {
+    return 'direct';
+  }
+
+  const realIp = sanitizeIpToken(request.headers.get('x-real-ip'));
+  if (realIp) return realIp;
+
   const xff = request.headers.get('x-forwarded-for');
   if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
+    const parts = xff
+      .split(',')
+      .map((p) => sanitizeIpToken(p))
+      .filter((p): p is string => Boolean(p));
+    // 反向代理在 X-Forwarded-For 末尾追加直连 IP，取最右侧可防止伪造前缀绕过限流
+    const rightmost = parts[parts.length - 1];
+    if (rightmost) return rightmost;
   }
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-  return '127.0.0.1';
+
+  return 'direct';
 }
 
 export interface RateLimitResult {
@@ -92,6 +113,16 @@ export function getChatRateLimitPerMinute(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 20;
 }
 
+export function getLoginRateLimitPerMinute(): number {
+  const raw = Number.parseInt(process.env.LOGIN_RATE_LIMIT_PER_MINUTE || '15', 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : 15;
+}
+
+export function getMcpRateLimitPerMinute(): number {
+  const raw = Number.parseInt(process.env.MCP_RATE_LIMIT_PER_MINUTE || '60', 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : 60;
+}
+
 export interface QuotaGateDecision {
   allowLiveAi: boolean;
   reason?: 'user_daily_limit' | 'global_daily_limit';
@@ -100,22 +131,16 @@ export interface QuotaGateDecision {
 }
 
 /**
- * 校验单用户每日 AI 配额与全局每日硬熔断（用户自备 BYOK 时不受平台共享配额熔断影响）
+ * 校验单用户每日 AI 配额与全局每日硬熔断
  */
-export function evaluateAiQuotaGate(
-  user: AuthUser,
-  usingOwnByok: boolean
-): QuotaGateDecision {
+export function evaluateAiQuotaGate(user: AuthUser): QuotaGateDecision {
   const quota = getUserQuotaInfo(user);
-  if (usingOwnByok) {
-    return { allowLiveAi: true, quota };
-  }
 
   if (quota.globalUsedToday >= quota.globalLimit) {
     return {
       allowLiveAi: false,
       reason: 'global_daily_limit',
-      message: `平台今日共享 AI 总额度（${quota.globalLimit} 次）已触达安全熔断上限，已自动切换为确定性规则保护模式（或可在设置中填入自备 API Key 继续）。`,
+      message: `平台今日共享 AI 总额度（${quota.globalLimit} 次）已触达安全熔断上限，已自动切换为确定性规则保护模式（次日 00:00 自动重置）。`,
       quota,
     };
   }

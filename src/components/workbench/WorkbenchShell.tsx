@@ -23,7 +23,6 @@ import {
   PanelLeftOpen,
   Pill,
   Plus,
-  Settings2,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
@@ -33,18 +32,18 @@ import {
 } from 'lucide-react';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { KagamiSeal, MediKagamiMark } from '@/components/brand/MediKagamiMark';
-import { ByokSettingsModal } from '@/components/layout/ByokSettingsModal';
 import { RichText } from '@/components/ui/RichText';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
 import {
   analyzeCustomTextInput,
-  calculateNutritionNrv,
   runDeterministicAnalysis,
 } from '@/lib/deterministic-engine';
 import { compressDataUrl, compressImageFile } from '@/lib/image-utils';
 import {
   getLocalDateKey,
   mealAnalysisToNutritionFacts,
+  round1,
+  scaleMealAnalysis,
 } from '@/lib/meal-engine';
 import { consumeSseResponse } from '@/lib/sse-client';
 import {
@@ -61,11 +60,13 @@ import {
 import type {
   AiRuntimeMode,
   AnalysisResult,
+  ExtractedAnalyzePayload,
   FamilyProfile,
   LocalHistoryRecord,
   McpTraceStep,
   MealAnalysis,
   MealSlot,
+  NutritionFacts,
   PresetSample,
   QualityRejection,
   RagReference,
@@ -103,6 +104,8 @@ type InputOrigin =
       imagePreviewDataUrl: string;
       userHint: string;
       compressionStats?: AnalysisResult['compressionStats'];
+      extracted?: ExtractedAnalyzePayload;
+      extractedMode?: ScanMode;
     }
   | {
       type: 'history';
@@ -126,12 +129,137 @@ function buildProfileFingerprint(profile: FamilyProfile): string {
     .join(';');
   return [
     profile.id,
+    profile.name,
     profile.age,
     profile.conditions.slice().sort().join(','),
     profile.allergens.slice().sort().join(','),
     meds,
-    `${profile.dailyLimits.sugarGrams}/${profile.dailyLimits.sodiumMg}`,
+    `${profile.dailyLimits.sugarGrams}/${profile.dailyLimits.sodiumMg}/${profile.dailyLimits.fatGrams}/${profile.dailyLimits.energyKj}`,
   ].join('|');
+}
+
+function buildExtractedPayloadFromResult(
+  result: AnalysisResult
+): ExtractedAnalyzePayload | null {
+  if (result.qualityRejection?.rejected || result.emergencyIntercept?.triggered) {
+    return null;
+  }
+
+  const rawItems =
+    result.extractedRawItems && result.extractedRawItems.length > 0
+      ? result.extractedRawItems
+      : result.ingredients
+          .map((item) => item.name.trim())
+          .filter((name) => name.length > 0);
+
+  const drugItems =
+    result.drugItems && result.drugItems.length > 0 ? result.drugItems : undefined;
+
+  const extractedItems =
+    rawItems.length > 0
+      ? rawItems
+      : drugItems
+      ? Array.from(
+          new Set(
+            drugItems.flatMap((drug) =>
+              drug.activeIngredients.length > 0
+                ? drug.activeIngredients
+                : [drug.brandName]
+            )
+          )
+        )
+      : result.mealAnalysis && result.mealAnalysis.items.length > 0
+      ? result.mealAnalysis.items.map((dish) => dish.name)
+      : [];
+
+  if (
+    extractedItems.length === 0 &&
+    !drugItems &&
+    !result.mealAnalysis &&
+    !result.nutrition
+  ) {
+    return null;
+  }
+
+  return {
+    itemTitle: result.itemTitle,
+    itemSubtitle: result.itemSubtitle,
+    extractedItems,
+    drugItems,
+    nutrition: result.nutrition,
+    mealAnalysis: result.mealAnalysis,
+  };
+}
+
+function enrichServerResultWithOrigin(
+  result: AnalysisResult,
+  origin: InputOrigin
+): AnalysisResult {
+  const imagePreviewDataUrl =
+    result.imagePreviewDataUrl ??
+    (origin.type === 'image'
+      ? origin.imagePreviewDataUrl
+      : origin.type === 'history'
+      ? origin.snapshot.imagePreviewDataUrl
+      : undefined);
+
+  const compressionStats =
+    result.compressionStats ??
+    (origin.type === 'image'
+      ? origin.compressionStats
+      : origin.type === 'history'
+      ? origin.snapshot.compressionStats
+      : undefined);
+
+  const extractedRawItems =
+    result.extractedRawItems && result.extractedRawItems.length > 0
+      ? result.extractedRawItems
+      : origin.type === 'sample'
+      ? origin.sample.extractedItems
+      : origin.type === 'image' && origin.extracted?.extractedItems.length
+      ? origin.extracted.extractedItems
+      : origin.type === 'history' && origin.snapshot.extractedRawItems?.length
+      ? origin.snapshot.extractedRawItems
+      : result.ingredients
+          .map((item) => item.name.trim())
+          .filter((name) => name.length > 0);
+
+  const drugItems =
+    result.drugItems && result.drugItems.length > 0
+      ? result.drugItems
+      : origin.type === 'sample'
+      ? origin.sample.drugItems
+      : origin.type === 'image'
+      ? origin.extracted?.drugItems
+      : origin.type === 'history'
+      ? origin.snapshot.drugItems
+      : undefined;
+
+  const nutrition =
+    result.nutrition ??
+    (origin.type === 'image'
+      ? origin.extracted?.nutrition
+      : origin.type === 'history'
+      ? origin.snapshot.nutrition
+      : undefined);
+
+  const mealAnalysis =
+    result.mealAnalysis ??
+    (origin.type === 'image'
+      ? origin.extracted?.mealAnalysis
+      : origin.type === 'history'
+      ? origin.snapshot.mealAnalysis
+      : undefined);
+
+  return {
+    ...result,
+    extractedRawItems: extractedRawItems.length > 0 ? extractedRawItems : undefined,
+    drugItems,
+    nutrition,
+    mealAnalysis,
+    imagePreviewDataUrl,
+    compressionStats,
+  };
 }
 
 interface WorkbenchShellProps {
@@ -160,10 +288,6 @@ export function WorkbenchShell({
     recordHistory,
     addMealLog,
     removeMealLog,
-    byokBaseUrl,
-    byokApiKey,
-    byokVisionModel,
-    byokChatModel,
     chatCache,
     setCachedReport,
     deleteCachedReport,
@@ -174,6 +298,7 @@ export function WorkbenchShell({
   const analyzeAbortRef = useRef<AbortController | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const reportScrollRef = useRef<HTMLDivElement | null>(null);
+  const prevUserIdRef = useRef<string | null>(null);
 
   // 工作台壳层交互状态
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -189,7 +314,6 @@ export function WorkbenchShell({
 
   // 弹窗与抽屉状态
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
   const [selectedCitation, setSelectedCitation] = useState<RagReference | null>(null);
@@ -209,6 +333,7 @@ export function WorkbenchShell({
   const [redactionOpen, setRedactionOpen] = useState(false);
 
   // 后端流式分析增量状态（不阻塞 <50ms 确定性秒切）
+  const [streamCacheKey, setStreamCacheKey] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isStreamingAi, setIsStreamingAi] = useState(false);
   const [isFromCache, setIsFromCache] = useState(false);
@@ -227,6 +352,34 @@ export function WorkbenchShell({
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  // 退出登录或切换账号时清空上一用户的实拍图与报告内存态，杜绝跨账号隐私残留
+  useEffect(() => {
+    const prevId = prevUserIdRef.current;
+    const nextId = user?.id ?? null;
+    prevUserIdRef.current = nextId;
+    if (prevId && prevId !== nextId) {
+      analyzeAbortRef.current?.abort();
+      chatAbortRef.current?.abort();
+      setStreamCacheKey('');
+      setIsAnalyzing(false);
+      setIsStreamingAi(false);
+      setChatStreaming(false);
+      setServerResult(null);
+      setStreamedInsight('');
+      setLiveSteps([]);
+      setStreamBanner(null);
+      setQualityRejection(null);
+      setPendingUpload(null);
+      setRedactionOpen(false);
+      setCurrentOrigin((prev) =>
+        prev.type === 'sample'
+          ? prev
+          : { type: 'sample', sample: PRESET_SAMPLES[0] }
+      );
+      setViewStage('welcome');
+    }
+  }, [user?.id]);
 
   // 移动端抽屉按 Escape 关闭
   useEffect(() => {
@@ -321,11 +474,28 @@ export function WorkbenchShell({
     [setCachedChat]
   );
 
+  const attachExtractedToImageOrigin = useCallback(
+    (targetOriginKey: string, result: AnalysisResult) => {
+      const extracted = buildExtractedPayloadFromResult(result);
+      if (!extracted) return;
+      setCurrentOrigin((prev) => {
+        if (prev.type !== 'image') return prev;
+        if (buildOriginKey(prev) !== targetOriginKey) return prev;
+        return {
+          ...prev,
+          extracted,
+          extractedMode: result.mode,
+        };
+      });
+    },
+    []
+  );
+
   // <50ms 瞬时确定性计算底座
   const instantDeterministicResult: AnalysisResult = useMemo(() => {
     if (currentOrigin.type === 'sample') {
       const s = currentOrigin.sample;
-      return runDeterministicAnalysis({
+      const computed = runDeterministicAnalysis({
         mode: s.mode,
         itemTitle: s.title,
         itemSubtitle: s.subtitle,
@@ -335,6 +505,11 @@ export function WorkbenchShell({
         mealAnalysis: s.mealAnalysis,
         profile: activeProfile,
       });
+      return {
+        ...computed,
+        extractedRawItems: computed.extractedRawItems ?? s.extractedItems,
+        drugItems: computed.drugItems ?? s.drugItems,
+      };
     }
     if (currentOrigin.type === 'custom') {
       return analyzeCustomTextInput(
@@ -345,23 +520,53 @@ export function WorkbenchShell({
     }
     if (currentOrigin.type === 'history') {
       const snap = currentOrigin.snapshot;
+      const extractedPayload = buildExtractedPayloadFromResult(snap);
       if (
+        currentOrigin.summaryOnly ||
         snap.profileId === activeProfile.id ||
-        (snap.ingredients.length === 0 && !snap.mealAnalysis)
+        !extractedPayload
       ) {
         return snap;
       }
-      return runDeterministicAnalysis({
+      const computed = runDeterministicAnalysis({
         mode: snap.mode,
-        itemTitle: snap.itemTitle,
-        itemSubtitle: snap.itemSubtitle,
-        extractedItems: snap.ingredients.map((i) => i.name),
-        nutrition: snap.nutrition,
-        mealAnalysis: snap.mealAnalysis,
+        itemTitle: extractedPayload.itemTitle,
+        itemSubtitle: extractedPayload.itemSubtitle ?? snap.itemSubtitle,
+        extractedItems: extractedPayload.extractedItems,
+        drugItems: extractedPayload.drugItems,
+        nutrition: extractedPayload.nutrition,
+        mealAnalysis: extractedPayload.mealAnalysis,
         profile: activeProfile,
         imagePreviewDataUrl: snap.imagePreviewDataUrl,
         compressionStats: snap.compressionStats,
       });
+      return {
+        ...computed,
+        extractedRawItems:
+          computed.extractedRawItems ?? extractedPayload.extractedItems,
+        drugItems: computed.drugItems ?? extractedPayload.drugItems,
+      };
+    }
+    if (currentOrigin.extracted) {
+      const ext = currentOrigin.extracted;
+      const computed = runDeterministicAnalysis({
+        mode: currentOrigin.extractedMode ?? currentOrigin.mode,
+        itemTitle: ext.itemTitle,
+        itemSubtitle:
+          ext.itemSubtitle ?? '实拍结构化提取结果 · 已缓存本地可秒切人群',
+        extractedItems: ext.extractedItems,
+        drugItems: ext.drugItems,
+        nutrition: ext.nutrition,
+        mealAnalysis: ext.mealAnalysis,
+        profile: activeProfile,
+        imagePreviewDataUrl: currentOrigin.imagePreviewDataUrl,
+        compressionStats: currentOrigin.compressionStats,
+      });
+      return {
+        ...computed,
+        extractedRawItems: computed.extractedRawItems ?? ext.extractedItems,
+        drugItems: computed.drugItems ?? ext.drugItems,
+      };
     }
     const isMealUpload = currentOrigin.mode === 'meal';
     return {
@@ -401,16 +606,6 @@ export function WorkbenchShell({
     };
   }, [currentOrigin, activeProfile]);
 
-  const byokPayload = useMemo(() => {
-    if (!byokBaseUrl.trim() || !byokApiKey.trim()) return undefined;
-    return {
-      baseUrl: byokBaseUrl.trim(),
-      apiKey: byokApiKey.trim(),
-      visionModel: byokVisionModel.trim() || undefined,
-      chatModel: byokChatModel.trim() || undefined,
-    };
-  }, [byokBaseUrl, byokApiKey, byokVisionModel, byokChatModel]);
-
   const runServerAnalysis = useCallback(
     async (
       origin: InputOrigin,
@@ -422,16 +617,19 @@ export function WorkbenchShell({
         analyzeAbortRef.current.abort();
       }
 
+      const requestOriginKey = buildOriginKey(origin);
+      setStreamCacheKey(cacheKey);
+
       if (origin.type === 'history') {
         const snap = origin.snapshot;
-        if (!forceRefresh && (origin.summaryOnly || snap.profileId === profileSnapshot.id)) {
+        if (origin.summaryOnly) {
           setIsAnalyzing(false);
           setIsStreamingAi(false);
           setIsFromCache(Boolean(snap.aiInsight));
           setStreamBanner(
-            origin.summaryOnly
-              ? '该条记录来自跨设备云端摘要同步（原图仅存拍摄设备本地），如需重测请重新拍照或输入配料。'
-              : null
+            forceRefresh
+              ? '跨设备云端摘要不包含原图与完整配料，请重新拍照或输入配料进行检测。'
+              : '该条记录来自跨设备云端摘要同步（原图仅存拍摄设备本地），如需重测请重新拍照或输入配料。'
           );
           setQualityRejection(null);
           setServerResult(snap);
@@ -439,9 +637,30 @@ export function WorkbenchShell({
           setStreamedInsight(snap.aiInsight || '');
           return;
         }
-        if (origin.summaryOnly) {
-          setStreamBanner('跨设备云端摘要不包含原图与完整配料，请重新拍照或输入配料进行检测。');
-          return;
+        if (!forceRefresh) {
+          const cached = useMediLensStore.getState().reportCache[cacheKey];
+          if (cached) {
+            setIsAnalyzing(false);
+            setIsStreamingAi(false);
+            setIsFromCache(true);
+            setStreamBanner(null);
+            setQualityRejection(null);
+            setServerResult(cached.result);
+            setLiveSteps(cached.steps);
+            setStreamedInsight(cached.result.aiInsight || '');
+            return;
+          }
+          if (snap.profileId === profileSnapshot.id) {
+            setIsAnalyzing(false);
+            setIsStreamingAi(false);
+            setIsFromCache(Boolean(snap.aiInsight));
+            setStreamBanner(null);
+            setQualityRejection(null);
+            setServerResult(snap);
+            setLiveSteps(snap.mcpTrace || []);
+            setStreamedInsight(snap.aiInsight || '');
+            return;
+          }
         }
       }
 
@@ -456,6 +675,9 @@ export function WorkbenchShell({
           setServerResult(cached.result);
           setLiveSteps(cached.steps);
           setStreamedInsight(cached.result.aiInsight || '');
+          if (origin.type === 'image' && !origin.extracted) {
+            attachExtractedToImageOrigin(requestOriginKey, cached.result);
+          }
           return;
         }
       }
@@ -473,50 +695,56 @@ export function WorkbenchShell({
       setQualityRejection(null);
 
       try {
-        const requestBody =
-          origin.type === 'sample'
-            ? {
-                inputType: 'sample',
-                mode: origin.sample.mode,
-                sampleId: origin.sample.id,
-                profile: profileSnapshot,
-                byok: byokPayload,
-              }
-            : origin.type === 'custom'
-            ? {
-                inputType: 'text',
-                mode: origin.mode,
-                rawText: origin.rawText,
-                profile: profileSnapshot,
-                byok: byokPayload,
-              }
-            : origin.type === 'history'
-            ? origin.snapshot.imagePreviewDataUrl &&
-              origin.snapshot.profileId === profileSnapshot.id
-              ? {
-                  inputType: 'image',
-                  mode: origin.snapshot.mode,
-                  imageDataUrl: origin.snapshot.imagePreviewDataUrl,
-                  profile: profileSnapshot,
-                  byok: byokPayload,
-                }
-              : {
-                  inputType: 'text',
-                  mode: origin.snapshot.mode,
-                  rawText:
-                    origin.snapshot.ingredients.map((i) => i.name).join('、') ||
-                    origin.snapshot.itemTitle,
-                  profile: profileSnapshot,
-                  byok: byokPayload,
-                }
-            : {
-                inputType: 'image',
-                mode: origin.mode,
-                rawText: origin.userHint || undefined,
-                imageDataUrl: origin.imagePreviewDataUrl,
-                profile: profileSnapshot,
-                byok: byokPayload,
-              };
+        let requestBody: Record<string, unknown>;
+        if (origin.type === 'sample') {
+          requestBody = {
+            inputType: 'sample',
+            mode: origin.sample.mode,
+            sampleId: origin.sample.id,
+            profile: profileSnapshot,
+          };
+        } else if (origin.type === 'custom') {
+          requestBody = {
+            inputType: 'text',
+            mode: origin.mode,
+            rawText: origin.rawText,
+            profile: profileSnapshot,
+          };
+        } else if (origin.type === 'history') {
+          const extractedData = buildExtractedPayloadFromResult(origin.snapshot);
+          if (extractedData) {
+            requestBody = {
+              inputType: 'extracted',
+              mode: origin.snapshot.mode,
+              profile: profileSnapshot,
+              extractedData,
+            };
+          } else {
+            requestBody = {
+              inputType: 'text',
+              mode: origin.snapshot.mode,
+              rawText:
+                origin.snapshot.ingredients.map((i) => i.name).join('、') ||
+                origin.snapshot.itemTitle,
+              profile: profileSnapshot,
+            };
+          }
+        } else if (origin.extracted) {
+          requestBody = {
+            inputType: 'extracted',
+            mode: origin.extractedMode ?? origin.mode,
+            profile: profileSnapshot,
+            extractedData: origin.extracted,
+          };
+        } else {
+          requestBody = {
+            inputType: 'image',
+            mode: origin.mode,
+            rawText: origin.userHint || undefined,
+            imageDataUrl: origin.imagePreviewDataUrl,
+            profile: profileSnapshot,
+          };
+        }
 
         const res = await fetch('/api/analyze', {
           method: 'POST',
@@ -559,14 +787,11 @@ export function WorkbenchShell({
           } else if (event === 'deterministic') {
             const payload = data as { result?: AnalysisResult };
             if (payload.result) {
-              const enriched: AnalysisResult = {
-                ...payload.result,
-                imagePreviewDataUrl:
-                  origin.type === 'image' ? origin.imagePreviewDataUrl : undefined,
-                compressionStats:
-                  origin.type === 'image' ? origin.compressionStats : undefined,
-              };
+              const enriched = enrichServerResultWithOrigin(payload.result, origin);
               setServerResult(enriched);
+              if (origin.type === 'image' && !origin.extracted) {
+                attachExtractedToImageOrigin(requestOriginKey, enriched);
+              }
               if (user) {
                 setIsStreamingAi(true);
               }
@@ -590,22 +815,11 @@ export function WorkbenchShell({
               setQuota(payload.quota);
             }
             if (payload.result) {
-              const merged: AnalysisResult = {
-                ...payload.result,
-                imagePreviewDataUrl:
-                  origin.type === 'image'
-                    ? origin.imagePreviewDataUrl
-                    : origin.type === 'history'
-                    ? origin.snapshot.imagePreviewDataUrl
-                    : undefined,
-                compressionStats:
-                  origin.type === 'image'
-                    ? origin.compressionStats
-                    : origin.type === 'history'
-                    ? origin.snapshot.compressionStats
-                    : undefined,
-              };
+              const merged = enrichServerResultWithOrigin(payload.result, origin);
               setServerResult(merged);
+              if (origin.type === 'image' && !origin.extracted) {
+                attachExtractedToImageOrigin(requestOriginKey, merged);
+              }
               if (merged.mcpTrace?.length) {
                 setLiveSteps(merged.mcpTrace);
               }
@@ -660,28 +874,49 @@ export function WorkbenchShell({
         }
       }
     },
-    [byokPayload, openAuthModal, recordHistory, setCachedReport, setQuota, user]
+    [
+      attachExtractedToImageOrigin,
+      openAuthModal,
+      recordHistory,
+      setCachedReport,
+      setQuota,
+      user,
+    ]
   );
+
+  // 通过独立 ref 同步最新 origin/profile，使图像提取完成后回填 extracted 不会触发下方分析 effect 重复请求或中断流式输出
+  const currentOriginRef = useRef<InputOrigin>(currentOrigin);
+  const activeProfileRef = useRef<FamilyProfile>(activeProfile);
+
+  useEffect(() => {
+    currentOriginRef.current = currentOrigin;
+    activeProfileRef.current = activeProfile;
+  }, [currentOrigin, activeProfile]);
 
   // 仅在报告视图激活时执行后端流式分析，欢迎首页零多余请求
   useEffect(() => {
     if (viewStage !== 'report') return;
     if (!initialized || !authChecked) return;
-    if (currentOrigin.type === 'image' && !user) return;
-    if (currentOrigin.type === 'custom' && !user) return;
+
+    const latestOrigin = currentOriginRef.current;
+    const latestProfile = activeProfileRef.current;
+
+    if (latestOrigin.type === 'image' && !user) return;
+    if (latestOrigin.type === 'custom' && !user) return;
     if (
-      currentOrigin.type === 'history' &&
+      latestOrigin.type === 'history' &&
       !user &&
-      !currentOrigin.summaryOnly &&
-      currentOrigin.snapshot.profileId !== activeProfile.id
+      !latestOrigin.summaryOnly &&
+      latestOrigin.snapshot.profileId !== latestProfile.id
     ) {
+      setStreamCacheKey(analysisCacheKey);
       setServerResult(null);
       setStreamedInsight('');
       setLiveSteps([]);
       setIsFromCache(false);
       return;
     }
-    void runServerAnalysis(currentOrigin, activeProfile, analysisCacheKey, false);
+    void runServerAnalysis(latestOrigin, latestProfile, analysisCacheKey, false);
 
     return () => {
       if (analyzeAbortRef.current) {
@@ -692,8 +927,6 @@ export function WorkbenchShell({
     viewStage,
     initialized,
     authChecked,
-    currentOrigin,
-    activeProfile,
     analysisCacheKey,
     user,
     runServerAnalysis,
@@ -716,52 +949,140 @@ export function WorkbenchShell({
     user,
   ]);
 
-  const displayResult: AnalysisResult = useMemo(() => {
-    if (qualityRejection) {
+  const streamMatchesCurrent = streamCacheKey === analysisCacheKey;
+  const activeQualityRejection = streamMatchesCurrent ? qualityRejection : null;
+  const activeLiveSteps = useMemo(
+    () => (streamMatchesCurrent ? liveSteps : []),
+    [streamMatchesCurrent, liveSteps]
+  );
+  const activeStreamedInsight = streamMatchesCurrent ? streamedInsight : '';
+  const activeIsStreamingAi = streamMatchesCurrent ? isStreamingAi : false;
+  const activeIsFromCache = streamMatchesCurrent ? isFromCache : false;
+  const activeIsAnalyzing = streamMatchesCurrent ? isAnalyzing : false;
+  const activeStreamBanner = streamMatchesCurrent ? streamBanner : null;
+
+  const unscaledDisplayResult: AnalysisResult = useMemo(() => {
+    if (activeQualityRejection) {
       return {
         ...instantDeterministicResult,
-        qualityRejection,
-        mcpTrace: liveSteps.length > 0 ? liveSteps : instantDeterministicResult.mcpTrace,
+        qualityRejection: activeQualityRejection,
+        mcpTrace:
+          activeLiveSteps.length > 0
+            ? activeLiveSteps
+            : instantDeterministicResult.mcpTrace,
       };
     }
 
-    const serverMatchesProfile =
-      serverResult && serverResult.profileId === activeProfile.id;
+    const serverMatchesCurrent =
+      Boolean(serverResult) &&
+      streamMatchesCurrent &&
+      serverResult?.profileId === activeProfile.id;
 
-    const base = serverMatchesProfile ? serverResult : instantDeterministicResult;
-    const merged: AnalysisResult = {
+    const base =
+      serverMatchesCurrent && serverResult
+        ? serverResult
+        : instantDeterministicResult;
+
+    return {
       ...base,
-      aiInsight: streamedInsight || base.aiInsight,
-      mcpTrace: liveSteps.length > 0 ? liveSteps : base.mcpTrace,
+      aiInsight: activeStreamedInsight || base.aiInsight,
+      mcpTrace: activeLiveSteps.length > 0 ? activeLiveSteps : base.mcpTrace,
     };
+  }, [
+    activeQualityRejection,
+    serverResult,
+    streamMatchesCurrent,
+    activeProfile.id,
+    instantDeterministicResult,
+    activeStreamedInsight,
+    activeLiveSteps,
+  ]);
 
-    if (merged.mealAnalysis && portionMultiplier !== 1) {
-      const scaledNutrition = mealAnalysisToNutritionFacts(
-        merged.mealAnalysis,
+  const displayResult: AnalysisResult = useMemo(() => {
+    if (
+      portionMultiplier === 1 ||
+      unscaledDisplayResult.qualityRejection?.rejected ||
+      unscaledDisplayResult.emergencyIntercept?.triggered ||
+      (!unscaledDisplayResult.mealAnalysis && !unscaledDisplayResult.nutrition)
+    ) {
+      return unscaledDisplayResult;
+    }
+
+    let scaledMeal: MealAnalysis | undefined;
+    let scaledNutrition: NutritionFacts | undefined;
+
+    if (unscaledDisplayResult.mealAnalysis) {
+      scaledMeal = scaleMealAnalysis(
+        unscaledDisplayResult.mealAnalysis,
         portionMultiplier
       );
-      const scaledNrv = calculateNutritionNrv({
-        nutrition: scaledNutrition,
-        dailyLimits: activeProfile.dailyLimits,
-      });
-      return {
-        ...merged,
-        nutrition: scaledNutrition,
-        nrvMetrics: scaledNrv.metrics,
+      scaledNutrition = {
+        ...mealAnalysisToNutritionFacts(scaledMeal),
+        servingLabel: `${portionMultiplier}× 份量估算（约 ${scaledMeal.totalCaloriesKcal} kcal）`,
+      };
+    } else if (unscaledDisplayResult.nutrition) {
+      const baseNut = unscaledDisplayResult.nutrition;
+      scaledNutrition = {
+        servingLabel: `${baseNut.servingLabel}（${portionMultiplier}× 份量）`,
+        energyKj: Math.max(0, Math.round(baseNut.energyKj * portionMultiplier)),
+        proteinG: round1(Math.max(0, baseNut.proteinG * portionMultiplier)),
+        fatG: round1(Math.max(0, baseNut.fatG * portionMultiplier)),
+        carbG: round1(Math.max(0, baseNut.carbG * portionMultiplier)),
+        sugarG: round1(Math.max(0, baseNut.sugarG * portionMultiplier)),
+        sodiumMg: Math.max(0, Math.round(baseNut.sodiumMg * portionMultiplier)),
       };
     }
 
-    return merged;
-  }, [
-    qualityRejection,
-    serverResult,
-    activeProfile.id,
-    activeProfile.dailyLimits,
-    instantDeterministicResult,
-    streamedInsight,
-    liveSteps,
-    portionMultiplier,
-  ]);
+    const extractedItems =
+      unscaledDisplayResult.extractedRawItems &&
+      unscaledDisplayResult.extractedRawItems.length > 0
+        ? unscaledDisplayResult.extractedRawItems
+        : unscaledDisplayResult.ingredients
+            .map((item) => item.name.trim())
+            .filter((name) => name.length > 0);
+
+    const recalculated = runDeterministicAnalysis({
+      mode: unscaledDisplayResult.mode,
+      itemTitle: unscaledDisplayResult.itemTitle,
+      itemSubtitle: unscaledDisplayResult.itemSubtitle,
+      extractedItems,
+      drugItems: unscaledDisplayResult.drugItems,
+      nutrition: scaledNutrition,
+      mealAnalysis: scaledMeal,
+      profile: activeProfile,
+      imagePreviewDataUrl: unscaledDisplayResult.imagePreviewDataUrl,
+      compressionStats: unscaledDisplayResult.compressionStats,
+    });
+
+    return {
+      ...unscaledDisplayResult,
+      overallRisk: recalculated.overallRisk,
+      riskScore: recalculated.riskScore,
+      verdictTitle: recalculated.verdictTitle,
+      verdictSummary: recalculated.verdictSummary,
+      deterministicOverrideApplied:
+        recalculated.deterministicOverrideApplied ||
+        recalculated.overallRisk === 'HIGH' ||
+        recalculated.overallRisk === 'FATAL',
+      nrvMetrics: recalculated.nrvMetrics,
+      nutrition: recalculated.nutrition,
+      mealAnalysis: recalculated.mealAnalysis,
+      aiRecommendations: recalculated.aiRecommendations,
+      saferAlternatives: recalculated.saferAlternatives,
+    };
+  }, [unscaledDisplayResult, portionMultiplier, activeProfile]);
+
+  // MealBreakdownCard 内部会对 result.mealAnalysis 应用一次 portionMultiplier 缩放，传入 1× 基准 mealAnalysis 避免二次重复缩放
+  const mealBreakdownResult: AnalysisResult = useMemo(
+    () =>
+      portionMultiplier === 1
+        ? displayResult
+        : {
+            ...displayResult,
+            mealAnalysis: unscaledDisplayResult.mealAnalysis,
+          },
+    [displayResult, unscaledDisplayResult.mealAnalysis, portionMultiplier]
+  );
 
   const handleSwitchMode = (nextMode: ScanMode) => {
     setActiveMode(nextMode);
@@ -868,12 +1189,35 @@ export function WorkbenchShell({
             )?.result
         : undefined;
 
-    const restoredSnapshot = item.reportSnapshot || cachedByKey || cachedByScan;
+    const fallbackCache = cachedByKey || cachedByScan;
+    const restoredSnapshot = item.reportSnapshot || fallbackCache;
     if (restoredSnapshot) {
+      const hydratedExtractedRawItems =
+        restoredSnapshot.extractedRawItems &&
+        restoredSnapshot.extractedRawItems.length > 0
+          ? restoredSnapshot.extractedRawItems
+          : fallbackCache?.extractedRawItems &&
+            fallbackCache.extractedRawItems.length > 0
+          ? fallbackCache.extractedRawItems
+          : restoredSnapshot.ingredients
+              .map((ing) => ing.name.trim())
+              .filter((name) => name.length > 0);
+
       const hydratedSnapshot: AnalysisResult = {
         ...restoredSnapshot,
+        extractedRawItems:
+          hydratedExtractedRawItems.length > 0
+            ? hydratedExtractedRawItems
+            : undefined,
+        drugItems: restoredSnapshot.drugItems ?? fallbackCache?.drugItems,
+        nutrition: restoredSnapshot.nutrition ?? fallbackCache?.nutrition,
+        mealAnalysis: restoredSnapshot.mealAnalysis ?? fallbackCache?.mealAnalysis,
         imagePreviewDataUrl:
-          restoredSnapshot.imagePreviewDataUrl || item.thumbnailDataUrl,
+          restoredSnapshot.imagePreviewDataUrl ||
+          fallbackCache?.imagePreviewDataUrl ||
+          item.thumbnailDataUrl,
+        compressionStats:
+          restoredSnapshot.compressionStats ?? fallbackCache?.compressionStats,
       };
       if (matchedProfile) setActiveProfileId(matchedProfile.id);
       setActiveMode(hydratedSnapshot.mode);
@@ -1124,7 +1468,6 @@ export function WorkbenchShell({
             recommendations: displayResult.aiRecommendations,
             saferAlternatives: displayResult.saferAlternatives,
           },
-          byok: byokPayload,
         }),
       });
 
@@ -1766,7 +2109,7 @@ export function WorkbenchShell({
         )}
       </div>
 
-      {/* 侧边栏底部：账号身份 / 登录入口 + BYOK 模型设置齿轮（对标参考图左下角） */}
+      {/* 侧边栏底部：账号身份 / 登录与退出入口 */}
       <div
         className={cn(
           'shrink-0 border-t border-[var(--border-hairline)] px-3 pt-2.5 flex items-center justify-between gap-2 bg-[var(--bg-surface)]',
@@ -1809,8 +2152,8 @@ export function WorkbenchShell({
           </button>
         )}
 
-        <div className="flex items-center gap-1 shrink-0">
-          {user && (
+        {user && (
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => void logout()}
@@ -1820,17 +2163,8 @@ export function WorkbenchShell({
             >
               <LogOut className="h-4 w-4" strokeWidth={1.75} />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            title="模型接口与隐私设置"
-            aria-label="模型接口与隐私设置"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150 enabled:active:scale-[0.96]"
-          >
-            <Settings2 className="h-4 w-4" strokeWidth={1.75} />
-          </button>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -2430,12 +2764,12 @@ export function WorkbenchShell({
                   </button>
                 </div>
 
-                {streamBanner && (
+                {activeStreamBanner && (
                   <div
                     role="status"
                     className="rounded-[4px] bg-risk-cautionBg border-l-2 border-risk-caution px-4 py-2.5 text-[13px] text-[#854D0E]"
                   >
-                    {streamBanner}
+                    {activeStreamBanner}
                   </div>
                 )}
 
@@ -2513,8 +2847,8 @@ export function WorkbenchShell({
                 {/* 1. 核心安全裁决书 */}
                 <VerdictHeroCard
                   result={displayResult}
-                  isStreamingAi={isStreamingAi}
-                  isFromCache={isFromCache}
+                  isStreamingAi={activeIsStreamingAi}
+                  isFromCache={activeIsFromCache}
                   onRefreshAi={user ? handleForceRefreshAi : undefined}
                   onOpenPoster={() => setPosterOpen(true)}
                   onRetakeCamera={handleTriggerCamera}
@@ -2525,15 +2859,16 @@ export function WorkbenchShell({
                 {!displayResult.qualityRejection?.rejected &&
                   !displayResult.emergencyIntercept?.triggered && (
                     <>
-                      {displayResult.mealAnalysis && (
-                        <MealBreakdownCard
-                          result={displayResult}
-                          profile={activeProfile}
-                          portionMultiplier={portionMultiplier}
-                          onChangePortionMultiplier={setPortionMultiplier}
-                          onLogMeal={handleLogMealCheckIn}
-                        />
-                      )}
+                      {displayResult.mealAnalysis &&
+                        unscaledDisplayResult.mealAnalysis && (
+                          <MealBreakdownCard
+                            result={mealBreakdownResult}
+                            profile={activeProfile}
+                            portionMultiplier={portionMultiplier}
+                            onChangePortionMultiplier={setPortionMultiplier}
+                            onLogMeal={handleLogMealCheckIn}
+                          />
+                        )}
 
                       <ConflictGraph
                         conflicts={displayResult.conflicts}
@@ -2650,7 +2985,7 @@ export function WorkbenchShell({
                 {displayResult.mcpTrace.length > 0 && (
                   <AgentTraceCard
                     steps={displayResult.mcpTrace}
-                    isRunning={isAnalyzing}
+                    isRunning={activeIsAnalyzing}
                   />
                 )}
               </div>
@@ -2794,10 +3129,6 @@ export function WorkbenchShell({
 
       {/* 抽屉与弹窗 */}
       <AuthModal />
-      <ByokSettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-      />
       <FamilyDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
 
       {cameraOpen && (
@@ -2811,7 +3142,11 @@ export function WorkbenchShell({
       {redactionOpen && pendingUpload && (
         <PrivacyRedactionModal
           imageUrl={pendingUpload.dataUrl}
-          onCancel={() => finalizeUploadedImage(pendingUpload.dataUrl, false)}
+          onAbort={() => {
+            setRedactionOpen(false);
+            setPendingUpload(null);
+          }}
+          onSkipRedaction={() => finalizeUploadedImage(pendingUpload.dataUrl, false)}
           onConfirm={(redactedUrl, wasRedacted) =>
             finalizeUploadedImage(redactedUrl, wasRedacted)
           }
@@ -2821,6 +3156,7 @@ export function WorkbenchShell({
       {posterOpen && (
         <SharePosterModal
           result={displayResult}
+          portionMultiplier={portionMultiplier}
           onClose={() => setPosterOpen(false)}
         />
       )}
