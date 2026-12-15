@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T03:24:01.066Z",
+  "generatedAt": "2026-12-15T13:28:47.968Z",
   "knowledgeBaseStats": {
     "additivesCount": 161,
     "otcCatalogCount": 52,
@@ -92,12 +92,12 @@
     "profileSwitchIterations": 300,
     "profileSwitchP50Ms": 0.21,
     "profileSwitchP95Ms": 0.27,
-    "profileSwitchMaxMs": 1.97,
+    "profileSwitchMaxMs": 2.08,
     "ragSearchIterations": 100,
-    "ragSearchAvgMs": 0.19,
-    "ragSearchP95Ms": 0.26,
-    "mcpRoundTripAvgMs": 2.53,
-    "mcpRoundTripP95Ms": 5.65
+    "ragSearchAvgMs": 0.2,
+    "ragSearchP95Ms": 0.34,
+    "mcpRoundTripAvgMs": 2.7,
+    "mcpRoundTripP95Ms": 6.61
   },
   "liveLlmAblation": {
     "executed": false,
@@ -128,7 +128,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 15.52
+      "mcpElapsedMs": 16.56
     },
     {
       "id": "FOOD-02",
@@ -144,7 +144,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 3.21
+      "mcpElapsedMs": 3.15
     },
     {
       "id": "FOOD-03",
@@ -160,7 +160,7 @@
         "食品非法添加黑名单",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 2.59
+      "mcpElapsedMs": 2.45
     },
     {
       "id": "FOOD-04",
@@ -176,7 +176,7 @@
         "食品非法添加黑名单",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 2
+      "mcpElapsedMs": 1.91
     },
     {
       "id": "FOOD-05",
@@ -193,7 +193,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 2.12
+      "mcpElapsedMs": 2.15
     },
     {
       "id": "FOOD-06",
@@ -209,7 +209,7 @@
         "GB 7718 · 致敏物质标示",
         "WS/T 578 · 膳食指南"
       ],
-      "mcpElapsedMs": 1.77
+      "mcpElapsedMs": 1.75
     },
     {
       "id": "FOOD-07",
@@ -229,7 +229,7 @@
         "GB 2760-2024 · 防腐剂",
         "临床食药交互 · FDI-001"
       ],
-      "mcpElapsedMs": 5.4
+      "mcpElapsedMs": 5.51
     },
     {
       "id": "FOOD-08",
@@ -248,7 +248,7 @@
         "GB 2760-2024 · 表A.1",
         "GB 2760-2024 · 防腐剂"
       ],
-      "mcpElapsedMs": 2.76
+      "mcpElapsedMs": 2.78
     },
     {
       "id": "FOOD-09",
@@ -264,7 +264,7 @@
         "临床食药交互 · 钾盐红线",
         "临床食药交互 · FDI-017"
       ],
-      "mcpElapsedMs": 2.17
+      "mcpElapsedMs": 2.11
     },
     {
       "id": "FOOD-10",
@@ -281,7 +281,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · 表A.1"
       ],
-      "mcpElapsedMs": 2.06
+      "mcpElapsedMs": 2.11
     },
     {
       "id": "FOOD-11",
@@ -299,7 +299,7 @@
         "中国居民膳食指南 · 控饱和脂",
         "临床食药交互 · FDI-036"
       ],
-      "mcpElapsedMs": 2.65
+      "mcpElapsedMs": 2.96
     },
     {
       "id": "FOOD-12",
@@ -317,7 +317,7 @@
         "GB 28050 · 4.4 反式脂肪",
         "GB 2760-2024 · 膨松剂"
       ],
-      "mcpElapsedMs": 2.48
+      "mcpElapsedMs": 2.84
     },
     {
       "id": "FOOD-13",
@@ -334,7 +334,7 @@
         "GB 2760-2024 · 含铝红线",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 1.38
+      "mcpElapsedMs": 1.48
     },
     {
       "id": "FOOD-14",
@@ -351,7 +351,7 @@
         "痛风饮食参考",
         "GB 2760-2024 · 着色剂"
       ],
-      "mcpElapsedMs": 5.15
+      "mcpElapsedMs": 4.76
     },
     {
       "id": "FOOD-15",
@@ -369,7 +369,7 @@
         "GB 2760-2024 · 着色剂",
         "GB 2760-2024 · 食品用香料"
       ],
-      "mcpElapsedMs": 1.62
+      "mcpElapsedMs": 1.33
     },
     {
       "id": "FOOD-16",
@@ -386,7 +386,7 @@
         "中国居民膳食指南 · 减盐",
         "GB 2760-2024 · 水分保持剂"
       ],
-      "mcpElapsedMs": 1.6
+      "mcpElapsedMs": 1.52
     },
     {
       "id": "FOOD-17",
@@ -403,7 +403,7 @@
         "GB 14880 · 营养强化剂",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 2.36
+      "mcpElapsedMs": 3.26
     },
     {
       "id": "FOOD-18",
@@ -420,7 +420,7 @@
         "GB 14880 · 营养强化剂",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 5.65
+      "mcpElapsedMs": 6.61
     },
     {
       "id": "FOOD-19",
@@ -433,7 +433,7 @@
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 1.95
+      "mcpElapsedMs": 2.16
     },
     {
       "id": "FOOD-20",
@@ -465,7 +465,7 @@
         "中国药典 · OTC-001",
         "中国药典 · OTC-019"
       ],
-      "mcpElapsedMs": 1.63
+      "mcpElapsedMs": 1.99
     },
     {
       "id": "DRUG-02",
@@ -480,7 +480,7 @@
       "fullCitationCodes": [
         "中国药典 · OTC-001"
       ],
-      "mcpElapsedMs": 1.03
+      "mcpElapsedMs": 1.11
     },
     {
       "id": "DRUG-03",
@@ -496,7 +496,7 @@
         "中国药典 · 乙醇配伍禁忌",
         "中国药典 · 临床警示-008"
       ],
-      "mcpElapsedMs": 0.76
+      "mcpElapsedMs": 0.82
     },
     {
       "id": "DRUG-04",
@@ -512,7 +512,7 @@
         "中国药典 · 乙醇配伍禁忌",
         "中国药典 · 临床警示-009"
       ],
-      "mcpElapsedMs": 0.74
+      "mcpElapsedMs": 0.8
     },
     {
       "id": "DRUG-05",
@@ -527,7 +527,7 @@
       "fullCitationCodes": [
         "FDA 黑框警示 · CYP2C19-001"
       ],
-      "mcpElapsedMs": 0.73
+      "mcpElapsedMs": 0.84
     },
     {
       "id": "DRUG-06",
@@ -542,7 +542,7 @@
       "fullCitationCodes": [
         "中国药典 · NSAIDs-012"
       ],
-      "mcpElapsedMs": 0.74
+      "mcpElapsedMs": 0.82
     },
     {
       "id": "DRUG-07",
@@ -557,7 +557,7 @@
       "fullCitationCodes": [
         "药监局警示 · STATIN-001"
       ],
-      "mcpElapsedMs": 0.95
+      "mcpElapsedMs": 0.9
     },
     {
       "id": "DRUG-08",
@@ -572,7 +572,7 @@
       "fullCitationCodes": [
         "抗凝临床指南 · WARF-001"
       ],
-      "mcpElapsedMs": 0.82
+      "mcpElapsedMs": 0.66
     },
     {
       "id": "DRUG-09",
@@ -588,7 +588,7 @@
         "临床食药交互 · 华法林红线",
         "临床食药交互 · FDI-015"
       ],
-      "mcpElapsedMs": 3.36
+      "mcpElapsedMs": 2.12
     },
     {
       "id": "DRUG-10",
@@ -604,7 +604,7 @@
         "GB 7718 · 致敏物质标示",
         "临床食药交互 · FDI-020"
       ],
-      "mcpElapsedMs": 1.64
+      "mcpElapsedMs": 1.49
     },
     {
       "id": "DRUG-11",
@@ -621,7 +621,7 @@
         "中国居民膳食指南 · 减盐",
         "临床食药交互 · FDI-030"
       ],
-      "mcpElapsedMs": 1.75
+      "mcpElapsedMs": 1.89
     },
     {
       "id": "DRUG-12",
@@ -637,7 +637,7 @@
         "EFSA / 膳食安全指南",
         "临床食药交互 · FDI-023"
       ],
-      "mcpElapsedMs": 1.53
+      "mcpElapsedMs": 1.86
     },
     {
       "id": "DRUG-13",
@@ -657,7 +657,7 @@
         "临床食药交互 · FDI-005",
         "临床食药交互 · FDI-010"
       ],
-      "mcpElapsedMs": 1.68
+      "mcpElapsedMs": 2.62
     },
     {
       "id": "DRUG-14",
@@ -670,7 +670,7 @@
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 0.71
+      "mcpElapsedMs": 0.76
     },
     {
       "id": "DRUG-15",
@@ -683,7 +683,7 @@
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 0.68
+      "mcpElapsedMs": 3.08
     }
   ]
 }

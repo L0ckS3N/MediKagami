@@ -21,8 +21,8 @@ export function getRiskMeta(level: RiskLevel) {
         colorText: 'text-[#B42318]',
         colorBg: 'bg-[#FEECEB]',
         colorBorder: 'border-[#FECDCA]',
-        solidBg: 'bg-[#D92D20]',
-        dot: 'bg-[#D92D20]',
+        solidBg: 'bg-[#B42318]',
+        dot: 'bg-[#B42318]',
       };
     case 'HIGH':
       return {
@@ -31,29 +31,29 @@ export function getRiskMeta(level: RiskLevel) {
         colorText: 'text-[#C8231B]',
         colorBg: 'bg-[#FEF0EF]',
         colorBorder: 'border-[#F9C6C2]',
-        solidBg: 'bg-[#E12D20]',
-        dot: 'bg-[#E12D20]',
+        solidBg: 'bg-[#D92D20]',
+        dot: 'bg-[#D92D20]',
       };
     case 'CAUTION':
       return {
         label: '谨慎适量',
         shortLabel: '留意',
-        colorText: 'text-[#9A5B00]',
+        colorText: 'text-[#945200]',
         colorBg: 'bg-[#FEF6E4]',
         colorBorder: 'border-[#FDE1A8]',
-        solidBg: 'bg-[#D98200]',
-        dot: 'bg-[#D98200]',
+        solidBg: 'bg-[#945200]',
+        dot: 'bg-[#945200]',
       };
     case 'SAFE':
     default:
       return {
         label: '安全推荐',
         shortLabel: '安全',
-        colorText: 'text-[#0A6A49]',
+        colorText: 'text-[#0B7A53]',
         colorBg: 'bg-[#E7F7F0]',
         colorBorder: 'border-[#B6E9D3]',
-        solidBg: 'bg-[#0E8A5F]',
-        dot: 'bg-[#0E8A5F]',
+        solidBg: 'bg-[#0B7A53]',
+        dot: 'bg-[#0B7A53]',
       };
   }
 }

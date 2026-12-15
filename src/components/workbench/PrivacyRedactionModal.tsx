@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eraser, PaintBucket, ShieldCheck, X } from 'lucide-react';
+import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
 
 interface PrivacyRedactionModalProps {
   imageUrl: string;
@@ -16,12 +17,26 @@ export function PrivacyRedactionModal({
   onSkipRedaction,
   onConfirm,
 }: PrivacyRedactionModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onAbortRef = useRef(onAbort);
+  onAbortRef.current = onAbort;
+
   const [drawing, setDrawing] = useState(false);
   const [hasStroke, setHasStroke] = useState(false);
   const [brushSize, setBrushSize] = useState(26);
 
-  const drawBaseImage = () => {
+  const handleTrapAbort = useCallback(() => {
+    onAbortRef.current();
+  }, []);
+
+  useDialogFocusTrap({
+    open: true,
+    containerRef: dialogRef,
+    onClose: handleTrapAbort,
+  });
+
+  const drawBaseImage = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -37,17 +52,11 @@ export function PrivacyRedactionModal({
       setHasStroke(false);
     };
     img.src = imageUrl;
-  };
+  }, [imageUrl]);
 
   useEffect(() => {
     drawBaseImage();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onAbort();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imageUrl, onAbort]);
+  }, [drawBaseImage]);
 
   const getCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -107,7 +116,11 @@ export function PrivacyRedactionModal({
       aria-labelledby="redaction-modal-title"
       className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0B1210]/65 backdrop-blur-[2px] p-4"
     >
-      <div className="overlay-scroll w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-specimen">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="overlay-scroll w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-specimen"
+      >
         <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-[var(--border-hairline)]">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[12px] text-emeraldLab-700 font-medium">

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import { CheckCircle2, Download, ShieldAlert, X } from 'lucide-react';
 import type { AnalysisResult } from '@/types/medilens';
 import { KagamiSeal, MediKagamiMark } from '@/components/brand/MediKagamiMark';
+import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
 import { cn, getRiskMeta } from '@/lib/utils';
 
 interface SharePosterModalProps {
@@ -18,7 +19,11 @@ export function SharePosterModal({
   portionMultiplier = 1,
   onClose,
 }: SharePosterModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const posterRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -26,13 +31,15 @@ export function SharePosterModal({
   const meta = getRiskMeta(result.overallRisk);
   const hasPortionScale = portionMultiplier !== 1;
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  const handleTrapClose = useCallback(() => {
+    onCloseRef.current();
+  }, []);
+
+  useDialogFocusTrap({
+    open: true,
+    containerRef: dialogRef,
+    onClose: handleTrapClose,
+  });
 
   const handleDownloadPng = async () => {
     if (!posterRef.current) return;
@@ -66,6 +73,8 @@ export function SharePosterModal({
       className="fixed inset-0 z-[85] flex items-center justify-center bg-[#0B1210]/65 backdrop-blur-[2px] p-4 overflow-y-auto"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className="overlay-scroll w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-specimen my-auto"
       >

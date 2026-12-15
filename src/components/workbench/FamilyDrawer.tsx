@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Cloud, Lock, Pill, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import type { ActiveMedication, FamilyProfile } from '@/types/medilens';
@@ -9,6 +9,7 @@ import {
   expandDrugBrandToActives,
   resolveMedicationActives,
 } from '@/lib/deterministic-engine';
+import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
 import { useMediLensStore } from '@/store/useMediLensStore';
 import { cn } from '@/lib/utils';
 
@@ -76,6 +77,10 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
     removeMedicationFromProfile,
   } = useMediLensStore();
 
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   const [newName, setNewName] = useState('');
   const [newAge, setNewAge] = useState('35');
   const [customMedName, setCustomMedName] = useState('');
@@ -84,9 +89,30 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   const [customConditionInput, setCustomConditionInput] = useState('');
   const [showCustomAllergen, setShowCustomAllergen] = useState(false);
   const [customAllergenInput, setCustomAllergenInput] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) || profiles[0];
+
+  const handleTrapClose = useCallback(() => {
+    onCloseRef.current();
+  }, []);
+
+  useDialogFocusTrap({
+    open,
+    containerRef: drawerRef,
+    onClose: handleTrapClose,
+  });
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmDeleteId(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    setConfirmDeleteId(null);
+  }, [activeProfile?.id]);
 
   const cabinetInternalConflicts = useMemo(() => {
     if (!activeProfile || activeProfile.medications.length < 2) return [];
@@ -99,15 +125,6 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
     });
     return evaluated.conflicts;
   }, [activeProfile]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
 
   const toggleCondition = async (cond: string) => {
     if (!activeProfile) return;
@@ -238,6 +255,8 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
           />
 
           <motion.aside
+            ref={drawerRef}
+            tabIndex={-1}
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
@@ -318,16 +337,38 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                     <h4 className="text-[14px] font-semibold text-[var(--ink-primary)]">
                       健康状况（{activeProfile.name}）
                     </h4>
-                    {profiles.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => void removeProfile(activeProfile.id)}
-                        className="inline-flex items-center gap-1 text-[12px] text-risk-danger hover:underline shrink-0"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>删除档案</span>
-                      </button>
-                    )}
+                    {profiles.length > 1 &&
+                      (confirmDeleteId === activeProfile.id ? (
+                        <div className="inline-flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              void removeProfile(activeProfile.id);
+                            }}
+                            aria-label={`确认删除档案 ${activeProfile.name}`}
+                            className="inline-flex items-center h-7 px-2.5 rounded-[3px] bg-risk-danger text-[12px] font-semibold text-white hover:bg-[#B42318] transition-colors duration-150"
+                          >
+                            确认删除
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="inline-flex items-center h-7 px-2 rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(activeProfile.id)}
+                          className="inline-flex items-center gap-1 text-[12px] text-risk-danger hover:underline shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>删除档案</span>
+                        </button>
+                      ))}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {CONDITION_OPTIONS.map((c) => {

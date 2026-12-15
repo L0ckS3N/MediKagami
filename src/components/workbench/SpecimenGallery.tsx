@@ -1,19 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Flame, Pill, Utensils } from 'lucide-react';
-import type { PresetSample, ScanMode } from '@/types/medilens';
+import type { PresetSample } from '@/types/medilens';
 import { resolveShowcaseAssetUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import { SampleArtwork } from './SampleArtwork';
-
-interface SpecimenGalleryProps {
-  samples: PresetSample[];
-  activeSampleId: string | null;
-  activeMode?: ScanMode;
-  availableLocalSamples?: string[];
-  onSelectSample: (sample: PresetSample) => void;
-}
 
 export function SamplePackagingVisual({
   sample,
@@ -87,111 +78,6 @@ export function SamplePackagingVisual({
           <SampleArtwork sample={sample} compact={compact} />
         </div>
       )}
-    </div>
-  );
-}
-
-export function SpecimenGallery({
-  samples,
-  activeSampleId,
-  activeMode,
-  availableLocalSamples = [],
-  onSelectSample,
-}: SpecimenGalleryProps) {
-  const localSet = useMemo(
-    () => new Set(availableLocalSamples),
-    [availableLocalSamples]
-  );
-
-  const orderedSamples = useMemo(() => {
-    if (!activeMode) return samples;
-    return [
-      ...samples.filter((s) => s.mode === activeMode),
-      ...samples.filter((s) => s.mode !== activeMode),
-    ];
-  }, [samples, activeMode]);
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-[13px] font-semibold text-[var(--ink-primary)]">
-          预置标本索引（{samples.length} 组）
-        </h2>
-        <span className="text-[11px] text-[var(--ink-secondary)]">
-          点击即可零消耗切换检测
-        </span>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2.5">
-        {orderedSamples.map((sample, idx) => {
-          const isSelected = sample.id === activeSampleId;
-          const frameNo = String(idx + 1).padStart(2, '0');
-          return (
-            <button
-              key={sample.id}
-              type="button"
-              onClick={() => onSelectSample(sample)}
-              aria-pressed={isSelected}
-              className={cn(
-                'group relative text-left rounded-[4px] p-2 border transition-[border-color,background-color,transform] duration-150 flex flex-col gap-2 min-w-0 enabled:active:scale-[0.98]',
-                isSelected
-                  ? 'bg-[var(--bg-surface)] border-[#0B1210] ring-1 ring-[#0B1210]'
-                  : 'bg-[var(--bg-canvas)]/60 border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
-              )}
-            >
-              {/* 接触印相片帧编号与选中角标 */}
-              <div className="flex items-center justify-between gap-1 text-[10px]">
-                <span className="font-mono tabular-num text-[var(--ink-secondary)]">
-                  {frameNo}
-                </span>
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 font-medium truncate',
-                    sample.badgeColor === 'rose'
-                      ? 'text-risk-danger'
-                      : sample.badgeColor === 'amber'
-                      ? 'text-risk-caution'
-                      : 'text-risk-safe'
-                  )}
-                >
-                  {sample.mode === 'drug' ? (
-                    <Pill className="h-2.5 w-2.5 shrink-0" />
-                  ) : sample.mode === 'meal' ? (
-                    <Flame className="h-2.5 w-2.5 shrink-0" />
-                  ) : (
-                    <Utensils className="h-2.5 w-2.5 shrink-0" />
-                  )}
-                  <span className="truncate">{sample.tag}</span>
-                </span>
-              </div>
-
-              <div className="relative">
-                <SamplePackagingVisual
-                  sample={sample}
-                  hasLocalFile={localSet.has(sample.edgeOneFile)}
-                />
-                {isSelected && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-1.5 right-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-[3px] bg-[#0B1210] text-emeraldLab-500"
-                  >
-                    <Check className="h-3 w-3" strokeWidth={2.5} />
-                  </span>
-                )}
-              </div>
-
-              <div className="space-y-0.5 min-w-0">
-                <p className="text-[12px] font-semibold text-[var(--ink-primary)] leading-[1.35] truncate group-hover:text-emeraldLab-700 transition-colors duration-150">
-                  {sample.title}
-                </p>
-                <p className="text-[11px] text-[var(--ink-secondary)] leading-[1.35] truncate">
-                  {sample.subtitle}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }

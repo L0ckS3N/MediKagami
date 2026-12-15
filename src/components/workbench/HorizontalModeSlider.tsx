@@ -50,6 +50,7 @@ export function HorizontalModeSlider({
 }: HorizontalModeSliderProps) {
   const prefersReducedMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [segmentWidth, setSegmentWidth] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [previewIdx, setPreviewIdx] = useState<number | null>(null);
@@ -216,6 +217,7 @@ export function HorizontalModeSlider({
     if (nextIdx !== null) {
       e.preventDefault();
       onChange(WORKBENCH_MODES[nextIdx].id);
+      tabRefs.current[nextIdx]?.focus();
     }
   };
 
@@ -267,6 +269,9 @@ export function HorizontalModeSlider({
           return (
             <button
               key={mode.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
               type="button"
               role="tab"
               aria-selected={mode.id === value}
@@ -330,6 +335,8 @@ export function MobileGeminiModeSwitcher({
   layoutId = 'mobileGeminiModePill',
   className,
 }: MobileGeminiModeSwitcherProps) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let nextIdx: number | null = null;
     if (e.key === 'ArrowRight') {
@@ -344,6 +351,7 @@ export function MobileGeminiModeSwitcher({
     if (nextIdx !== null) {
       e.preventDefault();
       onChange(WORKBENCH_MODES[nextIdx].id);
+      tabRefs.current[nextIdx]?.focus();
     }
   };
 
@@ -358,6 +366,9 @@ export function MobileGeminiModeSwitcher({
         return (
           <button
             key={mode.id}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={isSelected}

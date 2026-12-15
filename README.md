@@ -5,20 +5,20 @@
 
 ## 项目简介
 
-**食药明鉴 · MediKagami**（`MediK·A·gam·I`，取日语罗马音 `Kagami / 鏡` 呼应“明鉴”，以艺术字暗嵌 `AI`）是一款面向中国家庭的 AI Native 食药安全透镜 Web 应用。项目以 **视差滚动叙事 + Generative UI 流式交互工作台** 双模式构建，聚焦四大核心创新：
+**食药明鉴 · MediKagami**（`MediK·A·gam·I`，取日语罗马音 `Kagami / 鏡` 呼应“明鉴”，以艺术字暗嵌 `AI`）是一款面向中国家庭的 AI Native 食药安全透镜 Web 应用。项目以 **视差滚动叙事 + Generative UI 流式交互工作台** 双模式构建，覆盖食品配料、日常餐食热量与多药安全三大核验场景，聚焦四大核心创新：
 
-1. **家庭数字孪生视角秒切（<50ms 重算 + 流式 AI 补齐）**：同一份食品配料表或药品，一键切换「控糖减脂的我 / 高血压+糖尿病在服药爷爷 / 花生过敏宝宝」，确定性红绿灯裁决、营养 NRV% 仪表盘与禁忌提醒瞬时动态重算，AI 个性化深度解读同步流式补齐。
-2. **「食药联动」+「家庭小药箱」增量扫雷**：登录用户的家庭档案与在服药箱持久化于 SQLite 实现多端同步；扫描西柚汁、含醇糕点等食品时自动联动在服药物触发**食药跨界冲突红灯**；新购 OTC 药品自动与家庭小药箱交叉碰撞。
-3. **确定性 MCP + 权威混合 RAG + 安全硬锁防幻觉**：334 条国标/药典规则 + 100+ 别名归一化词典 + 5 个标准 MCP 工具 + 急症 120 硬拦截 + 图像质量门控拒答；MCP 判定 `FATAL / HIGH` 冲突强制锁定红灯，大模型无法弱化覆盖。
-4. **端云分层隐私与防刷配额体系**：采用 `scrypt` 加盐密码与 `HttpOnly` 数据库会话认证；未登录访客可零门槛体验 6 组内置示例（0 消耗 API 额度），登录后（含评委一键演示通道）解锁拍照识图、自定义 AI 与多轮追问；**用户实拍原图仅在浏览器 Canvas 压缩与涂抹脱敏，绝不落盘服务器数据库**。
+1. **多人群数字孪生视角秒切（<50ms 重算 + 流式 AI 补齐）**：同一份食品配料表、餐盘或药品，一键切换「青年（控糖减脂）/ 老人（高血压+2型糖尿病·在服 3 药）/ 儿童（花生与酒精过敏防护）」或自定义人群档案，确定性红绿灯裁决、营养 NRV% 标尺与禁忌提醒瞬时动态重算，AI 个性化深度解读同步流式补齐。
+2. **「食药联动」+「家庭小药箱」增量扫雷**：登录用户的人群档案、在服药箱与每日饮食热量打卡持久化于 SQLite 实现多端同步；扫描西柚饮品、含醇糕点或高钠餐食时自动联动在服药物触发**食药跨界冲突红灯**；新购 OTC 药品自动与常备药箱交叉碰撞。
+3. **确定性 MCP + 权威混合 RAG + 安全硬锁防幻觉**：334 条国标/药典规则 + 108 条别名归一化词典 + 5 个标准 MCP 工具 + 急症 120 硬拦截 + 图像质量门控拒答；MCP 判定 `FATAL / HIGH` 冲突强制锁定红灯，大模型无法弱化覆盖。
+4. **端云分层隐私与防刷配额体系**：采用 `scrypt` 加盐密码与 `HttpOnly` 数据库会话认证，模型密钥由服务端 `.env` 统一托管（绝不经浏览器透传）；未登录访客可零门槛体验 8 组内置示例（0 消耗 API 额度），登录后（含评委一键演示通道）解锁拍照识图、文本解析、每日餐食打卡与多轮 AI 追问；**用户实拍原图仅在浏览器 Canvas 压缩与涂抹脱敏，按账号隔离留存本机 IndexedDB，绝不落盘服务器数据库**。
 
 ## 技术架构
 
-- **全栈框架**：Next.js 15 (App Router, `standalone`) + TypeScript (Strict Mode)
-- **AI 与协议层**：Vercel AI SDK (`ai` + `@ai-sdk/openai-compatible`) + `Zod` + `jsonrepair` + `@modelcontextprotocol/sdk` (MCP)
-- **数据与端侧隐私**：Node 原生 `node:sqlite`（6 张规范关系表：用户、会话、家庭档案、常备药箱、摘要历史、每日配额审计）+ 浏览器 `Dexie.js (IndexedDB)`
-- **交互与可视化**：Tailwind CSS + Framer Motion + Recharts（动态懒加载）+ html-to-image（家庭群防坑长图）
-- **测试与部署**：Vitest 自动化单测 + Docker / Docker Compose 一键部署
+- **全栈框架与字体自托管**：Next.js 15 (App Router, `standalone`) + TypeScript (Strict Mode) + `next/font/google`（Noto Sans SC / Noto Serif SC / JetBrains Mono 构建期自托管，零外链阻塞）
+- **AI 与协议层**：Vercel AI SDK (`ai` + `@ai-sdk/openai-compatible`，服务端 `.env` 统一托管多模态与对话模型) + `Zod` + `jsonrepair` + `@modelcontextprotocol/sdk` (MCP)
+- **数据与端侧隐私**：Node 原生 `node:sqlite`（7 张规范关系表：用户、会话、人群档案、常备药箱、摘要历史、每日配额审计、每日饮食打卡）+ 浏览器 `Dexie.js v4 (IndexedDB)`（按 `ownerId` 复合主键实现多账号与访客端侧隐私隔离）
+- **交互与可视化**：Tailwind CSS + Framer Motion + 定制 SVG / CSS 确定性交互图谱（营养标尺、多药/食药冲突警戒连线）+ html-to-image（家庭群防坑长图）
+- **测试与部署**：Vitest 自动化单测 + Docker / Docker Compose 一键部署（支持 `TRUST_PROXY` 反代可信 IP 识别与滑动窗口限流）
 
 ## 一键配置与启动脚本
 
@@ -36,7 +36,7 @@
 
 ## 快速启动（手动命令）
 
-> 运行环境要求：**Node.js 22.5+ 或 Node.js 24**（内置 `node:sqlite`，零 C++ 编译依赖）。
+> 运行环境要求：**Node.js 22.15+ 或 Node.js 24**（原生内置 `node:sqlite` 无需实验标记，零 C++ 编译依赖）。
 
 ```bash
 # 1. 复制环境变量模板，填入任意 OpenAI 兼容模型（如阿里云百炼 / 智谱 / DeepSeek）
@@ -63,13 +63,14 @@ npm run build
 ## Docker 一键部署
 
 ```bash
-# 1. 复制并编辑生产环境变量（填入你的 OpenAI 兼容模型 Key 与自定义配额）
+# 1. 复制并编辑生产环境变量（填入服务端 OpenAI 兼容模型 Key 与自定义配额）
+# 如前置 Nginx / Caddy / Cloudflare 等反向代理，可按需设置 TRUST_PROXY=true 与 COOKIE_SECURE=true
 cp .env.example .env
 
 # 2. 构建并后台启动（自动挂载 ./data:/app/data 持久化 SQLite 数据库）
 docker compose up -d --build
 
-# 3. 健康自检（验证 SQLite + MCP + RAG + AI 配置状态）
+# 3. 只读健康自检（验证 SQLite + MCP + RAG + AI 配置状态）
 curl http://127.0.0.1:3000/api/health
 ```
 
@@ -80,7 +81,7 @@ curl http://127.0.0.1:3000/api/health
 - **5 大确定性 Tools**：`query_gb2760_additive`、`check_drug_interaction`、`check_food_drug_interaction`、`calc_nutrition_nrv`、`export_med_schedule_ics`
 - **3 个权威 Resources**：`medikagami://standards/gb2760-2024`、`medikagami://pharmacopoeia/drug-conflicts`、`medikagami://clinical/food-drug-interactions`
 - **1 个标准 Prompt**：`family-safety-audit`
-- **混合 RAG 引擎**：334 条权威结构化规则 + 100+ 别名归一化词典 + 中文 2-gram BM25 + 可选语义向量余弦相似度 RRF 融合（1800ms 超时自动降级词法通道）+ 低置信度阈值拒引
+- **混合 RAG 引擎**：334 条权威结构化规则 + 108 条别名归一化词典 + 中文 2-gram BM25 + 可选语义向量余弦相似度 RRF 融合（1800ms 超时自动降级词法通道）+ 低置信度阈值拒引
 - **MCP Inspector 直连核验**：启动服务后运行 `npx @modelcontextprotocol/inspector`，传输类型选 `Streamable HTTP`，填入 `http://localhost:3000/api/mcp` 即可可视化调测全部 Tools / Resources / Prompts。
 
 ## 团队信息

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, RefreshCw, VideoOff, X } from 'lucide-react';
+import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
 import type { ScanMode } from '@/types/medilens';
 
 interface CameraScannerModalProps {
@@ -15,46 +16,92 @@ export function CameraScannerModal({
   onClose,
   onCapture,
 }: CameraScannerModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cancelledRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
-  const startCamera = async () => {
+  const handleTrapClose = useCallback(() => {
+    onCloseRef.current();
+  }, []);
+
+  useDialogFocusTrap({
+    open: true,
+    containerRef: dialogRef,
+    onClose: handleTrapClose,
+  });
+
+  const stopActiveStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    stopActiveStream();
     setErrorMsg(null);
     setReady(false);
+
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setErrorMsg('当前浏览器环境不支持摄像头调用，请返回使用“上传图片”功能。');
+        if (!cancelledRef.current && reqId === requestIdRef.current) {
+          setErrorMsg('当前浏览器环境不支持摄像头调用，请返回使用“上传图片”功能。');
+        }
         return;
       }
+
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
         audio: false,
       });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-        setReady(true);
+
+      // 若组件已卸载或已有更新的启动请求，立即释放刚返回的摄像头轨道，防止资源泄漏
+      if (cancelledRef.current || reqId !== requestIdRef.current || !videoRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
       }
+
+      streamRef.current = stream;
+      const videoEl = videoRef.current;
+      videoEl.srcObject = stream;
+      await videoEl.play();
+
+      if (cancelledRef.current || reqId !== requestIdRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (streamRef.current === stream) {
+          streamRef.current = null;
+        }
+        return;
+      }
+
+      setReady(true);
     } catch {
-      setErrorMsg('未检测到可用摄像头或未授予权限。您可以授予权限，或关闭后直接上传图片、选择预置标本。');
+      if (!cancelledRef.current && reqId === requestIdRef.current) {
+        setErrorMsg('未检测到可用摄像头或未授予权限。您可以授予权限，或关闭后直接上传图片、选择预置标本。');
+      }
     }
-  };
+  }, [stopActiveStream]);
 
   useEffect(() => {
+    cancelledRef.current = false;
     void startCamera();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      cancelledRef.current = true;
+      requestIdRef.current += 1;
+      stopActiveStream();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [startCamera, stopActiveStream]);
 
   const handleSnap = () => {
     const video = videoRef.current;
@@ -66,7 +113,7 @@ export function CameraScannerModal({
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    stopActiveStream();
     onCapture(dataUrl);
   };
 
@@ -79,6 +126,8 @@ export function CameraScannerModal({
       className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0B1210]/75 backdrop-blur-[2px] p-4"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className="dark-surface overlay-scroll w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-[6px] bg-[#0B1210] text-[#F6F5F0] border border-[rgba(246,245,240,0.2)] shadow-specimen-dark"
       >

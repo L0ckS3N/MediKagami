@@ -3,7 +3,12 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
+import { PRESET_SAMPLES } from '@/data/preset-samples';
+import { runDeterministicAnalysis } from '@/lib/deterministic-engine';
+import { getProfileDailyCalorieLimit } from '@/lib/meal-engine';
+import { cn, getRiskMeta } from '@/lib/utils';
+import type { FamilyProfile, PresetSample, RiskLevel } from '@/types/medilens';
 
 type RiskTone = 'danger' | 'caution' | 'safe';
 
@@ -14,10 +19,13 @@ interface SpecimenIngredient {
 
 interface GenerationAssessment {
   id: 'self' | 'grandpa' | 'baby';
+  profileId: string;
   folio: string;
   memberName: string;
   age: string;
   profileSummary: string;
+  overallRisk: RiskLevel;
+  riskScore: number;
   verdictLabel: string;
   tone: RiskTone;
   headline: string;
@@ -25,6 +33,7 @@ interface GenerationAssessment {
   rulerLabel: string;
   rulerReading: string;
   rulerPercent: number;
+  rulerTone: RiskTone;
   flaggedIngredientIds: Record<string, RiskTone>;
 }
 
@@ -41,174 +50,274 @@ interface BroadsheetSpecimen {
   generations: GenerationAssessment[];
 }
 
-const SPECIMENS: BroadsheetSpecimen[] = [
-  {
+function riskLevelToTone(level: RiskLevel): RiskTone {
+  if (level === 'FATAL' || level === 'HIGH') return 'danger';
+  if (level === 'CAUTION') return 'caution';
+  return 'safe';
+}
+
+function requireSample(id: string): PresetSample {
+  return PRESET_SAMPLES.find((s) => s.id === id) ?? PRESET_SAMPLES[0];
+}
+
+function requireProfile(id: string): FamilyProfile {
+  return (
+    DEFAULT_FAMILY_PROFILES.find((p) => p.id === id) ??
+    DEFAULT_FAMILY_PROFILES[0]
+  );
+}
+
+function shortMemberKey(profileId: string): GenerationAssessment['id'] {
+  if (profileId === 'profile-grandpa') return 'grandpa';
+  if (profileId === 'profile-baby') return 'baby';
+  return 'self';
+}
+
+function buildYolkPieSpecimen(): BroadsheetSpecimen {
+  const sample = requireSample('sample-yolk-pie');
+  const orderedProfileIds = ['profile-baby', 'profile-grandpa', 'profile-self'];
+
+  const ingredients: SpecimenIngredient[] = sample.extractedItems.map(
+    (item) => ({
+      id: item,
+      label: item,
+    })
+  );
+
+  const generations: GenerationAssessment[] = orderedProfileIds.map(
+    (profileId, idx) => {
+      const profile = requireProfile(profileId);
+      const analysis = runDeterministicAnalysis({
+        mode: sample.mode,
+        itemTitle: sample.title,
+        itemSubtitle: sample.subtitle,
+        extractedItems: sample.extractedItems,
+        drugItems: sample.drugItems,
+        nutrition: sample.nutrition,
+        mealAnalysis: sample.mealAnalysis,
+        profile,
+      });
+
+      const sugarMetric = analysis.nrvMetrics?.find(
+        (m) => m.label === '游离糖'
+      );
+      const riskMeta = getRiskMeta(analysis.overallRisk);
+
+      const flaggedIngredientIds: Record<string, RiskTone> = {};
+      for (const ing of analysis.ingredients) {
+        const conflictHit = analysis.conflicts.find(
+          (c) =>
+            c.sharedOrTriggerIngredient.includes(ing.normalizedName) ||
+            c.sharedOrTriggerIngredient.includes(ing.name)
+        );
+        if (conflictHit) {
+          flaggedIngredientIds[ing.name] = riskLevelToTone(
+            conflictHit.severity
+          );
+        } else if (ing.riskLevel !== 'SAFE') {
+          flaggedIngredientIds[ing.name] = riskLevelToTone(ing.riskLevel);
+        }
+      }
+
+      const servingLabel = sample.nutrition?.servingLabel ?? '每份';
+      let profileSummary = '';
+      let headline = analysis.verdictTitle.replace(/^【[^】]+】/, '');
+      let explanation = analysis.verdictSummary;
+
+      if (profile.id === 'profile-baby') {
+        const allergenNames = analysis.conflicts
+          .filter((c) => c.type === 'allergen-profile')
+          .map((c) => c.sharedOrTriggerIngredient);
+        profileSummary = `${profile.conditions.join(' / ')} · 过敏原：${profile.allergens.join('、')}`;
+        headline =
+          allergenNames.length > 0
+            ? `命中 ${allergenNames.join('、')} 致敏红线 + 新国标禁添防腐剂`
+            : headline;
+        explanation = `触发 ${analysis.conflicts.length} 项致命过敏原硬锁（${allergenNames.join('、')}），同时检出 GB 2760-2024 糕点禁用的脱氢乙酸钠；${servingLabel}含糖 ${sugarMetric?.value ?? 0}g，达儿童日限（${sugarMetric?.limit ?? 15}g）的 ${sugarMetric?.percent ?? 0}%。`;
+      } else if (profile.id === 'profile-grandpa') {
+        profileSummary = `${profile.conditions.join(' / ')} · 在服 ${profile.medications.length} 药`;
+        explanation = `触发 ${analysis.conflicts.length} 项食药跨界冲突（含头孢类双硫仑致命红线），叠加脱氢乙酸钠与高糖负荷（${servingLabel}含糖 ${sugarMetric?.value ?? 0}g / ${sugarMetric?.limit ?? 12}g，占控糖日限 ${sugarMetric?.percent ?? 0}%）。`;
+      } else {
+        profileSummary = `${profile.conditions.join(' / ')} · 日糖上限 ${profile.dailyLimits.sugarGrams}g`;
+        explanation = `${analysis.verdictSummary}${servingLabel}含糖 ${sugarMetric?.value ?? 0}g，已达每日 ${sugarMetric?.limit ?? 25}g 控糖上限的 ${sugarMetric?.percent ?? 0}%。`;
+      }
+
+      return {
+        id: shortMemberKey(profile.id),
+        profileId: profile.id,
+        folio: String(idx + 1).padStart(2, '0'),
+        memberName: profile.name,
+        age: `${profile.age} 岁`,
+        profileSummary,
+        overallRisk: analysis.overallRisk,
+        riskScore: analysis.riskScore,
+        verdictLabel: riskMeta.label,
+        tone: riskLevelToTone(analysis.overallRisk),
+        headline,
+        explanation,
+        rulerLabel: '游离糖占日限',
+        rulerReading: sugarMetric
+          ? `${sugarMetric.value}${sugarMetric.unit} / ${sugarMetric.limit}${sugarMetric.unit} (${sugarMetric.percent}%)`
+          : '—',
+        rulerPercent: sugarMetric?.percent ?? 0,
+        rulerTone: sugarMetric
+          ? riskLevelToTone(sugarMetric.status)
+          : riskLevelToTone(analysis.overallRisk),
+        flaggedIngredientIds,
+      };
+    }
+  );
+
+  return {
     id: 'yolk-pie',
-    sampleId: 'sample-yolk-pie',
-    title: '法式夹心蛋黄派（旧标）',
+    sampleId: sample.id,
+    title: sample.title,
     category: '烘焙糕点样本',
-    barcode: '6902891023045',
-    netWeight: '每 2 枚 56g',
-    imageSrc: '/samples/yolk-pie.webp',
+    barcode: sample.packagingMeta.barcode,
+    netWeight: sample.nutrition?.servingLabel ?? sample.packagingMeta.netWeight,
+    imageSrc: `/samples/${sample.edgeOneFile}`,
     imageAlt: '切开的法式夹心蛋黄派实拍图',
-    ingredients: [
-      { id: 'flour', label: '小麦粉' },
-      { id: 'egg', label: '全蛋液' },
-      { id: 'sugar', label: '白砂糖' },
-      { id: 'shortening', label: '起酥油' },
-      { id: 'alcohol', label: '食用酒精' },
-      { id: 'dha', label: '脱氢乙酸钠' },
-      { id: 'peanut', label: '花生蛋白痕量' },
-      { id: 'yellow', label: '柠檬黄' },
-    ],
-    generations: [
-      {
-        id: 'baby',
-        folio: '01',
-        memberName: '儿童',
-        age: '5 岁',
-        profileSummary: '花生强致敏原 / 儿童膳食规范',
-        verdictLabel: '绝对禁食',
-        tone: 'danger',
-        headline: '花生蛋白致敏 + 新国标禁用防腐剂',
-        explanation:
-          '产线含花生蛋白极易诱发儿童急性过敏休克；同时含《GB 2760-2024》已禁止用于糕点的脱氢乙酸钠及保鲜食用酒精。',
-        rulerLabel: '过敏与新国标红线',
-        rulerReading: '2 项高危命中',
-        rulerPercent: 100,
-        flaggedIngredientIds: {
-          peanut: 'danger',
-          dha: 'danger',
-          alcohol: 'danger',
-          yellow: 'caution',
-        },
-      },
-      {
-        id: 'grandpa',
-        folio: '02',
-        memberName: '老人',
-        age: '68 岁',
-        profileSummary: '高血压与糖尿病 / 药箱在服 3 药',
-        verdictLabel: '高危慎避',
-        tone: 'danger',
-        headline: '旧标防腐剂叠加高脂高糖负荷',
-        explanation:
-          '除脱氢乙酸钠外，含食用酒精若近期服用头孢类药物存在双硫仑隐患；两枚即突破控糖老人日糖限额。',
-        rulerLabel: '游离糖占日限',
-        rulerReading: '14.5g / 12g',
-        rulerPercent: 121,
-        flaggedIngredientIds: {
-          dha: 'danger',
-          alcohol: 'danger',
-          sugar: 'caution',
-          shortening: 'caution',
-        },
-      },
-      {
-        id: 'self',
-        folio: '03',
-        memberName: '青年',
-        age: '22 岁',
-        profileSummary: '控糖减脂 / 控糖上限 25g',
-        verdictLabel: '不建议选购',
-        tone: 'caution',
-        headline: '新国标禁添防腐剂，建议换新批次',
-        explanation:
-          '该旧标准配料仍保留糕点禁用添加剂脱氢乙酸钠，且精制糖与起酥油热量密度高，宜换选无脱氢乙酸钠的新标全麦烘焙。',
-        rulerLabel: '游离糖占日限',
-        rulerReading: '14.5g / 25g',
-        rulerPercent: 58,
-        flaggedIngredientIds: {
-          dha: 'danger',
-          sugar: 'caution',
-          shortening: 'caution',
-        },
-      },
-    ],
-  },
-  {
-    id: 'braised-pork',
-    sampleId: 'sample-meal-braised-pork',
-    title: '红烧肉盖饭配例汤',
-    category: '日常中式餐盘样本',
-    barcode: 'MEAL-775-KCAL',
-    netWeight: '约 775 kcal',
-    imageSrc: '/samples/meal-braised-pork.webp',
-    imageAlt: '红烧肉盖饭配青菜、卤蛋与例汤实拍图',
-    ingredients: [
-      { id: 'pork', label: '红烧五花肉 120g' },
-      { id: 'rice', label: '蒸白米饭 220g' },
-      { id: 'veg', label: '蒜蓉油麦菜 110g' },
-      { id: 'soup', label: '紫菜蛋花例汤 200mL' },
-      { id: 'sodium', label: '估算总钠 1614mg' },
-      { id: 'fat', label: '脂肪供能比 46%' },
-    ],
-    generations: [
-      {
-        id: 'grandpa',
-        folio: '01',
-        memberName: '老人',
-        age: '68 岁',
-        profileSummary: '高血压控钠 1500mg / 2 型糖尿病',
-        verdictLabel: '显著超标',
-        tone: 'danger',
-        headline: '单餐钠含量突破全天控压上限',
-        explanation:
-          '卤汁与快餐例汤叠加钠约 1614mg（占控压全天上限 108%），精制白米饭升糖偏快，建议去汤、少浇肉汁并减半主食。',
+    ingredients,
+    generations,
+  };
+}
+
+function buildBraisedPorkSpecimen(): BroadsheetSpecimen {
+  const sample = requireSample('sample-meal-braised-pork');
+  const meal = sample.mealAnalysis;
+  const orderedProfileIds = ['profile-grandpa', 'profile-self', 'profile-baby'];
+
+  const ingredients: SpecimenIngredient[] = meal
+    ? [
+        ...meal.items.map((item) => ({
+          id: item.id,
+          label: `${item.name} ${item.estimatedGrams}${item.portionLabel.includes('mL') ? 'mL' : 'g'}`,
+        })),
+        { id: 'ing-sugar', label: `红烧糖汁 ${meal.totalSugarG}g` },
+        { id: 'ing-msg', label: '谷氨酸钠（隐形钠）' },
+        { id: 'metric-sodium', label: `估算总钠 ${meal.totalSodiumMg}mg` },
+        { id: 'metric-fat', label: `脂肪供能比 ${meal.macroRatios.fatPct}%` },
+      ]
+    : sample.extractedItems.map((item) => ({ id: item, label: item }));
+
+  const generations: GenerationAssessment[] = orderedProfileIds.map(
+    (profileId, idx) => {
+      const profile = requireProfile(profileId);
+      const analysis = runDeterministicAnalysis({
+        mode: sample.mode,
+        itemTitle: sample.title,
+        itemSubtitle: sample.subtitle,
+        extractedItems: sample.extractedItems,
+        drugItems: sample.drugItems,
+        nutrition: sample.nutrition,
+        mealAnalysis: sample.mealAnalysis,
+        profile,
+      });
+
+      const sodiumMetric = analysis.nrvMetrics?.find(
+        (m) => m.label === '钠含量'
+      );
+      const fatMetric = analysis.nrvMetrics?.find((m) => m.label === '总脂肪');
+      const sugarIng = analysis.ingredients.find(
+        (i) => i.normalizedName === '白砂糖'
+      );
+      const msgIng = analysis.ingredients.find(
+        (i) => i.normalizedName === '谷氨酸钠'
+      );
+      const msgConflict = analysis.conflicts.find((c) =>
+        c.sharedOrTriggerIngredient.includes('谷氨酸钠')
+      );
+      const dailyCalLimit = getProfileDailyCalorieLimit(profile);
+      const totalKcal = meal?.totalCaloriesKcal ?? 0;
+      const mealCalPct = Math.round((totalKcal / dailyCalLimit) * 100);
+      const riskMeta = getRiskMeta(analysis.overallRisk);
+
+      const flaggedIngredientIds: Record<string, RiskTone> = {};
+      if (sodiumMetric && sodiumMetric.status !== 'SAFE') {
+        flaggedIngredientIds['metric-sodium'] = riskLevelToTone(
+          sodiumMetric.status
+        );
+      }
+      if (fatMetric && fatMetric.status !== 'SAFE') {
+        flaggedIngredientIds['metric-fat'] = riskLevelToTone(fatMetric.status);
+      }
+      if (sugarIng && sugarIng.riskLevel !== 'SAFE') {
+        flaggedIngredientIds['ing-sugar'] = riskLevelToTone(sugarIng.riskLevel);
+      }
+      if (msgConflict) {
+        flaggedIngredientIds['ing-msg'] = riskLevelToTone(msgConflict.severity);
+      } else if (msgIng && msgIng.riskLevel !== 'SAFE') {
+        flaggedIngredientIds['ing-msg'] = riskLevelToTone(msgIng.riskLevel);
+      }
+      if (meal) {
+        flaggedIngredientIds['dish-pork-1'] =
+          sodiumMetric?.status === 'HIGH' ? 'danger' : 'caution';
+        flaggedIngredientIds['dish-pork-2'] = 'caution';
+        flaggedIngredientIds['dish-pork-3'] = 'safe';
+        flaggedIngredientIds['dish-pork-4'] = 'caution';
+      }
+
+      let profileSummary = '';
+      let headline = analysis.verdictTitle.replace(/^【[^】]+】/, '');
+      let explanation = analysis.verdictSummary;
+
+      if (profile.id === 'profile-grandpa') {
+        profileSummary = `高血压控钠 ${profile.dailyLimits.sodiumMg}mg / 2型糖尿病`;
+        headline = `单餐钠达控压日限 ${sodiumMetric?.percent ?? 0}%，并触发降压药食药冲突`;
+        explanation = `估算总钠 ${sodiumMetric?.value ?? 0}mg 超出控压日限（${sodiumMetric?.limit ?? 1500}mg），同时命中「谷氨酸钠 × 氨氯地平」食药跨界警示；单餐 ${totalKcal} kcal（占参考 ${dailyCalLimit} kcal 的 ${mealCalPct}%），建议去汤少汁、减半主食。`;
+      } else if (profile.id === 'profile-self') {
+        profileSummary = `控糖减脂 · 日参考热量 ${dailyCalLimit} kcal`;
+        headline = `红烧糖汁触发控糖高危，钠与脂肪分别占日限 ${sodiumMetric?.percent ?? 0}% / ${fatMetric?.percent ?? 0}%`;
+        explanation = `含优质蛋白 ${meal?.totalProteinG ?? 0}g，但红烧糖汁含白砂糖触发控糖高危且脂肪供能比达 ${meal?.macroRatios.fatPct ?? 0}%；单餐 ${totalKcal} kcal 占全日参考 ${mealCalPct}%，建议少淋肉汁并减少 1/3 白米饭。`;
+      } else {
+        profileSummary = `儿童控钠 ${profile.dailyLimits.sodiumMg}mg · 无花生致敏触发`;
+        headline = analysis.verdictTitle;
+        explanation = `未检出花生致敏原，但单餐估算钠 ${sodiumMetric?.value ?? 0}mg 达儿童日限（${sodiumMetric?.limit ?? 1200}mg）的 ${sodiumMetric?.percent ?? 0}%，总脂肪占日限 ${fatMetric?.percent ?? 0}%；分食时建议温水涮去表面卤汁并补充时蔬。`;
+      }
+
+      return {
+        id: shortMemberKey(profile.id),
+        profileId: profile.id,
+        folio: String(idx + 1).padStart(2, '0'),
+        memberName: profile.name,
+        age: `${profile.age} 岁`,
+        profileSummary,
+        overallRisk: analysis.overallRisk,
+        riskScore: analysis.riskScore,
+        verdictLabel: riskMeta.label,
+        tone: riskLevelToTone(analysis.overallRisk),
+        headline,
+        explanation,
         rulerLabel: '单餐钠占日限',
-        rulerReading: '1614mg / 1500mg',
-        rulerPercent: 108,
-        flaggedIngredientIds: {
-          sodium: 'danger',
-          pork: 'danger',
-          soup: 'caution',
-          rice: 'caution',
-          veg: 'safe',
-        },
-      },
-      {
-        id: 'self',
-        folio: '02',
-        memberName: '青年',
-        age: '22 岁',
-        profileSummary: '控糖减脂 / 日常热量参考 1800 kcal',
-        verdictLabel: '注意份量',
-        tone: 'caution',
-        headline: '油脂密度偏高，单餐占全日热量 43%',
-        explanation:
-          '优质动物蛋白 26.1g 表现尚可，但五花肉与快炒用油使脂肪占比达 46%。若搭配清淡晚餐仍可控制在热量缺口内。',
-        rulerLabel: '单餐热量占日限',
-        rulerReading: '775 / 1800 kcal',
-        rulerPercent: 43,
-        flaggedIngredientIds: {
-          fat: 'caution',
-          pork: 'caution',
-          rice: 'caution',
-          veg: 'safe',
-        },
-      },
-      {
-        id: 'baby',
-        folio: '03',
-        memberName: '儿童',
-        age: '5 岁',
-        profileSummary: '无坚果过敏触发 / 需控盐',
-        verdictLabel: '宜清淡减盐',
-        tone: 'caution',
-        headline: '未检出花生致敏原，但调味过咸',
-        explanation:
-          '餐盘配菜未涉及花生风险，但单餐钠与红烧糖汁偏重；儿童分食时应先用温水涮去表面卤汁并补充时蔬。',
-        rulerLabel: '儿童参考钠占比',
-        rulerReading: '1614mg / 1200mg',
-        rulerPercent: 135,
-        flaggedIngredientIds: {
-          sodium: 'danger',
-          soup: 'caution',
-          veg: 'safe',
-        },
-      },
-    ],
-  },
+        rulerReading: sodiumMetric
+          ? `${sodiumMetric.value}${sodiumMetric.unit} / ${sodiumMetric.limit}${sodiumMetric.unit} (${sodiumMetric.percent}%)`
+          : '—',
+        rulerPercent: sodiumMetric?.percent ?? 0,
+        rulerTone: sodiumMetric
+          ? riskLevelToTone(sodiumMetric.status)
+          : riskLevelToTone(analysis.overallRisk),
+        flaggedIngredientIds,
+      };
+    }
+  );
+
+  return {
+    id: 'braised-pork',
+    sampleId: sample.id,
+    title: sample.title,
+    category: '日常中式餐盘样本',
+    barcode: sample.packagingMeta.netWeight,
+    netWeight: `约 ${meal?.totalCaloriesKcal ?? 775} kcal`,
+    imageSrc: `/samples/${sample.edgeOneFile}`,
+    imageAlt: '红烧肉盖饭配青菜、卤蛋与例汤实拍图',
+    ingredients,
+    generations,
+  };
+}
+
+const SPECIMENS: BroadsheetSpecimen[] = [
+  buildYolkPieSpecimen(),
+  buildBraisedPorkSpecimen(),
 ];
 
 export function FamilyScrollytelling() {
@@ -318,14 +427,14 @@ export function FamilyScrollytelling() {
                   <span
                     key={ing.id}
                     className={cn(
-                      'inline-flex items-center px-2.5 py-1 text-[13px] rounded-[3px] border transition-[background-color,border-color,color,opacity] duration-150',
+                      'inline-flex items-center px-2.5 py-1 text-[13px] rounded-[3px] border transition-[background-color,border-color,color] duration-150',
                       flaggedTone === 'danger'
                         ? 'bg-risk-dangerBg border-risk-danger text-[#991B1B] font-semibold border-b-2'
                         : flaggedTone === 'caution'
-                        ? 'bg-risk-cautionBg border-risk-caution text-[#854D0E] font-medium border-b-2'
+                        ? 'bg-risk-cautionBg border-[#945200] text-[#945200] font-medium border-b-2'
                         : flaggedTone === 'safe'
-                        ? 'bg-risk-safeBg border-risk-safe text-emeraldLab-900 font-medium'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-secondary)] opacity-65'
+                        ? 'bg-risk-safeBg border-[#0B7A53] text-[#0B7A53] font-medium'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-secondary)]'
                     )}
                   >
                     {ing.label}
@@ -341,6 +450,7 @@ export function FamilyScrollytelling() {
           {specimen.generations.map((gen) => {
             const isSelected = gen.id === activeGen.id;
             const isDanger = gen.tone === 'danger';
+            const isCaution = gen.tone === 'caution';
 
             return (
               <div
@@ -357,7 +467,11 @@ export function FamilyScrollytelling() {
                   className={cn(
                     'absolute top-0 inset-x-0 h-[3px] transition-opacity duration-150',
                     isSelected ? 'opacity-100' : 'opacity-0',
-                    isDanger ? 'bg-risk-danger' : 'bg-risk-caution'
+                    isDanger
+                      ? 'bg-risk-danger'
+                      : isCaution
+                      ? 'bg-[#945200]'
+                      : 'bg-[#0B7A53]'
                   )}
                 />
 
@@ -387,16 +501,23 @@ export function FamilyScrollytelling() {
                       </p>
                     </button>
 
-                    <span
-                      className={cn(
-                        'shrink-0 px-2.5 py-1 rounded-[3px] border-[1.5px] text-[12px] font-bold whitespace-nowrap',
-                        isDanger
-                          ? 'border-risk-danger bg-risk-dangerBg text-[#991B1B]'
-                          : 'border-risk-caution bg-risk-cautionBg text-[#854D0E]'
-                      )}
-                    >
-                      {gen.verdictLabel}
-                    </span>
+                    <div className="shrink-0 flex flex-col items-end gap-1">
+                      <span
+                        className={cn(
+                          'px-2.5 py-1 rounded-[3px] border-[1.5px] text-[12px] font-bold whitespace-nowrap',
+                          isDanger
+                            ? 'border-risk-danger bg-risk-dangerBg text-[#991B1B]'
+                            : isCaution
+                            ? 'border-[#945200] bg-risk-cautionBg text-[#945200]'
+                            : 'border-[#0B7A53] bg-risk-safeBg text-[#0B7A53]'
+                        )}
+                      >
+                        {gen.verdictLabel}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-num text-[var(--ink-secondary)]">
+                        指数 {gen.riskScore}/100
+                      </span>
+                    </div>
                   </div>
 
                   {/* 核心临床结论 */}
@@ -417,7 +538,11 @@ export function FamilyScrollytelling() {
                     <span
                       className={cn(
                         'font-mono font-semibold tabular-num',
-                        isDanger ? 'text-risk-danger' : 'text-risk-caution'
+                        gen.rulerTone === 'danger'
+                          ? 'text-[#B42318]'
+                          : gen.rulerTone === 'caution'
+                          ? 'text-[#945200]'
+                          : 'text-[#0B7A53]'
                       )}
                     >
                       {gen.rulerReading}
@@ -433,7 +558,11 @@ export function FamilyScrollytelling() {
                     <div
                       className={cn(
                         'h-full w-full rounded-[2px] origin-left transition-transform duration-300 ease-out',
-                        isDanger ? 'bg-risk-danger' : 'bg-risk-caution'
+                        gen.rulerTone === 'danger'
+                          ? 'bg-risk-danger'
+                          : gen.rulerTone === 'caution'
+                          ? 'bg-[#945200]'
+                          : 'bg-[#0B7A53]'
                       )}
                       style={{
                         transform: `scaleX(${Math.min(1, gen.rulerPercent / 133)})`,
@@ -446,7 +575,7 @@ export function FamilyScrollytelling() {
                       竖线 = 100% 上限
                     </span>
                     <Link
-                      href={`/workbench?sample=${specimen.sampleId}`}
+                      href={`/workbench?sample=${specimen.sampleId}&profile=${gen.profileId}`}
                       className="inline-flex items-center gap-1 font-medium text-emeraldLab-700 hover:text-emeraldLab-900 transition-colors duration-150"
                     >
                       <span>工作台实测</span>

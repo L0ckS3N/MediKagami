@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -39,6 +39,11 @@ export function DailyCalorieTrackerCard({
   const todayKey = getLocalDateKey();
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
   const [activeSlotFilter, setActiveSlotFilter] = useState<MealSlot | 'all'>('all');
+  const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setConfirmDeleteLogId(null);
+  }, [profile.id, activeSlotFilter]);
 
   const todayLogs = useMemo(
     () =>
@@ -443,14 +448,38 @@ export function DailyCalorieTrackerCard({
                           )}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void onDeleteLog(log.id)}
-                        aria-label="删除此条饮食打卡"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-[3px] text-[var(--ink-secondary)] hover:bg-risk-dangerBg hover:text-risk-danger transition-colors duration-150"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {confirmDeleteLogId === log.id ? (
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteLogId(null);
+                              void onDeleteLog(log.id);
+                            }}
+                            aria-label={`确认删除 ${log.title}`}
+                            className="inline-flex items-center h-7 px-2 rounded-[3px] bg-risk-danger text-[11px] font-semibold text-white hover:bg-[#B42318] transition-colors duration-150"
+                          >
+                            确认
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteLogId(null)}
+                            aria-label="取消删除打卡"
+                            className="inline-flex items-center h-7 px-1.5 rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)] transition-colors duration-150"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteLogId(log.id)}
+                          aria-label={`删除饮食打卡 ${log.title}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-[3px] text-[var(--ink-secondary)] hover:bg-risk-dangerBg hover:text-risk-danger transition-colors duration-150"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
 

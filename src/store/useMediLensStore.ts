@@ -68,6 +68,7 @@ interface MediLensState {
   aiConfigured: boolean;
   authModalOpen: boolean;
   authModalReason: string;
+  syncNotice: string | null;
 
   // Domain state
   profiles: FamilyProfile[];
@@ -87,6 +88,7 @@ interface MediLensState {
   logout: () => Promise<void>;
   openAuthModal: (reason?: string) => void;
   closeAuthModal: () => void;
+  clearSyncNotice: () => void;
 
   setActiveProfileId: (id: string) => void;
   setActiveMode: (mode: ScanMode) => void;
@@ -94,7 +96,10 @@ interface MediLensState {
   removeProfile: (id: string) => Promise<void>;
   addMedicationToProfile: (profileId: string, med: ActiveMedication) => Promise<void>;
   removeMedicationFromProfile: (profileId: string, medId: string) => Promise<void>;
-  recordHistory: (record: LocalHistoryRecord) => Promise<void>;
+  recordHistory: (
+    record: LocalHistoryRecord,
+    options?: { skipCloudSync?: boolean }
+  ) => Promise<void>;
   syncMealLogs: () => Promise<void>;
   addMealLog: (entry: DailyMealLogEntry) => Promise<void>;
   removeMealLog: (id: string) => Promise<void>;
@@ -104,6 +109,9 @@ interface MediLensState {
 }
 
 let hydratePromise: Promise<void> | null = null;
+
+const CLOUD_SYNC_FAILED_NOTICE =
+  '云端同步暂时失败，更改已保存在本机，请稍后重试或检查登录状态。';
 
 function resolveOwnerId(user: AuthUser | null): string {
   return user?.id || GUEST_OWNER_ID;
@@ -158,6 +166,7 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
   aiConfigured: false,
   authModalOpen: false,
   authModalReason: '',
+  syncNotice: null,
 
   profiles: DEFAULT_FAMILY_PROFILES,
   activeProfileId: DEFAULT_FAMILY_PROFILES[1].id, // 默认聚焦「老人」慢病档案，第一时间展现食药联动能力
@@ -270,6 +279,7 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
             mealLogs: guestBundle.mealLogs,
             reportCache: guestBundle.reportCache,
             chatCache: guestBundle.chatCache,
+            syncNotice: null,
             demoLoginEnabled: data.demoLoginEnabled,
             aiConfigured: data.aiConfigured,
           });
@@ -313,6 +323,7 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
       chatCache: {},
       authModalOpen: false,
       authModalReason: '',
+      syncNotice: null,
     });
 
     if (payload.profiles && payload.profiles.length > 0) {
@@ -379,6 +390,7 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
       mealLogs: guestBundle.mealLogs,
       reportCache: guestBundle.reportCache,
       chatCache: guestBundle.chatCache,
+      syncNotice: null,
     });
   },
 
@@ -386,6 +398,8 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     set({ authModalOpen: true, authModalReason: reason }),
 
   closeAuthModal: () => set({ authModalOpen: false, authModalReason: '' }),
+
+  clearSyncNotice: () => set({ syncNotice: null }),
 
   setActiveProfileId: (id) => set({ activeProfileId: id }),
 
@@ -409,19 +423,24 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(profile),
         });
+        if (resolveOwnerId(get().user) !== ownerId) return;
         if (res.ok) {
           const data = (await res.json()) as { profiles?: FamilyProfile[] };
-          if (
-            data.profiles &&
-            data.profiles.length > 0 &&
-            resolveOwnerId(get().user) === ownerId
-          ) {
+          if (resolveOwnerId(get().user) !== ownerId) return;
+          if (data.profiles && data.profiles.length > 0) {
             void replaceProfilesInDb(ownerId, data.profiles);
-            set({ profiles: data.profiles });
+            set({ profiles: data.profiles, syncNotice: null });
+          } else {
+            set({ syncNotice: null });
           }
+        } else {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
         }
       } catch {
         // 离线时已保存在当前账号专属本地 IndexedDB
+        if (resolveOwnerId(get().user) === ownerId) {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        }
       }
     }
   },
@@ -442,13 +461,11 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
           method: 'DELETE',
           credentials: 'same-origin',
         });
+        if (resolveOwnerId(get().user) !== ownerId) return;
         if (res.ok) {
           const data = (await res.json()) as { profiles?: FamilyProfile[] };
-          if (
-            data.profiles &&
-            data.profiles.length > 0 &&
-            resolveOwnerId(get().user) === ownerId
-          ) {
+          if (resolveOwnerId(get().user) !== ownerId) return;
+          if (data.profiles && data.profiles.length > 0) {
             void replaceProfilesInDb(ownerId, data.profiles);
             const existsActive = data.profiles.some(
               (p) => p.id === get().activeProfileId
@@ -458,11 +475,18 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
               activeProfileId: existsActive
                 ? get().activeProfileId
                 : data.profiles[0].id,
+              syncNotice: null,
             });
+          } else {
+            set({ syncNotice: null });
           }
+        } else {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
         }
       } catch {
-        // ignore
+        if (resolveOwnerId(get().user) === ownerId) {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        }
       }
     }
   },
@@ -487,7 +511,7 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     await get().upsertProfile(updated);
   },
 
-  recordHistory: async (record) => {
+  recordHistory: async (record, options) => {
     const ownerId = resolveOwnerId(get().user);
     await saveHistoryToDb(record, ownerId);
     const next = [record, ...get().history.filter((h) => h.id !== record.id)].slice(
@@ -496,10 +520,10 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
     );
     set({ history: next });
 
-    // 云端仅同步文本摘要，绝不上传 thumbnailDataUrl
-    if (get().user) {
+    // 云端仅同步文本摘要，绝不上传 thumbnailDataUrl；若后端 /api/analyze 已落库则跳过重复写入
+    if (get().user && !options?.skipCloudSync) {
       try {
-        await fetch('/api/history', {
+        const res = await fetch('/api/history', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
@@ -514,8 +538,16 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
             createdAt: record.createdAt,
           }),
         });
+        if (resolveOwnerId(get().user) !== ownerId) return;
+        if (res.ok) {
+          set({ syncNotice: null });
+        } else {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        }
       } catch {
-        // ignore
+        if (resolveOwnerId(get().user) === ownerId) {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        }
       }
     }
   },
@@ -530,11 +562,18 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
         credentials: 'same-origin',
         cache: 'no-store',
       });
-      if (!res.ok) return;
+      if (get().user?.id !== ownerId) return;
+      if (!res.ok) {
+        set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        return;
+      }
       const data = (await res.json()) as { mealLogs?: DailyMealLogEntry[] };
-      if (!data.mealLogs) return;
       // 防止并发退出/切号导致写入错误账号状态
       if (get().user?.id !== ownerId) return;
+      if (!data.mealLogs) {
+        set({ syncNotice: null });
+        return;
+      }
 
       const scopedLocalLogs = await loadMealLogsFromDb(ownerId);
       if (get().user?.id !== ownerId) return;
@@ -556,9 +595,11 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
         }
       }
       merged.sort((a, b) => b.createdAt - a.createdAt);
-      set({ mealLogs: merged.slice(0, 120) });
+      set({ mealLogs: merged.slice(0, 120), syncNotice: null });
     } catch {
-      // ignore offline error
+      if (get().user?.id === ownerId) {
+        set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+      }
     }
   },
 
@@ -572,7 +613,7 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
 
     if (get().user) {
       try {
-        await fetch('/api/meal-logs', {
+        const res = await fetch('/api/meal-logs', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
@@ -597,8 +638,17 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
             createdAt: entry.createdAt,
           }),
         });
+        if (resolveOwnerId(get().user) !== ownerId) return;
+        if (res.ok) {
+          set({ syncNotice: null });
+        } else {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        }
       } catch {
         // 离线时已保存在当前账号专属本地 IndexedDB
+        if (resolveOwnerId(get().user) === ownerId) {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        }
       }
     }
   },
@@ -612,12 +662,20 @@ export const useMediLensStore = create<MediLensState>((set, get) => ({
 
     if (get().user) {
       try {
-        await fetch(`/api/meal-logs/${encodeURIComponent(id)}`, {
+        const res = await fetch(`/api/meal-logs/${encodeURIComponent(id)}`, {
           method: 'DELETE',
           credentials: 'same-origin',
         });
+        if (resolveOwnerId(get().user) !== ownerId) return;
+        if (res.ok) {
+          set({ syncNotice: null });
+        } else {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        }
       } catch {
-        // ignore
+        if (resolveOwnerId(get().user) === ownerId) {
+          set({ syncNotice: CLOUD_SYNC_FAILED_NOTICE });
+        }
       }
     }
   },

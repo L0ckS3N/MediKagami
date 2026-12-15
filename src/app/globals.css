@@ -40,9 +40,9 @@
   --prism-gradient-text-dark: linear-gradient(96deg, #34D399 0%, #6EE7B7 32%, #FBBF24 68%, #FB923C 100%);
   --prism-gradient-cta: linear-gradient(95deg, #34D399 0%, #10B981 26%, #FBBF24 70%, #FB923C 100%);
 
-  --risk-safe: #0E8A5F;
+  --risk-safe: #0B7A53;
   --risk-safe-bg: #E7F7F0;
-  --risk-caution: #C27803;
+  --risk-caution: #945200;
   --risk-caution-bg: #FEF6E4;
   --risk-danger: #D92D20;
   --risk-danger-bg: #FEECEB;

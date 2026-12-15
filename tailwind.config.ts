@@ -37,9 +37,9 @@ const config: Config = {
           700: '#B8530A',
         },
         risk: {
-          safe: '#0E8A5F',
+          safe: '#0B7A53',
           safeBg: '#E7F7F0',
-          caution: '#C27803',
+          caution: '#945200',
           cautionBg: '#FEF6E4',
           danger: '#D92D20',
           dangerBg: '#FEECEB',

@@ -4,7 +4,6 @@ import { MotionProvider } from '@/components/providers/MotionProvider';
 import './globals.css';
 
 const notoSansSc = Noto_Sans_SC({
-  weight: ['400', '500', '700'],
   display: 'swap',
   preload: false,
   variable: '--font-noto-sans',
@@ -18,7 +17,6 @@ const notoSansSc = Noto_Sans_SC({
 });
 
 const notoSerifSc = Noto_Serif_SC({
-  weight: ['500', '700'],
   display: 'swap',
   preload: false,
   variable: '--font-noto-serif',
@@ -33,7 +31,6 @@ const notoSerifSc = Noto_Serif_SC({
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400', '500', '600'],
   display: 'swap',
   variable: '--font-jetbrains-mono',
   fallback: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],

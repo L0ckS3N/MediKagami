@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyRound,
   Loader2,
@@ -8,6 +8,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
 import { useMediLensStore } from '@/store/useMediLensStore';
 import { cn } from '@/lib/utils';
 
@@ -30,15 +31,47 @@ export function AuthModal() {
   const [submitting, setSubmitting] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const closeRef = useRef(closeAuthModal);
+  closeRef.current = closeAuthModal;
+  const handleTrapClose = useCallback(() => {
+    closeRef.current();
+  }, []);
+
+  useDialogFocusTrap({
+    open: authModalOpen,
+    containerRef: dialogRef,
+    onClose: handleTrapClose,
+  });
+
   useEffect(() => {
     if (!authModalOpen) return;
     setError('');
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeAuthModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authModalOpen, closeAuthModal]);
+  }, [authModalOpen]);
+
+  const handleTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number
+  ) => {
+    const tabs: Array<'login' | 'register'> = ['login', 'register'];
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % tabs.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = tabs.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      setTab(tabs[nextIdx]);
+      setError('');
+      tabRefs.current[nextIdx]?.focus();
+    }
+  };
 
   if (!authModalOpen) return null;
 
@@ -111,6 +144,8 @@ export function AuthModal() {
       className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0B1210]/60 backdrop-blur-[2px] p-4"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className="overlay-scroll w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-specimen"
       >
@@ -176,9 +211,14 @@ export function AuthModal() {
             className="grid grid-cols-2 border border-[var(--border-hairline)] rounded-[4px] bg-[var(--bg-canvas)] divide-x divide-[var(--border-hairline)]"
           >
             <button
+              ref={(el) => {
+                tabRefs.current[0] = el;
+              }}
               type="button"
               role="tab"
               aria-selected={tab === 'login'}
+              tabIndex={tab === 'login' ? 0 : -1}
+              onKeyDown={(e) => handleTabKeyDown(e, 0)}
               onClick={() => {
                 setTab('login');
                 setError('');
@@ -194,9 +234,14 @@ export function AuthModal() {
               <span>账号登录</span>
             </button>
             <button
+              ref={(el) => {
+                tabRefs.current[1] = el;
+              }}
               type="button"
               role="tab"
               aria-selected={tab === 'register'}
+              tabIndex={tab === 'register' ? 0 : -1}
+              onKeyDown={(e) => handleTabKeyDown(e, 1)}
               onClick={() => {
                 setTab('register');
                 setError('');

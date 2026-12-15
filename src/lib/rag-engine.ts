@@ -79,6 +79,23 @@ export function tokenizeZhEn(input: string): string[] {
   return tokens;
 }
 
+const COLD_START_CATEGORY_ORDER: readonly RagCorpusCategory[] = [
+  'drug_conflict',
+  'food_drug',
+  'nutrition_guideline',
+  'additive',
+  'otc_catalog',
+];
+
+const RISK_PRIORITY: Record<RiskLevel, number> = {
+  FATAL: 4,
+  HIGH: 3,
+  CAUTION: 2,
+  SAFE: 1,
+};
+
+const MAX_COLD_START_CANDIDATES = 96;
+
 class HybridRagEngine {
   private readonly docs: RagDocument[];
   private readonly docTermFreqs: Array<Map<string, number>>;
@@ -369,6 +386,84 @@ class HybridRagEngine {
   }
 
   /**
+   * 语义向量重排/冷启动候选池构造：
+   * - 词法命中充足（>= topK）时，直接对高相关词法候选做向量重排；
+   * - 词法冷启动（0 命中或命中不足）时，按类别分层轮询抽样（优先 FATAL/HIGH 与 2024 新国标），
+   *   避免盲目截断前 48 条导致药品冲突、食药交互与营养指南在纯语义检索中不可达。
+   */
+  private selectSemanticCandidates(
+    lexicalHits: RagHit[],
+    allowedCategories: Set<RagCorpusCategory> | null,
+    topK: number,
+    maxCandidates = MAX_COLD_START_CANDIDATES
+  ): RagDocument[] {
+    if (lexicalHits.length >= topK) {
+      return lexicalHits.map((h) => h.doc);
+    }
+
+    const selected: RagDocument[] = [];
+    const seen = new Set<string>();
+
+    for (const hit of lexicalHits) {
+      if (selected.length >= maxCandidates) break;
+      if (!seen.has(hit.doc.id)) {
+        seen.add(hit.doc.id);
+        selected.push(hit.doc);
+      }
+    }
+
+    const buckets = new Map<RagCorpusCategory, RagDocument[]>();
+    for (const cat of COLD_START_CATEGORY_ORDER) {
+      if (!allowedCategories || allowedCategories.has(cat)) {
+        buckets.set(cat, []);
+      }
+    }
+
+    for (const doc of this.docs) {
+      if (seen.has(doc.id)) continue;
+      if (allowedCategories && !allowedCategories.has(doc.category)) continue;
+      const bucket = buckets.get(doc.category);
+      if (bucket) {
+        bucket.push(doc);
+      }
+    }
+
+    const sortedBuckets: RagDocument[][] = [];
+    for (const cat of COLD_START_CATEGORY_ORDER) {
+      const bucket = buckets.get(cat);
+      if (!bucket || bucket.length === 0) continue;
+      bucket.sort((a, b) => {
+        const riskDiff = RISK_PRIORITY[b.riskLevel] - RISK_PRIORITY[a.riskLevel];
+        if (riskDiff !== 0) return riskDiff;
+        return Number(Boolean(b.newStandard2024)) - Number(Boolean(a.newStandard2024));
+      });
+      sortedBuckets.push(bucket);
+    }
+
+    const cursors = sortedBuckets.map(() => 0);
+    while (selected.length < maxCandidates) {
+      let progressed = false;
+      for (let i = 0; i < sortedBuckets.length; i++) {
+        if (selected.length >= maxCandidates) break;
+        const idx = cursors[i];
+        const bucket = sortedBuckets[i];
+        if (idx < bucket.length) {
+          const doc = bucket[idx];
+          cursors[i] = idx + 1;
+          if (!seen.has(doc.id)) {
+            seen.add(doc.id);
+            selected.push(doc);
+          }
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+
+    return selected;
+  }
+
+  /**
    * 异步三路混合检索（精确别名通道 + 中文 2-gram BM25 + 可选语义向量余弦相似度 RRF 融合）
    * 若语义向量超时或异常，自动在 timeoutMs 内无感降级为纯精确+BM25 检索，永不阻塞主流程。
    */
@@ -407,29 +502,35 @@ class HybridRagEngine {
     const allowedCategories = options?.categories
       ? new Set(options.categories)
       : null;
-    const candidateDocs =
-      lexicalRes.hits.length >= topK
-        ? lexicalRes.hits.map((h) => h.doc)
-        : this.docs
-            .filter((d) => !allowedCategories || allowedCategories.has(d.category))
-            .slice(0, 48);
+    const candidateDocs = this.selectSemanticCandidates(
+      lexicalRes.hits,
+      allowedCategories,
+      topK
+    );
 
+    const scorer = options.vectorScorer;
     let vectorScores: Map<string, number> | null = null;
     let vectorTimedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     try {
       const timeoutPromise = new Promise<null>((resolve) => {
-        setTimeout(() => {
+        timer = setTimeout(() => {
           vectorTimedOut = true;
           resolve(null);
         }, timeoutMs);
       });
-      vectorScores = await Promise.race([
-        options.vectorScorer(lexicalRes.normalizedQuery || query, candidateDocs),
-        timeoutPromise,
-      ]);
+      const scorerPromise = Promise.resolve()
+        .then(() => scorer(lexicalRes.normalizedQuery || query, candidateDocs))
+        .catch(() => null);
+
+      vectorScores = await Promise.race([scorerPromise, timeoutPromise]);
     } catch {
       vectorScores = null;
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     }
 
     if (!vectorScores || vectorScores.size === 0) {

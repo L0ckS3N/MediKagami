@@ -19,7 +19,8 @@ import {
 } from '@/lib/deterministic-engine';
 import { getLocalDateKey, suggestMealSlotByHour } from '@/lib/meal-engine';
 import { getHybridRagEngine } from '@/lib/rag-engine';
-import { buildMedicationIcs } from '@/lib/utils';
+import { consumeSseResponse } from '@/lib/sse-client';
+import { buildMedicationIcs, getRiskMeta } from '@/lib/utils';
 import {
   applyDeterministicSafetyLock,
   planAutonomousMcpTools,
@@ -809,5 +810,48 @@ describe('安全网关、jsonrepair 容错、自主规划 Agent、混合 RAG 与
     // 22/25 = 88% -> 统一阈值下单项与总评均为 CAUTION（>=45%, <100%）
     expect(nrvMid.metrics.find((m) => m.label === '游离糖')?.status).toBe('CAUTION');
     expect(nrvMid.highestRisk).toBe('CAUTION');
+  });
+
+  it('Batch 3 (P2-13/14) 回归：SSE 兼容 CRLF 与尾帧冲刷、WCAG 风险色标达标、冷启动混合 RAG 覆盖多类目语料', async () => {
+    // 1. SSE 客户端兼容 \r\n\r\n、多行 data 且在无尾部空行时冲刷最后一帧
+    const ssePayload =
+      'event: step\r\ndata: {"id":"s1"}\r\n\r\nevent: final\r\ndata: {"ok":true,\r\ndata: "done":1}';
+    const fakeResponse = new Response(
+      new ReadableStream({
+        start(controller) {
+          const enc = new TextEncoder();
+          controller.enqueue(enc.encode(ssePayload.slice(0, 20)));
+          controller.enqueue(enc.encode(ssePayload.slice(20)));
+          controller.close();
+        },
+      })
+    );
+    const received: Array<{ event: string; data: unknown }> = [];
+    await consumeSseResponse(fakeResponse, ({ event, data }) => {
+      received.push({ event, data });
+    });
+    expect(received).toHaveLength(2);
+    expect(received[0]).toEqual({ event: 'step', data: { id: 's1' } });
+    expect(received[1]).toEqual({ event: 'final', data: { ok: true, done: 1 } });
+
+    // 2. WCAG 2.2 达标风险色标（SAFE #0B7A53, CAUTION #945200）
+    expect(getRiskMeta('SAFE').solidBg).toContain('#0B7A53');
+    expect(getRiskMeta('CAUTION').solidBg).toContain('#945200');
+    expect(getRiskMeta('CAUTION').colorText).toContain('#945200');
+
+    // 3. 混合 RAG 冷启动分层采样：词法零命中时向量候选池仍覆盖非添加剂类目（如多药/食药/指南）
+    const rag = getHybridRagEngine();
+    const seenCategories = new Set<string>();
+    await rag.searchHybridAsync('xyz_unmatched_cold_start_query', {
+      topK: 3,
+      vectorScorer: async (_q, docs) => {
+        for (const d of docs) seenCategories.add(d.category);
+        return new Map();
+      },
+      timeoutMs: 500,
+    });
+    expect(seenCategories.has('drug_conflict')).toBe(true);
+    expect(seenCategories.has('food_drug')).toBe(true);
+    expect(seenCategories.has('nutrition_guideline')).toBe(true);
   });
 });

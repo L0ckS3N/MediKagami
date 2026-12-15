@@ -102,12 +102,12 @@ export function VerdictHeroCard({
         initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25, ease: 'easeOut' }}
-        className="rounded-[4px] bg-[var(--bg-surface)] border border-risk-caution overflow-hidden"
+        className="rounded-[4px] bg-[var(--bg-surface)] border border-[#945200] overflow-hidden"
       >
-        <div className="h-[3px] w-full bg-risk-caution" />
+        <div className="h-[3px] w-full bg-[#945200]" />
         <div className="p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-risk-caution bg-risk-cautionBg text-[12px] font-bold text-[#854D0E]">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-[#945200] bg-risk-cautionBg text-[12px] font-bold text-[#945200]">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               <span>图像质量门控拒答</span>
             </span>
@@ -131,7 +131,7 @@ export function VerdictHeroCard({
             <ul className="space-y-1.5 text-[13px] text-[var(--ink-secondary)] leading-[1.55]">
               {result.qualityRejection.retakeTips.map((tip) => (
                 <li key={tip} className="flex items-start gap-2">
-                  <span className="text-risk-caution font-bold shrink-0">—</span>
+                  <span className="text-[#945200] font-bold shrink-0">—</span>
                   <span>{tip}</span>
                 </li>
               ))}
@@ -182,8 +182,18 @@ export function VerdictHeroCard({
   const topBarColor = isDanger
     ? 'bg-risk-danger'
     : result.overallRisk === 'CAUTION'
-    ? 'bg-risk-caution'
-    : 'bg-risk-safe';
+    ? 'bg-[#945200]'
+    : 'bg-[#0B7A53]';
+  const verdictBadgeBg = isDanger
+    ? meta.solidBg
+    : result.overallRisk === 'CAUTION'
+    ? 'bg-[#945200]'
+    : 'bg-[#0B7A53]';
+  const scoreTextColor = isDanger
+    ? meta.colorText
+    : result.overallRisk === 'CAUTION'
+    ? 'text-[#945200]'
+    : 'text-[#0B7A53]';
 
   return (
     <motion.article
@@ -203,7 +213,7 @@ export function VerdictHeroCard({
             <span
               className={cn(
                 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[12px] font-bold text-white',
-                meta.solidBg
+                verdictBadgeBg
               )}
             >
               {isDanger ? (
@@ -249,7 +259,7 @@ export function VerdictHeroCard({
               <span
                 className={cn(
                   'text-[42px] sm:text-[48px] font-semibold leading-none tracking-[-0.03em]',
-                  meta.colorText
+                  scoreTextColor
                 )}
               >
                 {result.riskScore}

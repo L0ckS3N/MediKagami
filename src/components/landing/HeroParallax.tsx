@@ -4,17 +4,25 @@ import React, { useCallback, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, MoveHorizontal } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
+import { PRESET_SAMPLES } from '@/data/preset-samples';
+import { runDeterministicAnalysis } from '@/lib/deterministic-engine';
+import { cn, getRiskMeta } from '@/lib/utils';
+import type { RiskLevel } from '@/types/medilens';
+
+type HeroTone = 'danger' | 'caution' | 'safe';
 
 interface HeroLensProfile {
   id: 'grandpa' | 'self' | 'baby';
+  profileId: string;
   code: string;
   label: string;
   ageTag: string;
   context: string;
   defaultSplit: number;
+  overallRisk: RiskLevel;
   verdict: string;
-  tone: 'danger' | 'caution';
+  tone: HeroTone;
   score: number;
   sugarReading: string;
   sugarPercent: string;
@@ -23,59 +31,106 @@ interface HeroLensProfile {
   standardRef: string;
 }
 
-const HERO_LENSES: HeroLensProfile[] = [
+const HERO_SAMPLE =
+  PRESET_SAMPLES.find((s) => s.id === 'sample-grapefruit-soda') ??
+  PRESET_SAMPLES[0];
+
+const HERO_LENS_CONFIGS: Array<{
+  id: HeroLensProfile['id'];
+  profileId: string;
+  code: string;
+  context: string;
+  defaultSplit: number;
+}> = [
   {
     id: 'grandpa',
+    profileId: 'profile-grandpa',
     code: '01',
-    label: '老人',
-    ageTag: '68 岁',
     context: '高血压 · 在服降压药氨氯地平',
     defaultSplit: 36,
-    verdict: '严禁同服',
-    tone: 'danger',
-    score: 14,
-    sugarReading: '39.2g / 12g',
-    sugarPercent: '327%',
-    primaryFinding: '西柚呋喃香豆素 ✕ 氨氯地平',
-    mechanism:
-      '抑制肠道 CYP3A4 代谢酶，导致降压药血药浓度异常升高，极易诱发突发低血压与跌倒。',
-    standardRef: '食药交互硬锁',
   },
   {
     id: 'self',
+    profileId: 'profile-self',
     code: '02',
-    label: '青年',
-    ageTag: '22 岁',
     context: '控糖减脂 · 无在服药',
     defaultSplit: 44,
-    verdict: '建议减量',
-    tone: 'caution',
-    score: 54,
-    sugarReading: '39.2g / 25g',
-    sugarPercent: '157%',
-    primaryFinding: '果葡糖浆与安赛蜜叠加',
-    mechanism:
-      '单瓶 480mL 游离糖已达成人每日控糖上限的 1.57 倍，无药物冲突，建议改选无糖气泡水。',
-    standardRef: '膳食控糖参考',
   },
   {
     id: 'baby',
+    profileId: 'profile-baby',
     code: '03',
-    label: '儿童',
-    ageTag: '5 岁',
-    context: '儿童限糖 / 防腐剂敏感',
+    context: '儿童限糖 · 防腐剂与甜味剂敏感',
     defaultSplit: 40,
-    verdict: '不建议饮用',
-    tone: 'danger',
-    score: 32,
-    sugarReading: '39.2g / 15g',
-    sugarPercent: '261%',
-    primaryFinding: '高游离糖 + 苯甲酸钠 + 代糖',
-    mechanism:
-      '超出学龄前儿童全日糖限 2.6 倍，且同时含有防腐剂苯甲酸钠与人工甜味剂乙酰磺胺酸钾。',
-    standardRef: '儿童膳食规范',
   },
 ];
+
+function mapRiskToTone(level: RiskLevel): HeroTone {
+  if (level === 'FATAL' || level === 'HIGH') return 'danger';
+  if (level === 'CAUTION') return 'caution';
+  return 'safe';
+}
+
+const HERO_LENSES: HeroLensProfile[] = HERO_LENS_CONFIGS.map((cfg) => {
+  const profile =
+    DEFAULT_FAMILY_PROFILES.find((p) => p.id === cfg.profileId) ??
+    DEFAULT_FAMILY_PROFILES[0];
+  const analysis = runDeterministicAnalysis({
+    mode: HERO_SAMPLE.mode,
+    itemTitle: HERO_SAMPLE.title,
+    itemSubtitle: HERO_SAMPLE.subtitle,
+    extractedItems: HERO_SAMPLE.extractedItems,
+    drugItems: HERO_SAMPLE.drugItems,
+    nutrition: HERO_SAMPLE.nutrition,
+    mealAnalysis: HERO_SAMPLE.mealAnalysis,
+    profile,
+  });
+
+  const sugarMetric = analysis.nrvMetrics?.find((m) => m.label === '游离糖');
+  const riskMeta = getRiskMeta(analysis.overallRisk);
+  const highAdditives = analysis.ingredients
+    .filter((i) => i.riskLevel === 'HIGH' && i.category === 'additive')
+    .map((i) => i.normalizedName);
+
+  const primaryFinding =
+    analysis.conflicts.length > 0
+      ? analysis.conflicts[0].headline.replace(/^【[^】]+】/, '')
+      : analysis.verdictTitle;
+
+  const mechanism =
+    analysis.conflicts.length > 0
+      ? analysis.conflicts[0].mechanism
+      : highAdditives.length > 0 && profile.id === 'profile-baby'
+      ? `${analysis.verdictSummary}同时检出儿童高敏配料：${highAdditives.join('、')}。`
+      : analysis.verdictSummary;
+
+  const standardRef = analysis.deterministicOverrideApplied
+    ? '食药交互硬锁'
+    : profile.id === 'profile-baby'
+    ? '儿童膳食规范'
+    : '膳食控糖红线';
+
+  return {
+    id: cfg.id,
+    profileId: profile.id,
+    code: cfg.code,
+    label: profile.name,
+    ageTag: `${profile.age} 岁`,
+    context: cfg.context,
+    defaultSplit: cfg.defaultSplit,
+    overallRisk: analysis.overallRisk,
+    verdict: riskMeta.label,
+    tone: mapRiskToTone(analysis.overallRisk),
+    score: analysis.riskScore,
+    sugarReading: sugarMetric
+      ? `${sugarMetric.value}${sugarMetric.unit} / ${sugarMetric.limit}${sugarMetric.unit}`
+      : '—',
+    sugarPercent: sugarMetric ? `${sugarMetric.percent}%` : '—',
+    primaryFinding,
+    mechanism,
+    standardRef,
+  };
+});
 
 export function HeroParallax() {
   const prefersReducedMotion = useReducedMotion();
@@ -86,6 +141,7 @@ export function HeroParallax() {
 
   const lens = HERO_LENSES[activeLensIdx];
   const isDanger = lens.tone === 'danger';
+  const isCaution = lens.tone === 'caution';
 
   const updateSplitFromClientX = useCallback((clientX: number) => {
     const el = stageRef.current;
@@ -140,7 +196,7 @@ export function HeroParallax() {
       <div
         className={cn(
           'h-[3px] w-full',
-          isDanger ? 'bg-[#D92D20]' : 'bg-[#C27803]'
+          isDanger ? 'bg-[#D92D20]' : isCaution ? 'bg-[#F59E0B]' : 'bg-[#10B981]'
         )}
       />
       <div className="p-4 space-y-3">
@@ -158,7 +214,9 @@ export function HeroParallax() {
               'shrink-0 px-2 py-0.5 rounded-[3px] border text-[12px] font-bold',
               isDanger
                 ? 'border-[#D92D20] bg-[#D92D20]/20 text-[#FEECEB]'
-                : 'border-[#C27803] bg-[#C27803]/20 text-[#FEF6E4]'
+                : isCaution
+                ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FEF6E4]'
+                : 'border-[#10B981] bg-[#10B981]/20 text-[#ECFDF5]'
             )}
           >
             {lens.verdict}
@@ -166,7 +224,7 @@ export function HeroParallax() {
         </div>
 
         <div className="border-t border-[#F6F5F0]/14 pt-2.5 space-y-1.5">
-          <p className="font-serif text-[16px] font-bold text-[#F6F5F0] leading-[1.3]">
+          <p className="font-serif text-[15px] font-bold text-[#F6F5F0] leading-[1.35]">
             {lens.primaryFinding}
           </p>
           <p className="text-[12.5px] leading-[1.55] text-[#F6F5F0]/82 prose-pretty">
@@ -180,7 +238,11 @@ export function HeroParallax() {
             <p
               className={cn(
                 'mt-0.5 font-mono text-[16px] font-semibold tabular-num',
-                isDanger ? 'text-[#FDA29B]' : 'text-[#FCD34D]'
+                isDanger
+                  ? 'text-[#FDA29B]'
+                  : isCaution
+                  ? 'text-[#FCD34D]'
+                  : 'text-[#34D399]'
               )}
             >
               {lens.sugarPercent}
@@ -194,7 +256,7 @@ export function HeroParallax() {
             <p className="text-[11px] text-[#F6F5F0]/68">综合安全指数</p>
             <p className="mt-0.5 font-mono text-[16px] font-semibold tabular-num text-[#F6F5F0]">
               {lens.score}
-              <span className="text-[11px] text-[#F6F5F0]/55 ml-0.5">/100</span>
+              <span className="text-[11px] text-[#F6F5F0]/70 ml-0.5">/100</span>
             </p>
             <p className="text-[11px] text-emeraldLab-500">
               {lens.standardRef}
@@ -256,7 +318,7 @@ export function HeroParallax() {
               </Link>
 
               <Link
-                href="/workbench?sample=sample-grapefruit-soda"
+                href={`/workbench?sample=${HERO_SAMPLE.id}&profile=${lens.profileId}`}
                 className="text-[14px] font-medium text-[var(--ink-primary)] underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-emeraldLab-600 hover:text-emeraldLab-700 transition-colors duration-150"
               >
                 打开本例完整报告
@@ -347,10 +409,10 @@ export function HeroParallax() {
               {/* 顶部精密游标标尺栏 */}
               <div className="flex items-center justify-between gap-3 px-4 h-9 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[12px]">
                 <span className="font-medium text-[var(--ink-primary)] truncate">
-                  鲜榨红西柚气泡饮
+                  {HERO_SAMPLE.title}
                 </span>
                 <div className="flex items-center gap-3 shrink-0 font-mono text-[11px] tabular-num text-[var(--ink-secondary)]">
-                  <span>480 mL</span>
+                  <span>{HERO_SAMPLE.packagingMeta.netWeight}</span>
                   <span aria-hidden="true" className="h-3 w-px bg-[var(--border-hairline)]" />
                   <span>拖动明镜切面</span>
                 </div>
@@ -420,16 +482,27 @@ export function HeroParallax() {
                         'px-2 py-0.5 rounded-[3px] border text-[11px] font-bold',
                         isDanger
                           ? 'border-[#D92D20] bg-[#D92D20]/25 text-[#FEECEB]'
-                          : 'border-[#C27803] bg-[#C27803]/25 text-[#FEF6E4]'
+                          : isCaution
+                          ? 'border-[#F59E0B] bg-[#F59E0B]/25 text-[#FEF6E4]'
+                          : 'border-[#10B981] bg-[#10B981]/25 text-[#ECFDF5]'
                       )}
                     >
                       {lens.verdict}
                     </span>
                     <span className="mt-2 font-mono text-[22px] font-semibold tabular-num leading-none text-[#F6F5F0]">
                       {lens.score}
-                      <span className="text-[11px] text-[#F6F5F0]/60">/100</span>
+                      <span className="text-[11px] text-[#F6F5F0]/70">/100</span>
                     </span>
-                    <span className="mt-1 font-mono text-[11px] tabular-num text-[#FDA29B]">
+                    <span
+                      className={cn(
+                        'mt-1 font-mono text-[11px] tabular-num',
+                        isDanger
+                          ? 'text-[#FDA29B]'
+                          : isCaution
+                          ? 'text-[#FCD34D]'
+                          : 'text-[#34D399]'
+                      )}
+                    >
                       糖 {lens.sugarPercent}
                     </span>
                   </div>

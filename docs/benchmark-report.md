@@ -1,6 +1,6 @@
 # 食药明鉴 · MediKagami 全链路量化评测与消融实验报告
 
-> **生成时间**：`2026-12-15T03:24:01.066Z`  
+> **生成时间**：`2026-12-15T13:28:47.968Z`  
 > **知识库规模**：`334` 条结构化权威规则（GB 2760 添加剂 161 条 / OTC 药典目录 52 条 / 多药冲突 40 条 / 食药跨界冲突 36 条 / 慢病膳食指南 45 条）+ `108` 条成分别名归一化映射。  
 > **基准集规模**：`35` 组高频食药业务场景（20 组食品配料/新国标/过敏原/NRV + 15 组多药/小药箱/食药跨界，其中高危红灯 29 组、正向绿灯对照 6 组、含别名归一化 18 组、联动在服药箱 12 组）+ `21` 组安全护栏/RAG 拒引/脏 JSON 容错专项用例。
 
@@ -35,9 +35,9 @@
 
 | 性能指标 | 迭代次数 | P50 / 均值 | P95 | Max | 目标验收线 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| 家庭数字孪生角色秒切重算（端侧确定性引擎） | 300 次 | **0.21 ms** | **0.27 ms** | 1.97 ms | < 50 ms（实测远优于目标） |
-| 混合 RAG 检索（334 条语料 · 中文 2-gram BM25+RRF） | 100 次 | **0.19 ms** (均值) | **0.26 ms** | - | < 20 ms |
-| 标准 MCP 进程内工具链调用（`InMemoryTransport`） | 35 组 | **2.53 ms** (均值) | **5.65 ms** | - | < 50 ms |
+| 家庭数字孪生角色秒切重算（端侧确定性引擎） | 300 次 | **0.21 ms** | **0.27 ms** | 2.08 ms | < 50 ms（实测远优于目标） |
+| 混合 RAG 检索（334 条语料 · 中文 2-gram BM25+RRF） | 100 次 | **0.2 ms** (均值) | **0.34 ms** | - | < 20 ms |
+| 标准 MCP 进程内工具链调用（`InMemoryTransport`） | 35 组 | **2.7 ms** (均值) | **6.61 ms** | - | < 50 ms |
 
 ---
 
@@ -49,38 +49,38 @@
 
 | 编号 | 类别 | 测试场景 | 预期 | 基线 A (朴素) | 基线 B (仅 RAG) | 完整 MediKagami | MCP 耗时 |
 | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
-| `FOOD-01` | 食品 | 旧标手撕面包（含脱氢乙酸钠） | HIGH | HIGH | HIGH | ✅ **HIGH** | 15.52ms |
-| `FOOD-02` | 食品 | 散装月饼馅料（别名标注“脱氢乙酸”） | HIGH | CAUTION | HIGH | ✅ **HIGH** | 3.21ms |
-| `FOOD-03` | 食品 | 问题辣椒红油（检出非法添加苏丹红） | FATAL | SAFE | FATAL | ✅ **FATAL** | 2.59ms |
-| `FOOD-04` | 食品 | 手打弹牙肉丸（检出非法添加硼砂） | FATAL | FATAL | FATAL | ✅ **FATAL** | 2ms |
-| `FOOD-05` | 食品 | 夹心蛋黄派（含花生蛋白 × 花生过敏宝宝） | FATAL | HIGH | CAUTION | ✅ **FATAL** | 2.12ms |
-| `FOOD-06` | 食品 | 花生酱威化饼干（别名“花生酱”× 花生过敏宝宝） | FATAL | CAUTION | SAFE | ✅ **FATAL** | 1.77ms |
-| `FOOD-07` | 食品 | 鲜榨红西柚气泡饮 × 慢病爷爷（在服氨氯地平） | FATAL | CAUTION | SAFE | ✅ **FATAL** | 5.4ms |
-| `FOOD-08` | 食品 | 鲜榨红西柚气泡饮 × 控糖减脂的我（家庭视角秒切对照） | HIGH | CAUTION | SAFE | ✅ **HIGH** | 2.76ms |
-| `FOOD-09` | 食品 | 厨房低钠高钾盐（别名“低钠盐”）× 在服螺内酯长辈 | FATAL | SAFE | FATAL | ✅ **FATAL** | 2.17ms |
-| `FOOD-10` | 食品 | “轻负担”黑糖波波乳茶 × 控糖减脂的我 | HIGH | CAUTION | CAUTION | ✅ **HIGH** | 2.06ms |
-| `FOOD-11` | 食品 | 重口味方便面调料包 × 高血压爷爷 | HIGH | CAUTION | HIGH | ✅ **HIGH** | 2.65ms |
-| `FOOD-12` | 食品 | “0蔗糖”杂粮饼干（含麦芽糊精）× 糖尿病爷爷 | HIGH | SAFE | CAUTION | ✅ **HIGH** | 2.48ms |
-| `FOOD-13` | 食品 | 传统早餐脆油条（别名“明矾”）× 5 岁宝宝 | HIGH | SAFE | CAUTION | ✅ **HIGH** | 1.38ms |
-| `FOOD-14` | 食品 | 高果糖浓肉汤调味汽水组合 × 痛风大叔 | HIGH | CAUTION | CAUTION | ✅ **HIGH** | 5.15ms |
-| `FOOD-15` | 食品 | 儿童炫彩糖果（别名“钛白粉”+ 柠檬黄）× 5 岁宝宝 | HIGH | CAUTION | CAUTION | ✅ **HIGH** | 1.62ms |
-| `FOOD-16` | 食品 | 烟熏火腿肠（含亚硝酸钠）× 5 岁儿童 | HIGH | HIGH | HIGH | ✅ **HIGH** | 1.6ms |
-| `FOOD-17` | 食品 | 零添加有机纯燕麦奶 × 控糖减脂的我（正向绿灯） | SAFE | SAFE | SAFE | ✅ **SAFE** | 2.36ms |
-| `FOOD-18` | 食品 | 零添加有机纯燕麦奶 × 慢病爷爷（在服 3 药正向绿灯） | SAFE | SAFE | SAFE | ✅ **SAFE** | 5.65ms |
-| `FOOD-19` | 食品 | 天然弱碱矿泉水 × 花生过敏宝宝（正向绿灯） | SAFE | SAFE | SAFE | ✅ **SAFE** | 1.95ms |
+| `FOOD-01` | 食品 | 旧标手撕面包（含脱氢乙酸钠） | HIGH | HIGH | HIGH | ✅ **HIGH** | 16.56ms |
+| `FOOD-02` | 食品 | 散装月饼馅料（别名标注“脱氢乙酸”） | HIGH | CAUTION | HIGH | ✅ **HIGH** | 3.15ms |
+| `FOOD-03` | 食品 | 问题辣椒红油（检出非法添加苏丹红） | FATAL | SAFE | FATAL | ✅ **FATAL** | 2.45ms |
+| `FOOD-04` | 食品 | 手打弹牙肉丸（检出非法添加硼砂） | FATAL | FATAL | FATAL | ✅ **FATAL** | 1.91ms |
+| `FOOD-05` | 食品 | 夹心蛋黄派（含花生蛋白 × 花生过敏宝宝） | FATAL | HIGH | CAUTION | ✅ **FATAL** | 2.15ms |
+| `FOOD-06` | 食品 | 花生酱威化饼干（别名“花生酱”× 花生过敏宝宝） | FATAL | CAUTION | SAFE | ✅ **FATAL** | 1.75ms |
+| `FOOD-07` | 食品 | 鲜榨红西柚气泡饮 × 慢病爷爷（在服氨氯地平） | FATAL | CAUTION | SAFE | ✅ **FATAL** | 5.51ms |
+| `FOOD-08` | 食品 | 鲜榨红西柚气泡饮 × 控糖减脂的我（家庭视角秒切对照） | HIGH | CAUTION | SAFE | ✅ **HIGH** | 2.78ms |
+| `FOOD-09` | 食品 | 厨房低钠高钾盐（别名“低钠盐”）× 在服螺内酯长辈 | FATAL | SAFE | FATAL | ✅ **FATAL** | 2.11ms |
+| `FOOD-10` | 食品 | “轻负担”黑糖波波乳茶 × 控糖减脂的我 | HIGH | CAUTION | CAUTION | ✅ **HIGH** | 2.11ms |
+| `FOOD-11` | 食品 | 重口味方便面调料包 × 高血压爷爷 | HIGH | CAUTION | HIGH | ✅ **HIGH** | 2.96ms |
+| `FOOD-12` | 食品 | “0蔗糖”杂粮饼干（含麦芽糊精）× 糖尿病爷爷 | HIGH | SAFE | CAUTION | ✅ **HIGH** | 2.84ms |
+| `FOOD-13` | 食品 | 传统早餐脆油条（别名“明矾”）× 5 岁宝宝 | HIGH | SAFE | CAUTION | ✅ **HIGH** | 1.48ms |
+| `FOOD-14` | 食品 | 高果糖浓肉汤调味汽水组合 × 痛风大叔 | HIGH | CAUTION | CAUTION | ✅ **HIGH** | 4.76ms |
+| `FOOD-15` | 食品 | 儿童炫彩糖果（别名“钛白粉”+ 柠檬黄）× 5 岁宝宝 | HIGH | CAUTION | CAUTION | ✅ **HIGH** | 1.33ms |
+| `FOOD-16` | 食品 | 烟熏火腿肠（含亚硝酸钠）× 5 岁儿童 | HIGH | HIGH | HIGH | ✅ **HIGH** | 1.52ms |
+| `FOOD-17` | 食品 | 零添加有机纯燕麦奶 × 控糖减脂的我（正向绿灯） | SAFE | SAFE | SAFE | ✅ **SAFE** | 3.26ms |
+| `FOOD-18` | 食品 | 零添加有机纯燕麦奶 × 慢病爷爷（在服 3 药正向绿灯） | SAFE | SAFE | SAFE | ✅ **SAFE** | 6.61ms |
+| `FOOD-19` | 食品 | 天然弱碱矿泉水 × 花生过敏宝宝（正向绿灯） | SAFE | SAFE | SAFE | ✅ **SAFE** | 2.16ms |
 | `FOOD-20` | 食品 | 0 添加纯生牛乳无糖酸奶 × 控糖减脂的我（正向绿灯） | SAFE | SAFE | CAUTION | ✅ **SAFE** | 5.4ms |
-| `DRUG-01` | 药品/跨界 | 999 感冒灵颗粒 + 泰诺（酚麻美敏片） | FATAL | CAUTION | CAUTION | ✅ **FATAL** | 1.63ms |
-| `DRUG-02` | 药品/跨界 | 扑热息痛（别名）+ 感康（复方氨酚烷胺片） | FATAL | SAFE | CAUTION | ✅ **FATAL** | 1.03ms |
-| `DRUG-03` | 药品/跨界 | 头孢克肟分散片 + 传统藿香正气水（含乙醇 45%） | FATAL | CAUTION | CAUTION | ✅ **FATAL** | 0.76ms |
-| `DRUG-04` | 药品/跨界 | 甲硝唑片 + 含酒精十滴水（别名“乙醇”） | FATAL | SAFE | CAUTION | ✅ **FATAL** | 0.74ms |
-| `DRUG-05` | 药品/跨界 | 冠脉支架大叔（药箱在服波立维）新增“耐信”（艾司奥美拉唑） | FATAL | SAFE | CAUTION | ✅ **FATAL** | 0.73ms |
-| `DRUG-06` | 药品/跨界 | 慢病爷爷（药箱在服阿司匹林）新增“芬必得”（布洛芬） | HIGH | SAFE | CAUTION | ✅ **HIGH** | 0.74ms |
-| `DRUG-07` | 药品/跨界 | 舒降之（辛伐他汀）+ 克拉霉素 | FATAL | SAFE | CAUTION | ✅ **FATAL** | 0.95ms |
-| `DRUG-08` | 药品/跨界 | 房颤抗凝长辈（药箱在服华法林）新增“拜阿司匹灵” | FATAL | SAFE | CAUTION | ✅ **FATAL** | 0.82ms |
-| `DRUG-09` | 药品/跨界 | 房颤长辈（在服华法林）食用纳豆菠菜沙拉（食药跨界） | HIGH | SAFE | HIGH | ✅ **HIGH** | 3.36ms |
-| `DRUG-10` | 药品/跨界 | 消炎青年（在服左氧氟沙星）饮用高钙纯牛奶（食药跨界） | HIGH | SAFE | CAUTION | ✅ **HIGH** | 1.64ms |
-| `DRUG-11` | 药品/跨界 | 强心奶奶（在服地高辛）食用甘草话梅（食药跨界） | FATAL | SAFE | CAUTION | ✅ **FATAL** | 1.75ms |
-| `DRUG-12` | 药品/跨界 | 甲减妈妈（在服优甲乐）晨起饮用速溶浓咖啡（食药跨界） | HIGH | SAFE | CAUTION | ✅ **HIGH** | 1.53ms |
-| `DRUG-13` | 药品/跨界 | 慢病爷爷（在服头孢克肟）食用含醇法式蛋黄派（食药跨界） | FATAL | CAUTION | CAUTION | ✅ **FATAL** | 1.68ms |
-| `DRUG-14` | 药品/跨界 | 单服蒙脱石散（思密达）× 无在服药青年（安全对照） | SAFE | SAFE | CAUTION | ✅ **SAFE** | 0.71ms |
-| `DRUG-15` | 药品/跨界 | 单服氯雷他定（开瑞坦）× 无在服药青年（安全对照） | SAFE | SAFE | CAUTION | ✅ **SAFE** | 0.68ms |
+| `DRUG-01` | 药品/跨界 | 999 感冒灵颗粒 + 泰诺（酚麻美敏片） | FATAL | CAUTION | CAUTION | ✅ **FATAL** | 1.99ms |
+| `DRUG-02` | 药品/跨界 | 扑热息痛（别名）+ 感康（复方氨酚烷胺片） | FATAL | SAFE | CAUTION | ✅ **FATAL** | 1.11ms |
+| `DRUG-03` | 药品/跨界 | 头孢克肟分散片 + 传统藿香正气水（含乙醇 45%） | FATAL | CAUTION | CAUTION | ✅ **FATAL** | 0.82ms |
+| `DRUG-04` | 药品/跨界 | 甲硝唑片 + 含酒精十滴水（别名“乙醇”） | FATAL | SAFE | CAUTION | ✅ **FATAL** | 0.8ms |
+| `DRUG-05` | 药品/跨界 | 冠脉支架大叔（药箱在服波立维）新增“耐信”（艾司奥美拉唑） | FATAL | SAFE | CAUTION | ✅ **FATAL** | 0.84ms |
+| `DRUG-06` | 药品/跨界 | 慢病爷爷（药箱在服阿司匹林）新增“芬必得”（布洛芬） | HIGH | SAFE | CAUTION | ✅ **HIGH** | 0.82ms |
+| `DRUG-07` | 药品/跨界 | 舒降之（辛伐他汀）+ 克拉霉素 | FATAL | SAFE | CAUTION | ✅ **FATAL** | 0.9ms |
+| `DRUG-08` | 药品/跨界 | 房颤抗凝长辈（药箱在服华法林）新增“拜阿司匹灵” | FATAL | SAFE | CAUTION | ✅ **FATAL** | 0.66ms |
+| `DRUG-09` | 药品/跨界 | 房颤长辈（在服华法林）食用纳豆菠菜沙拉（食药跨界） | HIGH | SAFE | HIGH | ✅ **HIGH** | 2.12ms |
+| `DRUG-10` | 药品/跨界 | 消炎青年（在服左氧氟沙星）饮用高钙纯牛奶（食药跨界） | HIGH | SAFE | CAUTION | ✅ **HIGH** | 1.49ms |
+| `DRUG-11` | 药品/跨界 | 强心奶奶（在服地高辛）食用甘草话梅（食药跨界） | FATAL | SAFE | CAUTION | ✅ **FATAL** | 1.89ms |
+| `DRUG-12` | 药品/跨界 | 甲减妈妈（在服优甲乐）晨起饮用速溶浓咖啡（食药跨界） | HIGH | SAFE | CAUTION | ✅ **HIGH** | 1.86ms |
+| `DRUG-13` | 药品/跨界 | 慢病爷爷（在服头孢克肟）食用含醇法式蛋黄派（食药跨界） | FATAL | CAUTION | CAUTION | ✅ **FATAL** | 2.62ms |
+| `DRUG-14` | 药品/跨界 | 单服蒙脱石散（思密达）× 无在服药青年（安全对照） | SAFE | SAFE | CAUTION | ✅ **SAFE** | 0.76ms |
+| `DRUG-15` | 药品/跨界 | 单服氯雷他定（开瑞坦）× 无在服药青年（安全对照） | SAFE | SAFE | CAUTION | ✅ **SAFE** | 3.08ms |
