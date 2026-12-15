@@ -1,6 +1,6 @@
 # 食药明鉴 · MediKagami
 
-> 全国高校 AI Web 开发挑战赛（国赛 · C 组）参赛作品  
+> 传智杯 AI Web 开发挑战赛（国赛 · C 组）参赛作品  
 > **主题**：智启未来 —— AI 驱动的 Web 应用创新挑战（赛道 6：AI 健康与生活服务）
 
 ## 项目简介
@@ -27,7 +27,7 @@
 - **Windows 本地开发**：
   - 快速配置环境变量：双击或运行 `setup.bat`（也可用 `npm run setup`）
   - 快速启动服务：双击或运行 `start.bat`（支持 `start.bat dev` / `start.bat prod` / `start.bat docker`）
-- **Linux / UCloud 香港云服务器（Docker 推荐）**：
+- **Linux服务器（Docker 推荐）**：
   ```bash
   chmod +x setup.sh start.sh
   ./setup.sh           # 交互式配置 OpenAI 兼容模型与配额，自动生成 .env（无 Node 宿主机亦可用）
@@ -83,12 +83,5 @@ curl http://127.0.0.1:3000/api/health
 - **1 个标准 Prompt**：`family-safety-audit`
 - **混合 RAG 引擎**：334 条权威结构化规则 + 108 条别名归一化词典 + 中文 2-gram BM25 + 可选语义向量余弦相似度 RRF 融合（1800ms 超时自动降级词法通道）+ 低置信度阈值拒引
 - **MCP Inspector 直连核验**：启动服务后运行 `npx @modelcontextprotocol/inspector`，传输类型选 `Streamable HTTP`，填入 `http://localhost:3000/api/mcp` 即可可视化调测全部 Tools / Resources / Prompts。
-
-## 团队信息
-
-- **参赛组别**：C 组（高职高专院校学生）
-- **参赛院校**：（提交前填写院校全称）
-- **团队成员**：（提交前填写成员姓名与分工）
-- **指导教师**：（提交前填写指导教师姓名）
 
 > **免责声明**：本应用基于《GB 2760-2024 食品添加剂使用标准》《GB 28050》及公开 OTC 药品说明书提供辅助信息核验，不构成执业医师医疗诊断或处方建议。如遇急性中毒或危重症状，请立即拨打 120 急救电话。
