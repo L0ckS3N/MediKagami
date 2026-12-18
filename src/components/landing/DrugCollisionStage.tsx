@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
+import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
+import { ScrollDepthSection } from '@/components/landing/ScrollDepthSection';
 import { cn } from '@/lib/utils';
 
 interface CollisionScene {
@@ -140,18 +142,50 @@ const COLLISION_SCENES: Record<CollisionScene['id'], CollisionScene> = {
 };
 
 export function DrugCollisionStage() {
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [sceneKey, setSceneKey] = useState<CollisionScene['id']>('acetaminophen');
+  const [hasSwitchedScene, setHasSwitchedScene] = useState(false);
+  const diagramRef = useRef<HTMLDivElement | null>(null);
+  const verdictRef = useRef<HTMLDivElement | null>(null);
+  const diagramInView = useInView(diagramRef, { once: true, amount: 0.25 });
+  const verdictInView = useInView(verdictRef, { once: true, amount: 0.2 });
+
   const scene = COLLISION_SCENES[sceneKey];
+  const traceActive = prefersReducedMotion || diagramInView;
+  const verdictBarActive = prefersReducedMotion || diagramInView || verdictInView;
+  const t0 = hasSwitchedScene ? 0.04 : 0.12;
+  const easeOutCurve = [0.2, 0, 0, 1] as const;
+
+  const handleSelectScene = (key: CollisionScene['id']) => {
+    if (key === sceneKey) return;
+    setHasSwitchedScene(true);
+    setSceneKey(key);
+  };
 
   return (
-    <section
+    <ScrollDepthSection
       id="collision"
-      className="relative dark-surface bg-[#0B1210] text-[#F6F5F0] border-b border-[rgba(246,245,240,0.12)] py-16 sm:py-24"
+      sectionClassName="scroll-mt-14 dark-surface bg-[#0B1210] text-[#F6F5F0] border-b border-[rgba(246,245,240,0.12)] py-16 sm:py-24"
+      innerClassName="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-10"
+      chrome={
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-prism-bar-dark opacity-80"
+        />
+      }
     >
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-prism-bar-dark opacity-80" />
-      <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-10">
         {/* 标题与案例切换 */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-[rgba(246,245,240,0.14)]">
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.32, ease: 'easeOut' }
+          }
+          className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-[rgba(246,245,240,0.14)]"
+        >
           <div className="max-w-2xl space-y-3 min-w-0">
             <h2 className="display-head font-serif font-bold text-[28px] sm:text-[38px] leading-[1.18] tracking-[-0.02em] text-[#F6F5F0]">
               两盒居家常备药，还原隐藏成分的叠加路径。
@@ -176,7 +210,7 @@ export function DrugCollisionStage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setSceneKey(key)}
+                    onClick={() => handleSelectScene(key)}
                     className={cn(
                       'focus-ring-inset focus-visible:z-10 relative overflow-hidden inline-flex items-baseline gap-2 px-4 py-2 rounded-[3px] text-[13px] font-medium transition-[background-color,color] duration-150 whitespace-nowrap',
                       active
@@ -204,10 +238,20 @@ export function DrugCollisionStage() {
               }
             )}
           </div>
-        </div>
+        </motion.div>
 
         {/* 12 栏建筑工程图板：左药剂档案 / 中正交药理路径图 / 右 PMDA 截断裁决 */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 border border-[rgba(246,245,240,0.16)] rounded-[4px] bg-[#0B1210] divide-y lg:divide-y-0 lg:divide-x divide-[rgba(246,245,240,0.14)]">
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.34, delay: 0.06, ease: 'easeOut' }
+          }
+          className="grid grid-cols-1 lg:grid-cols-12 border border-[rgba(246,245,240,0.16)] rounded-[4px] bg-[#0B1210] divide-y lg:divide-y-0 lg:divide-x divide-[rgba(246,245,240,0.14)]"
+        >
           {/* 左 4 栏：样本实拍 + 双药品成分档案 */}
           <div className="lg:col-span-4 bg-[#101C18]/50 flex flex-col divide-y divide-[rgba(246,245,240,0.12)] min-w-0">
             <div className="p-4 sm:p-5">
@@ -269,9 +313,9 @@ export function DrugCollisionStage() {
               </span>
             </div>
 
-            <div className="my-4">
+            <div ref={diagramRef} className="my-4">
               <svg
-                viewBox="0 0 500 308"
+                viewBox="0 0 520 308"
                 role="img"
                 aria-labelledby={`collision-svg-title-${scene.id} collision-svg-desc-${scene.id}`}
                 className="w-full h-auto block"
@@ -283,282 +327,401 @@ export function DrugCollisionStage() {
                   {scene.diagram.desc}
                 </desc>
 
-                <defs>
-                  <marker
-                    id={`arrow-muted-${scene.id}`}
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="rgba(246,245,240,0.62)" />
-                  </marker>
-                  <marker
-                    id={`arrow-danger-${scene.id}`}
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#D92D20" />
-                  </marker>
-                </defs>
-
-                {/* 1. 正交连线层（严格 r=8 直角弯头，位于全部节点底层） */}
-                {/* 药品 A -> 中央成分汇流节点 */}
-                <path
-                  d="M 156 52 H 238 Q 246 52 246 60 V 100"
-                  fill="none"
-                  stroke="#D92D20"
-                  strokeWidth="1.6"
-                  markerEnd={`url(#arrow-danger-${scene.id})`}
-                />
-                {/* 药品 B -> 中央成分汇流节点 */}
-                <path
-                  d="M 156 216 H 238 Q 246 216 246 208 V 168"
-                  fill="none"
-                  stroke="#D92D20"
-                  strokeWidth="1.6"
-                  markerEnd={`url(#arrow-danger-${scene.id})`}
-                />
-                {/* 汇流节点 -> 生理代谢机制节点 */}
-                <path
-                  d="M 316 134 H 324 Q 332 134 332 126 V 60 Q 332 52 340 52 H 344"
-                  fill="none"
-                  stroke="rgba(246,245,240,0.62)"
-                  strokeWidth="1.5"
-                  markerEnd={`url(#arrow-muted-${scene.id})`}
-                />
-                {/* 生理代谢机制 -> 临床终局硬锁节点 */}
-                <path
-                  d="M 418 80 V 180"
-                  fill="none"
-                  stroke="#D92D20"
-                  strokeWidth="1.6"
-                  markerEnd={`url(#arrow-danger-${scene.id})`}
-                />
-
-                {/* 路径标注（置于不透明遮罩之上，距离线段 ≥8px） */}
-                <rect x="170" y="26" width="56" height="18" rx="2" fill="#0B1210" />
-                <text
-                  x="198"
-                  y="38"
-                  textAnchor="middle"
-                  fill="rgba(246,245,240,0.82)"
-                  fontSize="10"
-                  fontFamily="var(--font-noto-sans)"
-                >
-                  {scene.diagram.edgeLabelTop}
-                </text>
-
-                <rect x="170" y="224" width="56" height="18" rx="2" fill="#0B1210" />
-                <text
-                  x="198"
-                  y="236"
-                  textAnchor="middle"
-                  fill="rgba(246,245,240,0.82)"
-                  fontSize="10"
-                  fontFamily="var(--font-noto-sans)"
-                >
-                  {scene.diagram.edgeLabelBottom}
-                </text>
-
-                <rect x="352" y="122" width="56" height="18" rx="2" fill="#0B1210" />
-                <text
-                  x="404"
-                  y="134"
-                  textAnchor="end"
-                  fill="#FDA29B"
-                  fontSize="10"
-                  fontFamily="var(--font-noto-sans)"
-                >
-                  诱发危象
-                </text>
-
-                {/* 2. 节点层 */}
-                {/* 输入节点 A */}
-                <g>
-                  <rect
-                    x="12"
-                    y="24"
-                    width="144"
-                    height="56"
-                    rx="4"
-                    fill="#101C18"
-                    stroke="rgba(246,245,240,0.28)"
-                    strokeWidth="1.2"
-                  />
-                  <rect x="12" y="24" width="3" height="56" rx="1" fill="#10B981" />
-                  <text
-                    x="24"
-                    y="46"
-                    fill="#F6F5F0"
-                    fontSize="11.5"
-                    fontWeight="600"
-                    fontFamily="var(--font-noto-sans)"
-                  >
-                    {scene.diagram.sourceALabel}
-                  </text>
-                  <text
-                    x="24"
-                    y="66"
-                    fill="#FDA29B"
-                    fontSize="10"
-                    fontFamily="var(--font-jetbrains-mono)"
-                  >
-                    {scene.diagram.sourceADose}
-                  </text>
-                </g>
-
-                {/* 输入节点 B */}
-                <g>
-                  <rect
-                    x="12"
-                    y="188"
-                    width="144"
-                    height="56"
-                    rx="4"
-                    fill="#101C18"
-                    stroke="rgba(246,245,240,0.28)"
-                    strokeWidth="1.2"
-                  />
-                  <rect x="12" y="188" width="3" height="56" rx="1" fill="#C27803" />
-                  <text
-                    x="24"
-                    y="210"
-                    fill="#F6F5F0"
-                    fontSize="11.5"
-                    fontWeight="600"
-                    fontFamily="var(--font-noto-sans)"
-                  >
-                    {scene.diagram.sourceBLabel}
-                  </text>
-                  <text
-                    x="24"
-                    y="230"
-                    fill="#FDA29B"
-                    fontSize="10"
-                    fontFamily="var(--font-jetbrains-mono)"
-                  >
-                    {scene.diagram.sourceBDose}
-                  </text>
-                </g>
-
-                {/* 焦点节点 1：成分汇流触发点 */}
-                <g>
-                  <rect
-                    x="176"
-                    y="104"
-                    width="140"
-                    height="60"
-                    rx="4"
-                    fill="#1A0D0E"
+                <g key={scene.id}>
+                  {/* 1. 正交连线层（严格 r=8 直角弯头，随滚入/切案按因果顺序描边汇流） */}
+                  {/* 药品 A -> 中央成分汇流节点 */}
+                  <motion.path
+                    d="M 154 52 H 242 Q 250 52 250 60 V 96"
+                    fill="none"
                     stroke="#D92D20"
-                    strokeWidth="1.5"
+                    strokeWidth="1.6"
+                    initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0.25 }}
+                    animate={traceActive ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0.25 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : {
+                            pathLength: { duration: 0.42, delay: t0, ease: easeOutCurve },
+                            opacity: { duration: 0.14, delay: t0 },
+                          }
+                    }
                   />
-                  <text
-                    x="188"
-                    y="128"
-                    fill="#FEECEB"
-                    fontSize="11.5"
-                    fontWeight="700"
-                    fontFamily="var(--font-noto-sans)"
-                  >
-                    {scene.diagram.convergenceTitle}
-                  </text>
-                  <text
-                    x="188"
-                    y="148"
-                    fill="rgba(254,236,235,0.82)"
-                    fontSize="9.5"
-                    fontFamily="var(--font-noto-sans)"
-                  >
-                    {scene.diagram.convergenceSub}
-                  </text>
-                </g>
-
-                {/* 右上：生理代谢机制节点 */}
-                <g>
-                  <rect
-                    x="348"
-                    y="24"
-                    width="140"
-                    height="56"
-                    rx="4"
-                    fill="#101C18"
-                    stroke="rgba(246,245,240,0.28)"
-                    strokeWidth="1.2"
-                  />
-                  <text
-                    x="360"
-                    y="46"
-                    fill="#F6F5F0"
-                    fontSize="11.5"
-                    fontWeight="600"
-                    fontFamily="var(--font-noto-sans)"
-                  >
-                    {scene.diagram.mechanismTitle}
-                  </text>
-                  <text
-                    x="360"
-                    y="66"
-                    fill="rgba(246,245,240,0.75)"
-                    fontSize="9.5"
-                    fontFamily="var(--font-noto-sans)"
-                  >
-                    {scene.diagram.mechanismSub}
-                  </text>
-                </g>
-
-                {/* 右下焦点节点 2：高危结局与硬锁截断 */}
-                <g>
-                  <rect
-                    x="348"
-                    y="184"
-                    width="140"
-                    height="60"
-                    rx="4"
+                  <motion.polygon
+                    points="246.5,95 253.5,95 250,102.5"
                     fill="#D92D20"
-                    stroke="#D92D20"
-                    strokeWidth="1.2"
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: traceActive ? 1 : 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.14, delay: t0 + 0.36, ease: 'easeOut' }
+                    }
                   />
-                  <text
-                    x="360"
-                    y="208"
-                    fill="#FFFFFF"
-                    fontSize="12"
-                    fontWeight="700"
-                    fontFamily="var(--font-noto-sans)"
+
+                  {/* 药品 B -> 中央成分汇流节点 */}
+                  <motion.path
+                    d="M 154 216 H 242 Q 250 216 250 208 V 172"
+                    fill="none"
+                    stroke="#D92D20"
+                    strokeWidth="1.6"
+                    initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0.25 }}
+                    animate={traceActive ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0.25 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : {
+                            pathLength: { duration: 0.42, delay: t0, ease: easeOutCurve },
+                            opacity: { duration: 0.14, delay: t0 },
+                          }
+                    }
+                  />
+                  <motion.polygon
+                    points="246.5,173 253.5,173 250,165.5"
+                    fill="#D92D20"
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: traceActive ? 1 : 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.14, delay: t0 + 0.36, ease: 'easeOut' }
+                    }
+                  />
+
+                  {/* 汇流节点 -> 生理代谢机制节点 */}
+                  <motion.path
+                    d="M 334 134 H 342 Q 350 134 350 126 V 60 Q 350 52 358 52 H 359"
+                    fill="none"
+                    stroke="rgba(246,245,240,0.62)"
+                    strokeWidth="1.5"
+                    initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0.25 }}
+                    animate={traceActive ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0.25 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : {
+                            pathLength: { duration: 0.32, delay: t0 + 0.5, ease: easeOutCurve },
+                            opacity: { duration: 0.12, delay: t0 + 0.5 },
+                          }
+                    }
+                  />
+                  <motion.polygon
+                    points="357.5,48.5 357.5,55.5 364.5,52"
+                    fill="rgba(246,245,240,0.62)"
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: traceActive ? 1 : 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.14, delay: t0 + 0.76, ease: 'easeOut' }
+                    }
+                  />
+
+                  {/* 生理代谢机制 -> 临床终局硬锁节点 */}
+                  <motion.path
+                    d="M 438 80 V 176"
+                    fill="none"
+                    stroke="#D92D20"
+                    strokeWidth="1.6"
+                    initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0.25 }}
+                    animate={traceActive ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0.25 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : {
+                            pathLength: { duration: 0.24, delay: t0 + 0.84, ease: easeOutCurve },
+                            opacity: { duration: 0.12, delay: t0 + 0.84 },
+                          }
+                    }
+                  />
+                  <motion.polygon
+                    points="434.5,175 441.5,175 438,182.5"
+                    fill="#D92D20"
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: traceActive ? 1 : 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.12, delay: t0 + 1.02, ease: 'easeOut' }
+                    }
+                  />
+
+                  {/* 路径标注（置于不透明遮罩之上，距离线段 ≥8px） */}
+                  <motion.g
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: traceActive ? 1 : 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.2, delay: t0 + 0.22, ease: 'easeOut' }
+                    }
                   >
-                    {scene.diagram.outcomeTitle}
-                  </text>
-                  <text
-                    x="360"
-                    y="228"
-                    fill="rgba(255,255,255,0.9)"
-                    fontSize="9.5"
-                    fontFamily="var(--font-noto-sans)"
+                    <rect x="170" y="26" width="56" height="18" rx="2" fill="#0B1210" />
+                    <text
+                      x="198"
+                      y="38"
+                      textAnchor="middle"
+                      fill="rgba(246,245,240,0.82)"
+                      fontSize="10"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.edgeLabelTop}
+                    </text>
+
+                    <rect x="170" y="224" width="56" height="18" rx="2" fill="#0B1210" />
+                    <text
+                      x="198"
+                      y="236"
+                      textAnchor="middle"
+                      fill="rgba(246,245,240,0.82)"
+                      fontSize="10"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.edgeLabelBottom}
+                    </text>
+                  </motion.g>
+
+                  <motion.g
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: traceActive ? 1 : 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.16, delay: t0 + 0.9, ease: 'easeOut' }
+                    }
                   >
-                    {scene.diagram.outcomeSub}
-                  </text>
+                    <rect x="372" y="122" width="56" height="18" rx="2" fill="#0B1210" />
+                    <text
+                      x="424"
+                      y="134"
+                      textAnchor="end"
+                      fill="#FDA29B"
+                      fontSize="10"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      诱发危象
+                    </text>
+                  </motion.g>
+
+                  {/* 2. 节点层 */}
+                  {/* 输入节点 A */}
+                  <g>
+                    <rect
+                      x="10"
+                      y="24"
+                      width="144"
+                      height="56"
+                      rx="4"
+                      fill="#101C18"
+                      stroke="rgba(246,245,240,0.28)"
+                      strokeWidth="1.2"
+                    />
+                    <rect x="10" y="24" width="3" height="56" rx="1" fill="#10B981" />
+                    <text
+                      x="22"
+                      y="46"
+                      fill="#F6F5F0"
+                      fontSize="11.5"
+                      fontWeight="600"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.sourceALabel}
+                    </text>
+                    <text
+                      x="22"
+                      y="66"
+                      fill="#FDA29B"
+                      fontSize="9.8"
+                      fontFamily="var(--font-jetbrains-mono)"
+                    >
+                      {scene.diagram.sourceADose}
+                    </text>
+                  </g>
+
+                  {/* 输入节点 B */}
+                  <g>
+                    <rect
+                      x="10"
+                      y="188"
+                      width="144"
+                      height="56"
+                      rx="4"
+                      fill="#101C18"
+                      stroke="rgba(246,245,240,0.28)"
+                      strokeWidth="1.2"
+                    />
+                    <rect x="10" y="188" width="3" height="56" rx="1" fill="#C27803" />
+                    <text
+                      x="22"
+                      y="210"
+                      fill="#F6F5F0"
+                      fontSize="11.5"
+                      fontWeight="600"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.sourceBLabel}
+                    </text>
+                    <text
+                      x="22"
+                      y="230"
+                      fill="#FDA29B"
+                      fontSize="9.8"
+                      fontFamily="var(--font-jetbrains-mono)"
+                    >
+                      {scene.diagram.sourceBDose}
+                    </text>
+                  </g>
+
+                  {/* 焦点节点 1：成分汇流触发点（扩宽至 168px，预留充足右内边距防止中英混排溢出） */}
+                  <motion.g
+                    initial={prefersReducedMotion ? false : { opacity: 0.36 }}
+                    animate={{ opacity: traceActive ? 1 : 0.36 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.22, delay: t0 + 0.4, ease: 'easeOut' }
+                    }
+                  >
+                    <rect
+                      x="166"
+                      y="104"
+                      width="168"
+                      height="60"
+                      rx="4"
+                      fill="#1A0D0E"
+                      stroke="#D92D20"
+                      strokeWidth="1.5"
+                    />
+                    <text
+                      x="178"
+                      y="128"
+                      fill="#FEECEB"
+                      fontSize="11"
+                      fontWeight="700"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.convergenceTitle}
+                    </text>
+                    <text
+                      x="178"
+                      y="148"
+                      fill="rgba(254,236,235,0.82)"
+                      fontSize="9"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.convergenceSub}
+                    </text>
+                  </motion.g>
+
+                  {/* 右上：生理代谢机制节点 */}
+                  <motion.g
+                    initial={prefersReducedMotion ? false : { opacity: 0.4 }}
+                    animate={{ opacity: traceActive ? 1 : 0.4 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.22, delay: t0 + 0.76, ease: 'easeOut' }
+                    }
+                  >
+                    <rect
+                      x="366"
+                      y="24"
+                      width="144"
+                      height="56"
+                      rx="4"
+                      fill="#101C18"
+                      stroke="rgba(246,245,240,0.28)"
+                      strokeWidth="1.2"
+                    />
+                    <text
+                      x="378"
+                      y="46"
+                      fill="#F6F5F0"
+                      fontSize="11.5"
+                      fontWeight="600"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.mechanismTitle}
+                    </text>
+                    <text
+                      x="378"
+                      y="66"
+                      fill="rgba(246,245,240,0.75)"
+                      fontSize="9.2"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.mechanismSub}
+                    </text>
+                  </motion.g>
+
+                  {/* 右下焦点节点 2：高危结局与硬锁截断 */}
+                  <motion.g
+                    initial={prefersReducedMotion ? false : { opacity: 0.3 }}
+                    animate={{ opacity: traceActive ? 1 : 0.3 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.24, delay: t0 + 1.0, ease: 'easeOut' }
+                    }
+                  >
+                    {!prefersReducedMotion && (
+                      <motion.rect
+                        x="363"
+                        y="181"
+                        width="150"
+                        height="66"
+                        rx="6"
+                        fill="none"
+                        stroke="#FDA29B"
+                        strokeWidth="1.25"
+                        initial={{ opacity: 0 }}
+                        animate={traceActive ? { opacity: [0, 0.72, 0] } : { opacity: 0 }}
+                        transition={{ duration: 0.48, delay: t0 + 1.02, ease: 'easeOut' }}
+                      />
+                    )}
+                    <rect
+                      x="366"
+                      y="184"
+                      width="144"
+                      height="60"
+                      rx="4"
+                      fill="#D92D20"
+                      stroke="#D92D20"
+                      strokeWidth="1.2"
+                    />
+                    <text
+                      x="378"
+                      y="208"
+                      fill="#FFFFFF"
+                      fontSize="11.5"
+                      fontWeight="700"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.outcomeTitle}
+                    </text>
+                    <text
+                      x="378"
+                      y="228"
+                      fill="rgba(255,255,255,0.9)"
+                      fontSize="9.2"
+                      fontFamily="var(--font-noto-sans)"
+                    >
+                      {scene.diagram.outcomeSub}
+                    </text>
+                  </motion.g>
                 </g>
 
                 {/* 底部水平图例栏 */}
                 <line
-                  x1="12"
+                  x1="10"
                   y1="272"
-                  x2="488"
+                  x2="510"
                   y2="272"
                   stroke="rgba(246,245,240,0.14)"
                   strokeWidth="1"
                 />
-                <rect x="12" y="286" width="10" height="3" fill="#10B981" />
+                <rect x="10" y="286" width="10" height="3" fill="#10B981" />
                 <text
-                  x="28"
+                  x="26"
                   y="291"
                   fill="rgba(246,245,240,0.74)"
                   fontSize="10"
@@ -576,9 +739,9 @@ export function DrugCollisionStage() {
                 >
                   在服药箱
                 </text>
-                <rect x="172" y="286" width="10" height="3" fill="#D92D20" />
+                <rect x="174" y="286" width="10" height="3" fill="#D92D20" />
                 <text
-                  x="188"
+                  x="190"
                   y="291"
                   fill="rgba(246,245,240,0.74)"
                   fontSize="10"
@@ -595,10 +758,27 @@ export function DrugCollisionStage() {
           </div>
 
           {/* 右 3 栏：PMDA 风格临床截断裁决栏 */}
-          <div className="lg:col-span-3 flex flex-col justify-between bg-[#0B1210] min-w-0">
+          <div
+            ref={verdictRef}
+            className="lg:col-span-3 flex flex-col justify-between bg-[#0B1210] min-w-0"
+          >
             <div>
-              {/* 顶部 3px 红灯警告横条 */}
-              <div className="h-[3px] w-full bg-[#D92D20]" />
+              {/* 顶部 3px 红灯警告横条（与药理图硬锁节点落锁时刻同步展开） */}
+              <motion.div
+                key={`verdict-bar-${scene.id}`}
+                initial={prefersReducedMotion ? false : { scaleX: 0 }}
+                animate={{ scaleX: verdictBarActive ? 1 : 0 }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : {
+                        duration: 0.34,
+                        delay: diagramInView ? t0 + 1.02 : 0.08,
+                        ease: easeOutCurve,
+                      }
+                }
+                className="h-[3px] w-full bg-[#D92D20] origin-left"
+              />
 
               <div className="p-5 sm:p-6 space-y-5">
                 <div className="flex items-center justify-between gap-2">
@@ -639,8 +819,7 @@ export function DrugCollisionStage() {
               </Link>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
+        </motion.div>
+    </ScrollDepthSection>
   );
 }

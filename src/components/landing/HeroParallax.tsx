@@ -4,6 +4,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, MoveHorizontal } from 'lucide-react';
+import { ScrollDepthSection } from '@/components/landing/ScrollDepthSection';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
 import { runDeterministicAnalysis } from '@/lib/deterministic-engine';
@@ -268,8 +269,11 @@ export function HeroParallax() {
   );
 
   return (
-    <section className="relative bg-[var(--bg-canvas)] bg-prism-ambient-hero border-b border-[var(--border-hairline)] pt-14">
-      <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:min-h-[min(calc(100svh-56px),760px)] flex items-center">
+    <ScrollDepthSection
+      disableBottomExit
+      sectionClassName="bg-[var(--bg-canvas)] bg-prism-ambient-hero border-b border-[var(--border-hairline)] pt-14"
+      innerClassName="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:min-h-[min(calc(100svh-56px),760px)] flex items-center"
+    >
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* 左侧：本草图鉴排印主叙事（5 cols） */}
           <div className="lg:col-span-5 min-w-0 flex flex-col justify-between space-y-6">
@@ -602,7 +606,6 @@ export function HeroParallax() {
             </div>
           </motion.div>
         </div>
-      </div>
-    </section>
+    </ScrollDepthSection>
   );
 }

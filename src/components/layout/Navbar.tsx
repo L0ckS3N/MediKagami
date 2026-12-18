@@ -18,6 +18,14 @@ interface NavbarProps {
   variant?: 'landing' | 'workbench';
 }
 
+const LANDING_NAV_ITEMS = [
+  { id: 'scenarios', code: '01', label: '人群分镜' },
+  { id: 'collision', code: '02', label: '多药碰撞' },
+  { id: 'trust', code: '03', label: '核验机制' },
+] as const;
+
+type LandingSectionId = (typeof LANDING_NAV_ITEMS)[number]['id'];
+
 export function Navbar({ variant = 'landing' }: NavbarProps) {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
@@ -35,17 +43,61 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
   } = useMediLensStore();
 
   const [scrolled, setScrolled] = useState(false);
+  const [activeSection, setActiveSection] = useState<LandingSectionId | null>(null);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    let rafId = 0;
+
+    const syncScrollState = () => {
+      rafId = 0;
+      setScrolled(window.scrollY > 12);
+
+      if (variant !== 'landing') {
+        setActiveSection(null);
+        return;
+      }
+
+      const activationY = Math.max(120, Math.min(window.innerHeight * 0.34, 280));
+      const nearBottom =
+        window.scrollY > 120 &&
+        window.scrollY + window.innerHeight >=
+          document.documentElement.scrollHeight - 48;
+
+      if (nearBottom) {
+        setActiveSection('trust');
+        return;
+      }
+
+      let current: LandingSectionId | null = null;
+      for (const item of LANDING_NAV_ITEMS) {
+        const el = document.getElementById(item.id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= activationY) {
+          current = item.id;
+        }
+      }
+      setActiveSection(current);
+    };
+
+    const onScrollOrResize = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(syncScrollState);
+    };
+
+    syncScrollState();
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [variant]);
 
   return (
     <>
@@ -82,33 +134,42 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
               aria-label="页面导航"
               className="hidden lg:flex items-center gap-7 text-[14px] text-[var(--ink-secondary)]"
             >
-              <a
-                href="#scenarios"
-                className="inline-flex items-baseline gap-1.5 py-1 hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap"
-              >
-                <span className="font-mono text-[11px] tabular-num text-emeraldLab-600">
-                  01
-                </span>
-                <span>人群分镜</span>
-              </a>
-              <a
-                href="#collision"
-                className="inline-flex items-baseline gap-1.5 py-1 hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap"
-              >
-                <span className="font-mono text-[11px] tabular-num text-emeraldLab-600">
-                  02
-                </span>
-                <span>多药碰撞</span>
-              </a>
-              <a
-                href="#trust"
-                className="inline-flex items-baseline gap-1.5 py-1 hover:text-[var(--ink-primary)] transition-colors duration-150 whitespace-nowrap"
-              >
-                <span className="font-mono text-[11px] tabular-num text-emeraldLab-600">
-                  03
-                </span>
-                <span>核验机制</span>
-              </a>
+              {LANDING_NAV_ITEMS.map((item) => {
+                const isActive = activeSection === item.id;
+                return (
+                  <a
+                    key={item.id}
+                    href={`#${item.id}`}
+                    aria-current={isActive ? 'location' : undefined}
+                    className={cn(
+                      'relative inline-flex items-baseline gap-1.5 py-1.5 transition-colors duration-150 whitespace-nowrap',
+                      isActive
+                        ? 'text-[var(--ink-primary)] font-medium'
+                        : 'hover:text-[var(--ink-primary)]'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'font-mono text-[11px] tabular-num transition-colors duration-150',
+                        isActive
+                          ? 'text-emeraldLab-700 font-semibold'
+                          : 'text-emeraldLab-600'
+                      )}
+                    >
+                      {item.code}
+                    </span>
+                    <span>{item.label}</span>
+                    {isActive && (
+                      <motion.span
+                        aria-hidden="true"
+                        layoutId="landing-nav-active-indicator"
+                        transition={{ type: 'spring', duration: 0.4, bounce: 0 }}
+                        className="pointer-events-none absolute inset-x-0 -bottom-0.5 h-[2px] rounded-full bg-emeraldLab-600"
+                      />
+                    )}
+                  </a>
+                );
+              })}
             </nav>
           )}
 

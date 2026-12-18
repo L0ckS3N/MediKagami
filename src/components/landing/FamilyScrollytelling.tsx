@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
+import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
+import { ScrollDepthSection } from '@/components/landing/ScrollDepthSection';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
 import { runDeterministicAnalysis } from '@/lib/deterministic-engine';
@@ -320,8 +322,186 @@ const SPECIMENS: BroadsheetSpecimen[] = [
   buildBraisedPorkSpecimen(),
 ];
 
+interface GenerationColumnCardProps {
+  gen: GenerationAssessment;
+  idx: number;
+  isSelected: boolean;
+  sampleId: string;
+  hasSwitchedSpecimen: boolean;
+  prefersReducedMotion: boolean;
+  onFocusMember: (memberId: string) => void;
+}
+
+function GenerationColumnCard({
+  gen,
+  idx,
+  isSelected,
+  sampleId,
+  hasSwitchedSpecimen,
+  prefersReducedMotion,
+  onFocusMember,
+}: GenerationColumnCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const inView = useInView(cardRef, { once: true, amount: 0.18 });
+  const isDanger = gen.tone === 'danger';
+  const isCaution = gen.tone === 'caution';
+  const targetScale = Math.min(1, gen.rulerPercent / 133);
+  const shouldShow = prefersReducedMotion || inView;
+
+  return (
+    <motion.div
+      ref={cardRef}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+      animate={shouldShow ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
+      transition={
+        prefersReducedMotion
+          ? { duration: 0 }
+          : { duration: 0.32, delay: idx * 0.09, ease: 'easeOut' }
+      }
+      onMouseEnter={() => onFocusMember(gen.id)}
+      className={cn(
+        'relative flex flex-col justify-between p-6 sm:p-7 transition-colors duration-150 min-w-0',
+        isSelected ? 'bg-[var(--bg-canvas)]/70' : 'bg-[var(--bg-surface)]'
+      )}
+    >
+      {/* 顶部激活标尺指示线 */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'absolute top-0 inset-x-0 h-[3px] transition-opacity duration-150',
+          isSelected ? 'opacity-100' : 'opacity-0',
+          isDanger
+            ? 'bg-risk-danger'
+            : isCaution
+            ? 'bg-[#945200]'
+            : 'bg-[#0B7A53]'
+        )}
+      />
+
+      <div className="space-y-5">
+        {/* 成员序号、身份与 PMDA 框线裁决印 */}
+        <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => onFocusMember(gen.id)}
+            onFocus={() => onFocusMember(gen.id)}
+            aria-pressed={isSelected}
+            className="text-left min-w-0 group"
+          >
+            <div className="flex items-baseline gap-2.5">
+              <span className="font-mono text-[13px] tabular-num text-emeraldLab-700 font-semibold">
+                {gen.folio}
+              </span>
+              <span className="font-serif text-[20px] font-bold text-[var(--ink-primary)] group-hover:text-emeraldLab-700 transition-colors duration-150">
+                {gen.memberName}
+              </span>
+              <span className="font-mono text-[12px] tabular-num text-[var(--ink-secondary)]">
+                {gen.age}
+              </span>
+            </div>
+            <p className="mt-1 text-[13px] text-[var(--ink-secondary)]">
+              {gen.profileSummary}
+            </p>
+          </button>
+
+          <div className="shrink-0 flex flex-col items-end gap-1">
+            <span
+              className={cn(
+                'px-2.5 py-1 rounded-[3px] border-[1.5px] text-[12px] font-bold whitespace-nowrap',
+                isDanger
+                  ? 'border-risk-danger bg-risk-dangerBg text-[#991B1B]'
+                  : isCaution
+                  ? 'border-[#945200] bg-risk-cautionBg text-[#945200]'
+                  : 'border-[#0B7A53] bg-risk-safeBg text-[#0B7A53]'
+              )}
+            >
+              {gen.verdictLabel}
+            </span>
+            <span className="font-mono text-[11px] tabular-num text-[var(--ink-secondary)]">
+              指数 {gen.riskScore}/100
+            </span>
+          </div>
+        </div>
+
+        {/* 核心临床结论 */}
+        <div className="space-y-2 border-t border-[var(--border-hairline)] pt-4">
+          <h3 className="text-[16px] font-bold text-[var(--ink-primary)] leading-[1.35]">
+            {gen.headline}
+          </h3>
+          <p className="text-[14px] leading-[1.6] text-[var(--ink-secondary)] prose-pretty">
+            {gen.explanation}
+          </p>
+        </div>
+      </div>
+
+      {/* 底部校准阈值标尺（含 100% 每日上限刻度线） */}
+      <div className="mt-6 pt-4 border-t border-[var(--border-hairline)] space-y-2.5">
+        <div className="flex items-baseline justify-between gap-2 text-[12px]">
+          <span className="text-[var(--ink-secondary)]">{gen.rulerLabel}</span>
+          <span
+            className={cn(
+              'font-mono font-semibold tabular-num',
+              gen.rulerTone === 'danger'
+                ? 'text-[#B42318]'
+                : gen.rulerTone === 'caution'
+                ? 'text-[#945200]'
+                : 'text-[#0B7A53]'
+            )}
+          >
+            {gen.rulerReading}
+          </span>
+        </div>
+
+        <div className="relative h-2 w-full bg-[var(--ink-primary)]/10 rounded-[2px]">
+          {/* 100% 日限刻度垂直标记（位于 75% 视口宽处，允许展示超标溢出） */}
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -bottom-1 left-[75%] w-[1.5px] bg-[var(--ink-primary)]/60 z-10"
+          />
+          <motion.div
+            className={cn(
+              'h-full w-full rounded-[2px] origin-left',
+              gen.rulerTone === 'danger'
+                ? 'bg-risk-danger'
+                : gen.rulerTone === 'caution'
+                ? 'bg-[#945200]'
+                : 'bg-[#0B7A53]'
+            )}
+            initial={prefersReducedMotion ? false : { scaleX: 0 }}
+            animate={{ scaleX: shouldShow ? targetScale : 0 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : {
+                    duration: hasSwitchedSpecimen ? 0.34 : 0.54,
+                    delay: hasSwitchedSpecimen ? 0 : 0.16 + idx * 0.09,
+                    ease: [0.2, 0, 0, 1],
+                  }
+            }
+          />
+        </div>
+
+        <div className="flex items-center justify-between pt-1 text-[12px]">
+          <span className="font-mono text-[11px] tabular-num text-[var(--ink-secondary)]">
+            竖线 = 100% 上限
+          </span>
+          <Link
+            href={`/workbench?sample=${sampleId}&profile=${gen.profileId}`}
+            className="inline-flex items-center gap-1 font-medium text-emeraldLab-700 hover:text-emeraldLab-900 transition-colors duration-150"
+          >
+            <span>工作台实测</span>
+            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </Link>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
 export function FamilyScrollytelling() {
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [specimenIdx, setSpecimenIdx] = useState(0);
+  const [hasSwitchedSpecimen, setHasSwitchedSpecimen] = useState(false);
   const [focusedMemberId, setFocusedMemberId] = useState<string>(
     SPECIMENS[0].generations[0].id
   );
@@ -332,18 +512,29 @@ export function FamilyScrollytelling() {
     specimen.generations[0];
 
   const handleSwitchSpecimen = (idx: number) => {
+    setHasSwitchedSpecimen(true);
     setSpecimenIdx(idx);
     setFocusedMemberId(SPECIMENS[idx].generations[0].id);
   };
 
   return (
-    <section
+    <ScrollDepthSection
       id="scenarios"
-      className="bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] py-16 sm:py-24"
+      sectionClassName="scroll-mt-14 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] py-16 sm:py-24"
+      innerClassName="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-10"
     >
-      <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-10">
         {/* 顶部标题与样本切换行（无眉标，无居中堆砌） */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-[var(--border-hairline)]">
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.32, ease: 'easeOut' }
+          }
+          className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-[var(--border-hairline)]"
+        >
           <div className="max-w-2xl space-y-3 min-w-0">
             <h2 className="display-head font-serif font-bold text-[28px] sm:text-[38px] leading-[1.18] tracking-[-0.02em] text-[var(--ink-primary)]">
               同一份食物，三类人群的临床实况同屏对照。
@@ -385,10 +576,20 @@ export function FamilyScrollytelling() {
               );
             })}
           </div>
-        </div>
+        </motion.div>
 
         {/* 样本档案与动态配料 X 光条 */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center border border-[var(--border-hairline)] bg-[var(--bg-canvas)] rounded-[4px] p-4 sm:p-5">
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.32, delay: 0.06, ease: 'easeOut' }
+          }
+          className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center border border-[var(--border-hairline)] bg-[var(--bg-canvas)] rounded-[4px] p-4 sm:p-5"
+        >
           <div className="lg:col-span-4 flex items-center gap-4 min-w-0">
             <img
               src={specimen.imageSrc}
@@ -443,151 +644,23 @@ export function FamilyScrollytelling() {
               })}
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* 三代人同时呈现的建筑细线对照矩阵（摒弃隐藏 2/3 信息的 Tab 卡） */}
         <div className="grid grid-cols-1 lg:grid-cols-3 border border-[var(--border-hairline)] rounded-[4px] bg-[var(--bg-surface)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]">
-          {specimen.generations.map((gen) => {
-            const isSelected = gen.id === activeGen.id;
-            const isDanger = gen.tone === 'danger';
-            const isCaution = gen.tone === 'caution';
-
-            return (
-              <div
-                key={gen.id}
-                onMouseEnter={() => setFocusedMemberId(gen.id)}
-                className={cn(
-                  'relative flex flex-col justify-between p-6 sm:p-7 transition-colors duration-150 min-w-0',
-                  isSelected ? 'bg-[var(--bg-canvas)]/70' : 'bg-[var(--bg-surface)]'
-                )}
-              >
-                {/* 顶部激活标尺指示线 */}
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    'absolute top-0 inset-x-0 h-[3px] transition-opacity duration-150',
-                    isSelected ? 'opacity-100' : 'opacity-0',
-                    isDanger
-                      ? 'bg-risk-danger'
-                      : isCaution
-                      ? 'bg-[#945200]'
-                      : 'bg-[#0B7A53]'
-                  )}
-                />
-
-                <div className="space-y-5">
-                  {/* 成员序号、身份与 PMDA 框线裁决印 */}
-                  <div className="flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setFocusedMemberId(gen.id)}
-                      onFocus={() => setFocusedMemberId(gen.id)}
-                      aria-pressed={isSelected}
-                      className="text-left min-w-0 group"
-                    >
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="font-mono text-[13px] tabular-num text-emeraldLab-700 font-semibold">
-                          {gen.folio}
-                        </span>
-                        <span className="font-serif text-[20px] font-bold text-[var(--ink-primary)] group-hover:text-emeraldLab-700 transition-colors duration-150">
-                          {gen.memberName}
-                        </span>
-                        <span className="font-mono text-[12px] tabular-num text-[var(--ink-secondary)]">
-                          {gen.age}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[13px] text-[var(--ink-secondary)]">
-                        {gen.profileSummary}
-                      </p>
-                    </button>
-
-                    <div className="shrink-0 flex flex-col items-end gap-1">
-                      <span
-                        className={cn(
-                          'px-2.5 py-1 rounded-[3px] border-[1.5px] text-[12px] font-bold whitespace-nowrap',
-                          isDanger
-                            ? 'border-risk-danger bg-risk-dangerBg text-[#991B1B]'
-                            : isCaution
-                            ? 'border-[#945200] bg-risk-cautionBg text-[#945200]'
-                            : 'border-[#0B7A53] bg-risk-safeBg text-[#0B7A53]'
-                        )}
-                      >
-                        {gen.verdictLabel}
-                      </span>
-                      <span className="font-mono text-[11px] tabular-num text-[var(--ink-secondary)]">
-                        指数 {gen.riskScore}/100
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* 核心临床结论 */}
-                  <div className="space-y-2 border-t border-[var(--border-hairline)] pt-4">
-                    <h3 className="text-[16px] font-bold text-[var(--ink-primary)] leading-[1.35]">
-                      {gen.headline}
-                    </h3>
-                    <p className="text-[14px] leading-[1.6] text-[var(--ink-secondary)] prose-pretty">
-                      {gen.explanation}
-                    </p>
-                  </div>
-                </div>
-
-                {/* 底部校准阈值标尺（含 100% 每日上限刻度线） */}
-                <div className="mt-6 pt-4 border-t border-[var(--border-hairline)] space-y-2.5">
-                  <div className="flex items-baseline justify-between gap-2 text-[12px]">
-                    <span className="text-[var(--ink-secondary)]">{gen.rulerLabel}</span>
-                    <span
-                      className={cn(
-                        'font-mono font-semibold tabular-num',
-                        gen.rulerTone === 'danger'
-                          ? 'text-[#B42318]'
-                          : gen.rulerTone === 'caution'
-                          ? 'text-[#945200]'
-                          : 'text-[#0B7A53]'
-                      )}
-                    >
-                      {gen.rulerReading}
-                    </span>
-                  </div>
-
-                  <div className="relative h-2 w-full bg-[var(--ink-primary)]/10 rounded-[2px]">
-                    {/* 100% 日限刻度垂直标记（位于 75% 视口宽处，允许展示超标溢出） */}
-                    <span
-                      aria-hidden="true"
-                      className="absolute -top-1 -bottom-1 left-[75%] w-[1.5px] bg-[var(--ink-primary)]/60 z-10"
-                    />
-                    <div
-                      className={cn(
-                        'h-full w-full rounded-[2px] origin-left transition-transform duration-300 ease-out',
-                        gen.rulerTone === 'danger'
-                          ? 'bg-risk-danger'
-                          : gen.rulerTone === 'caution'
-                          ? 'bg-[#945200]'
-                          : 'bg-[#0B7A53]'
-                      )}
-                      style={{
-                        transform: `scaleX(${Math.min(1, gen.rulerPercent / 133)})`,
-                      }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1 text-[12px]">
-                    <span className="font-mono text-[11px] tabular-num text-[var(--ink-secondary)]">
-                      竖线 = 100% 上限
-                    </span>
-                    <Link
-                      href={`/workbench?sample=${specimen.sampleId}&profile=${gen.profileId}`}
-                      className="inline-flex items-center gap-1 font-medium text-emeraldLab-700 hover:text-emeraldLab-900 transition-colors duration-150"
-                    >
-                      <span>工作台实测</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {specimen.generations.map((gen, idx) => (
+            <GenerationColumnCard
+              key={gen.folio}
+              gen={gen}
+              idx={idx}
+              isSelected={gen.id === activeGen.id}
+              sampleId={specimen.sampleId}
+              hasSwitchedSpecimen={hasSwitchedSpecimen}
+              prefersReducedMotion={prefersReducedMotion}
+              onFocusMember={setFocusedMemberId}
+            />
+          ))}
         </div>
-      </div>
-    </section>
+    </ScrollDepthSection>
   );
 }
