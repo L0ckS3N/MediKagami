@@ -31,7 +31,7 @@ export function AgentTraceCard({ steps, isRunning = false }: AgentTraceCardProps
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-[#101C18] transition-colors duration-150"
+        className="focus-ring-inset w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-[#101C18] transition-colors duration-150"
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-[#101C18] text-emeraldLab-500 border border-emeraldLab-500/35">

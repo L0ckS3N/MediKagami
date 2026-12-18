@@ -368,9 +368,9 @@ export function FamilyScrollytelling() {
                   aria-selected={active}
                   onClick={() => handleSwitchSpecimen(idx)}
                   className={cn(
-                    'relative overflow-hidden px-3.5 py-2 rounded-[3px] text-[13px] font-medium transition-[background-color,color] duration-150 whitespace-nowrap',
+                    'focus-ring-inset focus-visible:z-10 relative overflow-hidden px-3.5 py-2 rounded-[3px] text-[13px] font-medium transition-[background-color,color] duration-150 whitespace-nowrap',
                     active
-                      ? 'bg-[#0B1210] text-[#F6F5F0]'
+                      ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                   )}
                 >

@@ -107,7 +107,7 @@ export function IngredientWall({
                   type="button"
                   onClick={() => onSelectCitation(ref)}
                   className={cn(
-                    'w-full text-left bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] p-4 flex flex-col justify-between gap-2.5 min-w-0 transition-colors duration-150',
+                    'focus-ring-inset w-full text-left bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] p-4 flex flex-col justify-between gap-2.5 min-w-0 transition-colors duration-150',
                     barClass
                   )}
                 >

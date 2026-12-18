@@ -284,9 +284,9 @@ export function HorizontalModeSlider({
                 }
               }}
               className={cn(
-                'relative z-10 flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[7px] text-center transition-colors duration-150 min-w-0',
+                'focus-ring-inset focus-visible:z-20 relative z-10 flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[7px] text-center transition-colors duration-150 min-w-0',
                 isSelected
-                  ? 'text-[#F6F5F0]'
+                  ? 'text-[#F6F5F0] focus-ring-on-dark'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               )}
             >

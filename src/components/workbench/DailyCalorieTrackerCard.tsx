@@ -308,9 +308,9 @@ export function DailyCalorieTrackerCard({
                 setActiveSlotFilter((prev) => (prev === slot ? 'all' : slot))
               }
               className={cn(
-                'relative overflow-hidden px-4 py-2.5 text-left transition-colors duration-150',
+                'focus-ring-inset focus-visible:z-10 relative overflow-hidden px-4 py-2.5 text-left transition-colors duration-150',
                 isActive
-                  ? 'bg-[#0B1210] text-[#F6F5F0]'
+                  ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                   : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]'
               )}
             >

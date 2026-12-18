@@ -354,9 +354,9 @@ export function HeroParallax() {
                       aria-selected={active}
                       onClick={() => handleSelectLens(idx)}
                       className={cn(
-                        'relative px-2.5 sm:px-3 py-2.5 text-left transition-[background-color,color] duration-150 min-w-0',
+                        'focus-ring-inset focus-visible:z-10 relative px-2.5 sm:px-3 py-2.5 text-left transition-[background-color,color] duration-150 min-w-0',
                         active
-                          ? 'bg-[#0B1210] text-[#F6F5F0]'
+                          ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                           : 'bg-transparent text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]'
                       )}
                     >
@@ -547,7 +547,7 @@ export function HeroParallax() {
                     onPointerCancel={handleHandlePointerUp}
                     onKeyDown={handleSliderKeyDown}
                     style={{ touchAction: 'none' }}
-                    className="pointer-events-auto absolute inset-y-0 left-0 -translate-x-1/2 w-10 flex items-end justify-center pb-3 cursor-ew-resize group"
+                    className="focus-ring-inset focus-ring-on-dark pointer-events-auto absolute inset-y-0 left-0 -translate-x-1/2 w-10 flex items-end justify-center pb-3 cursor-ew-resize group"
                   >
                     {/* 2px 绿→琥珀→橙精密光学折射光栅 */}
                     <span

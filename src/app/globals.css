@@ -74,20 +74,39 @@ body {
 }
 
 /* 全局即时可见焦点环（WCAG 2.4.7 & 2.4.13） */
-:where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex='-1']), [role='slider']) {
-  -webkit-tap-highlight-color: transparent;
+@layer base {
+  :where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex='-1']), [role='slider']) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex='-1']), [role='slider']):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    transition-property: none;
+  }
+
+  /* 深色暗房区内的键盘焦点环使用亮祖母绿，确保 ≥3:1 对比 */
+  .dark-surface :where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex='-1']), [role='slider']):focus-visible {
+    outline: 2px solid var(--accent-emerald-500);
+    outline-offset: 2px;
+  }
 }
 
-:where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex='-1']), [role='slider']):focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-  transition-property: none;
-}
+@layer utilities {
+  /* 满幅列表行、分段 Tab 与 overflow-hidden 容器内的交互控件使用内描边焦点环，避免外描边被裁剪或被相邻元素遮挡 */
+  .focus-ring-inset:focus-visible {
+    outline-offset: -2px;
+  }
 
-/* 深色暗房区内的键盘焦点环使用亮祖母绿，确保 ≥3:1 对比 */
-.dark-surface :where(a, button, input, textarea, select, [tabindex]:not([tabindex='-1']), [role='slider']):focus-visible {
-  outline: 2px solid var(--accent-emerald-500);
-  outline-offset: 2px;
+  /* 深色激活态按钮（如 #0B1210）内描边使用高对比亮祖母绿（7.46:1） */
+  .focus-ring-on-dark:focus-visible {
+    outline-color: var(--accent-emerald-500);
+  }
+
+  /* 深色区内的浅色激活态按钮（如 #F6F5F0）内描边使用深祖母绿（5.16:1） */
+  .focus-ring-on-light:focus-visible {
+    outline-color: var(--focus-ring);
+  }
 }
 
 ::selection {

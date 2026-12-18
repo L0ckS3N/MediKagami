@@ -1810,7 +1810,7 @@ export function WorkbenchShell({
             )}
 
             {/* 人群视角胶囊秒切条（<50ms 即时重算）与独立的管理药箱按钮 */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 min-w-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1.5 px-1.5 -mx-1.5 min-w-0">
               <div
                 role="tablist"
                 aria-label="适用人群健康视角切换"
@@ -2311,9 +2311,9 @@ export function WorkbenchShell({
                       aria-pressed={bottomComposerMode === 'followup'}
                       onClick={() => setBottomComposerMode('followup')}
                       className={cn(
-                        'px-2.5 py-1 rounded-full font-medium transition-colors duration-150',
+                        'focus-ring-inset focus-visible:z-10 px-2.5 py-1 rounded-full font-medium transition-colors duration-150',
                         bottomComposerMode === 'followup'
-                          ? 'bg-[#0B1210] text-[#F6F5F0]'
+                          ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                           : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                       )}
                     >
@@ -2324,9 +2324,9 @@ export function WorkbenchShell({
                       aria-pressed={bottomComposerMode === 'analyze'}
                       onClick={() => setBottomComposerMode('analyze')}
                       className={cn(
-                        'px-2.5 py-1 rounded-full font-medium transition-colors duration-150',
+                        'focus-ring-inset focus-visible:z-10 px-2.5 py-1 rounded-full font-medium transition-colors duration-150',
                         bottomComposerMode === 'analyze'
-                          ? 'bg-[#0B1210] text-[#F6F5F0]'
+                          ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                           : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                       )}
                     >

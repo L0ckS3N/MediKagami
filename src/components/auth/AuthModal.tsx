@@ -224,9 +224,9 @@ export function AuthModal() {
                 setError('');
               }}
               className={cn(
-                'inline-flex items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium transition-colors duration-150',
+                'focus-ring-inset focus-visible:z-10 relative inline-flex items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium transition-colors duration-150',
                 tab === 'login'
-                  ? 'bg-[#0B1210] text-[#F6F5F0]'
+                  ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               )}
             >
@@ -247,9 +247,9 @@ export function AuthModal() {
                 setError('');
               }}
               className={cn(
-                'inline-flex items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium transition-colors duration-150',
+                'focus-ring-inset focus-visible:z-10 relative inline-flex items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium transition-colors duration-150',
                 tab === 'register'
-                  ? 'bg-[#0B1210] text-[#F6F5F0]'
+                  ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               )}
             >

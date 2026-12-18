@@ -178,9 +178,9 @@ export function DrugCollisionStage() {
                     aria-selected={active}
                     onClick={() => setSceneKey(key)}
                     className={cn(
-                      'relative overflow-hidden inline-flex items-baseline gap-2 px-4 py-2 rounded-[3px] text-[13px] font-medium transition-[background-color,color] duration-150 whitespace-nowrap',
+                      'focus-ring-inset focus-visible:z-10 relative overflow-hidden inline-flex items-baseline gap-2 px-4 py-2 rounded-[3px] text-[13px] font-medium transition-[background-color,color] duration-150 whitespace-nowrap',
                       active
-                        ? 'bg-[#F6F5F0] text-[#0B1210]'
+                        ? 'bg-[#F6F5F0] text-[#0B1210] focus-ring-on-light'
                         : 'text-[rgba(246,245,240,0.78)] hover:text-[#F6F5F0]'
                     )}
                   >

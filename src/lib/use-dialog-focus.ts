@@ -1,6 +1,10 @@
 'use client';
 
 import { useEffect, type RefObject } from 'react';
+import {
+  getLastInputModality,
+  isEditableOrNativeSelectElement,
+} from '@/lib/focus-modality';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -39,6 +43,19 @@ export function useDialogFocusTrap(options: {
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
+    let previouslyMatchedFocusVisible = false;
+    try {
+      previouslyMatchedFocusVisible = Boolean(
+        previouslyFocused?.matches(':focus-visible')
+      );
+    } catch {
+      previouslyMatchedFocusVisible = false;
+    }
+
+    const openedByKeyboard =
+      getLastInputModality() === 'keyboard' || previouslyMatchedFocusVisible;
+    let usedKeyboardNavInside = false;
+
     const container = containerRef.current;
     if (container) {
       // 若焦点不在弹窗内，将初始焦点移至弹窗首个可聚焦控件（或容器本身）
@@ -53,10 +70,29 @@ export function useDialogFocusTrap(options: {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && onClose) {
+      if (event.key === 'Escape' && !event.isComposing && onClose) {
+        event.preventDefault();
         event.stopPropagation();
+        // 鼠标打开且未在弹窗内使用键盘导航时，关闭前清除弹窗内焦点，避免退场动画期间闪烁焦点框
+        if (!openedByKeyboard && !usedKeyboardNavInside) {
+          const active = document.activeElement;
+          const root = containerRef.current;
+          if (active instanceof HTMLElement && (!root || root.contains(active))) {
+            active.blur();
+          }
+        }
         onClose();
         return;
+      }
+
+      if (
+        event.key === 'Tab' ||
+        (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(
+          event.key
+        ) &&
+          !isEditableOrNativeSelectElement(document.activeElement))
+      ) {
+        usedKeyboardNavInside = true;
       }
 
       if (event.key !== 'Tab') return;
@@ -89,8 +125,23 @@ export function useDialogFocusTrap(options: {
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
-      if (previouslyFocused && previouslyFocused.isConnected) {
-        previouslyFocused.focus({ preventScroll: true });
+      const active = document.activeElement;
+      const focusStillInsideOrBody =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        Boolean(container?.contains(active));
+
+      if (openedByKeyboard || usedKeyboardNavInside) {
+        if (
+          focusStillInsideOrBody &&
+          previouslyFocused &&
+          previouslyFocused.isConnected
+        ) {
+          previouslyFocused.focus({ preventScroll: true });
+        }
+      } else if (active instanceof HTMLElement && container?.contains(active)) {
+        active.blur();
       }
     };
   }, [open, containerRef, onClose]);

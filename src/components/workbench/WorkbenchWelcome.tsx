@@ -278,7 +278,7 @@ export function WorkbenchWelcome({
             {/* 轻量访客与隐私提示 */}
             <div className="mt-5 w-full flex items-center justify-center text-[12px] text-[var(--ink-secondary)]">
               {!user ? (
-                <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-[20px] sm:rounded-full bg-[#0B1210] text-[#F6F5F0] px-3.5 py-2 sm:pl-3.5 sm:pr-1.5 sm:py-1 border border-[rgba(246,245,240,0.14)]">
+                <div className="dark-surface inline-flex flex-wrap items-center justify-center gap-2 rounded-[20px] sm:rounded-full bg-[#0B1210] text-[#F6F5F0] px-3.5 py-2 sm:pl-3.5 sm:pr-1.5 sm:py-1 border border-[rgba(246,245,240,0.14)]">
                   <span className="inline-flex items-center gap-1.5 text-[11.5px] text-center">
                     <Lock className="h-3 w-3 text-[#FBBF24] shrink-0" />
                     <span>
@@ -554,7 +554,7 @@ export function WorkbenchWelcome({
         {/* 底部轻量访客与隐私提示 */}
         <div className="shrink-0 max-w-[660px] w-full mx-auto pt-2 flex flex-wrap items-center justify-center gap-3 text-[12px] text-[var(--ink-secondary)]">
           {!user ? (
-            <div className="inline-flex flex-wrap items-center justify-center gap-2.5 rounded-full bg-[#0B1210] text-[#F6F5F0] pl-3.5 pr-1.5 py-1 border border-[rgba(246,245,240,0.14)]">
+            <div className="dark-surface inline-flex flex-wrap items-center justify-center gap-2.5 rounded-full bg-[#0B1210] text-[#F6F5F0] pl-3.5 pr-1.5 py-1 border border-[rgba(246,245,240,0.14)]">
               <span className="inline-flex items-center gap-1.5 text-[11.5px]">
                 <Lock className="h-3 w-3 text-[#FBBF24]" />
                 <span>

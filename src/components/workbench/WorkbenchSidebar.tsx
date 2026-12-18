@@ -298,7 +298,7 @@ export function WorkbenchSidebar({
           type="button"
           aria-expanded={recordsOpen}
           onClick={onToggleRecordsOpen}
-          className="shrink-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+          className="focus-ring-inset shrink-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 hover:bg-[var(--bg-canvas)] transition-colors duration-150"
         >
           <div className="flex items-center gap-2 min-w-0">
             <History
@@ -356,7 +356,7 @@ export function WorkbenchSidebar({
                 onKeyDown={(e) => handleRecordTabKeyDown(e, 0)}
                 onClick={() => onChangeRecordCategory('uploads')}
                 className={cn(
-                  'relative py-2 px-2 text-[11.5px] font-semibold transition-colors duration-150 flex items-center justify-center gap-1.5',
+                  'focus-ring-inset focus-visible:z-10 relative py-2 px-2 text-[11.5px] font-semibold transition-colors duration-150 flex items-center justify-center gap-1.5',
                   recordCategory === 'uploads'
                     ? 'text-[var(--ink-primary)] bg-[var(--bg-surface)]'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -385,7 +385,7 @@ export function WorkbenchSidebar({
                 onKeyDown={(e) => handleRecordTabKeyDown(e, 1)}
                 onClick={() => onChangeRecordCategory('samples')}
                 className={cn(
-                  'relative py-2 px-2 text-[11.5px] font-semibold transition-colors duration-150 flex items-center justify-center gap-1.5 border-l border-[var(--border-hairline)]',
+                  'focus-ring-inset focus-visible:z-10 relative py-2 px-2 text-[11.5px] font-semibold transition-colors duration-150 flex items-center justify-center gap-1.5 border-l border-[var(--border-hairline)]',
                   recordCategory === 'samples'
                     ? 'text-[var(--ink-primary)] bg-[var(--bg-surface)]'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -429,7 +429,7 @@ export function WorkbenchSidebar({
                           type="button"
                           onClick={() => onSelectHistoryItem(item)}
                           className={cn(
-                            'group w-full text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[11.5px] transition-colors duration-150',
+                            'focus-ring-inset group w-full text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[11.5px] transition-colors duration-150',
                             isActiveHistory
                               ? 'bg-[var(--bg-canvas)] border-l-2 border-l-[#0B1210]'
                               : 'hover:bg-[var(--bg-canvas)]/70'
@@ -493,7 +493,7 @@ export function WorkbenchSidebar({
                         type="button"
                         onClick={() => onSelectSample(sample)}
                         className={cn(
-                          'group w-full text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[11.5px] transition-colors duration-150',
+                          'focus-ring-inset group w-full text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[11.5px] transition-colors duration-150',
                           isSelected
                             ? 'bg-[var(--bg-canvas)] border-l-2 border-l-[#0B1210]'
                             : 'hover:bg-[var(--bg-canvas)]/70'
