@@ -1,7 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import { JetBrains_Mono, Noto_Sans_SC, Noto_Serif_SC } from 'next/font/google';
+import { AssetConfigProvider } from '@/components/providers/AssetConfigProvider';
 import { MotionProvider } from '@/components/providers/MotionProvider';
+import { resolveServerAssetBaseUrl } from '@/lib/media';
 import './globals.css';
+
+export const dynamic = 'force-dynamic';
 
 const notoSansSc = Noto_Sans_SC({
   display: 'swap',
@@ -53,6 +57,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const assetBaseUrl = resolveServerAssetBaseUrl();
+
   return (
     <html
       lang="zh-CN"
@@ -66,7 +72,9 @@ export default function RootLayout({
         >
           跳至主要内容
         </a>
-        <MotionProvider>{children}</MotionProvider>
+        <AssetConfigProvider assetBaseUrl={assetBaseUrl}>
+          <MotionProvider>{children}</MotionProvider>
+        </AssetConfigProvider>
       </body>
     </html>
   );

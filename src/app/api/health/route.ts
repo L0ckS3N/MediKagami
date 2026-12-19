@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { KNOWLEDGE_BASE_STATS } from '@/data/knowledge-base';
+import { resolveServerAssetBaseUrl } from '@/lib/media';
 import { resolveAiConfig } from '@/lib/server/ai-provider';
 import { isDemoLoginEnabled } from '@/lib/server/auth';
 import { getDbStats } from '@/lib/server/db';
@@ -25,6 +26,9 @@ export async function GET(): Promise<NextResponse> {
       },
       ai: {
         configured: aiConfig.configured,
+      },
+      assets: {
+        remoteConfigured: Boolean(resolveServerAssetBaseUrl()),
       },
       mcp: {
         endpoint: '/api/mcp',

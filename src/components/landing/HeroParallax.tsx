@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, MoveHorizontal } from 'lucide-react';
 import { ScrollDepthSection } from '@/components/landing/ScrollDepthSection';
+import { ShowcaseImage } from '@/components/ui/ShowcaseImage';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
 import { runDeterministicAnalysis } from '@/lib/deterministic-engine';
@@ -432,8 +433,8 @@ export function HeroParallax() {
                 className="relative aspect-[16/10] sm:aspect-[16/9.8] w-full bg-[#F6F5F0] overflow-hidden cursor-ew-resize select-none"
               >
                 {/* 底层 A：日光实景摄影 */}
-                <img
-                  src="/samples/hero-kagami-specimen.webp"
+                <ShowcaseImage
+                  filename="hero-kagami-specimen.webp"
                   alt="杯中鲜榨红西柚气泡饮与新鲜红西柚切块实拍图"
                   className="absolute inset-0 h-full w-full object-cover outline outline-1 -outline-offset-1 outline-black/10"
                 />
@@ -456,8 +457,8 @@ export function HeroParallax() {
                       : 'clip-path 320ms cubic-bezier(0.2, 0, 0, 1)',
                   }}
                 >
-                  <img
-                    src="/samples/hero-kagami-specimen.webp"
+                  <ShowcaseImage
+                    filename="hero-kagami-specimen.webp"
                     alt=""
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-[0.16] grayscale contrast-125"

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import { ScrollDepthSection } from '@/components/landing/ScrollDepthSection';
+import { ShowcaseImage } from '@/components/ui/ShowcaseImage';
 import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
 import { runDeterministicAnalysis } from '@/lib/deterministic-engine';
@@ -46,7 +47,7 @@ interface BroadsheetSpecimen {
   category: string;
   barcode: string;
   netWeight: string;
-  imageSrc: string;
+  imageFile: string;
   imageAlt: string;
   ingredients: SpecimenIngredient[];
   generations: GenerationAssessment[];
@@ -177,7 +178,7 @@ function buildYolkPieSpecimen(): BroadsheetSpecimen {
     category: '烘焙糕点样本',
     barcode: sample.packagingMeta.barcode,
     netWeight: sample.nutrition?.servingLabel ?? sample.packagingMeta.netWeight,
-    imageSrc: `/samples/${sample.edgeOneFile}`,
+    imageFile: sample.assetFile,
     imageAlt: '切开的法式夹心蛋黄派实拍图',
     ingredients,
     generations,
@@ -310,7 +311,7 @@ function buildBraisedPorkSpecimen(): BroadsheetSpecimen {
     category: '日常中式餐盘样本',
     barcode: sample.packagingMeta.netWeight,
     netWeight: `约 ${meal?.totalCaloriesKcal ?? 775} kcal`,
-    imageSrc: `/samples/${sample.edgeOneFile}`,
+    imageFile: sample.assetFile,
     imageAlt: '红烧肉盖饭配青菜、卤蛋与例汤实拍图',
     ingredients,
     generations,
@@ -591,8 +592,8 @@ export function FamilyScrollytelling() {
           className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center border border-[var(--border-hairline)] bg-[var(--bg-canvas)] rounded-[4px] p-4 sm:p-5"
         >
           <div className="lg:col-span-4 flex items-center gap-4 min-w-0">
-            <img
-              src={specimen.imageSrc}
+            <ShowcaseImage
+              filename={specimen.imageFile}
               alt={specimen.imageAlt}
               className="h-20 w-28 sm:h-24 sm:w-32 shrink-0 rounded-[3px] object-cover outline outline-1 -outline-offset-1 outline-black/10"
             />

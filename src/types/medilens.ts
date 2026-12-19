@@ -160,7 +160,7 @@ export interface PresetSample {
   subtitle: string;
   tag: string;
   badgeColor: 'emerald' | 'amber' | 'rose';
-  edgeOneFile: string; // hosted on EdgeOne Makers, falls back to /samples/<file>
+  assetFile: string; // remote object storage / CDN file, falls back to /samples/<file>
   palette: {
     from: string;
     to: string;

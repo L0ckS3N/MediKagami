@@ -172,7 +172,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     subtitle: '含红西柚浓缩汁与果葡糖浆',
     tag: '食药冲突',
     badgeColor: 'rose',
-    edgeOneFile: 'grapefruit-soda.webp',
+    assetFile: 'grapefruit-soda.webp',
     palette: {
       from: '#FFE8E5',
       to: '#FFD3C8',
@@ -204,7 +204,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     subtitle: '含脱氢乙酸钠、酒精及花生痕量',
     tag: '新国标 · 过敏',
     badgeColor: 'rose',
-    edgeOneFile: 'yolk-pie.webp',
+    assetFile: 'yolk-pie.webp',
     palette: {
       from: '#FFF3D6',
       to: '#FBE0A3',
@@ -245,7 +245,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     subtitle: '含植脂末、黑糖糖浆与代糖',
     tag: '高糖留意',
     badgeColor: 'amber',
-    edgeOneFile: 'boba-tea.webp',
+    assetFile: 'boba-tea.webp',
     palette: {
       from: '#F3EAE0',
       to: '#E3CFB8',
@@ -277,7 +277,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     subtitle: '常见复方感冒药组合检测',
     tag: '成分叠加',
     badgeColor: 'rose',
-    edgeOneFile: 'cold-meds.webp',
+    assetFile: 'cold-meds.webp',
     palette: {
       from: '#E6F4EE',
       to: '#CBE8DC',
@@ -314,7 +314,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     subtitle: '头孢类抗生素与含醇中成药检测',
     tag: '用药禁忌',
     badgeColor: 'rose',
-    edgeOneFile: 'cefixime-huoxiang.webp',
+    assetFile: 'cefixime-huoxiang.webp',
     palette: {
       from: '#FEECEB',
       to: '#FBD5D1',
@@ -351,7 +351,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     subtitle: '配料精简的日常植物饮品',
     tag: '配料干净',
     badgeColor: 'emerald',
-    edgeOneFile: 'clean-oatmilk.webp',
+    assetFile: 'clean-oatmilk.webp',
     palette: {
       from: '#E9F7F1',
       to: '#CDEEE0',
@@ -383,7 +383,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     subtitle: '约 775 kcal · 4 道菜品拆解（高油高钠）',
     tag: '餐食热量 · 775卡',
     badgeColor: 'amber',
-    edgeOneFile: 'meal-braised-pork.webp',
+    assetFile: 'meal-braised-pork.webp',
     palette: {
       from: '#FFF2E6',
       to: '#FAD9BE',
@@ -418,7 +418,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     subtitle: '约 530 kcal · 高蛋白低 GI 均衡减脂餐',
     tag: '餐食热量 · 530卡',
     badgeColor: 'emerald',
-    edgeOneFile: 'meal-fitness-bowl.webp',
+    assetFile: 'meal-fitness-bowl.webp',
     palette: {
       from: '#E8F7EF',
       to: '#CBEBD9',

@@ -1,0 +1,54 @@
+'use client';
+
+import React from 'react';
+import { useShowcaseAssetFallback } from '@/lib/use-showcase-asset';
+
+interface ShowcaseImageProps
+  extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> {
+  filename: string;
+  hasLocalFile?: boolean;
+  fallbackTimeoutMs?: number;
+}
+
+/**
+ * 公开展示图组件：优先从 ASSET_BASE_URL 对象存储/CDN 加载，
+ * 失败或挂起超时时自动无感回退至本地 /samples/<filename>。
+ */
+export function ShowcaseImage({
+  filename,
+  alt = '',
+  hasLocalFile = true,
+  fallbackTimeoutMs = 6000,
+  onLoad,
+  onError,
+  ...rest
+}: ShowcaseImageProps) {
+  const { imgRef, activeSrc, handleLoad, handleError } =
+    useShowcaseAssetFallback({
+      filename,
+      hasLocalFile,
+      fallbackTimeoutMs,
+    });
+
+  if (!activeSrc) {
+    return null;
+  }
+
+  return (
+    <img
+      key={activeSrc}
+      ref={imgRef}
+      src={activeSrc}
+      alt={alt}
+      onLoad={(e) => {
+        handleLoad();
+        onLoad?.(e);
+      }}
+      onError={(e) => {
+        handleError();
+        onError?.(e);
+      }}
+      {...rest}
+    />
+  );
+}

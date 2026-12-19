@@ -239,7 +239,7 @@ export function WorkbenchSidebar({
               <div className="relative w-full">
                 <SamplePackagingVisual
                   sample={currentSample}
-                  hasLocalFile={localSampleSet.has(currentSample.edgeOneFile)}
+                  hasLocalFile={localSampleSet.has(currentSample.assetFile)}
                   compact
                 />
                 <span className="absolute top-1.5 left-1.5 z-10 rounded-[3px] bg-[#0B1210]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#F6F5F0]">
@@ -503,7 +503,7 @@ export function WorkbenchSidebar({
                           <div className="w-10 shrink-0">
                             <SamplePackagingVisual
                               sample={sample}
-                              hasLocalFile={localSampleSet.has(sample.edgeOneFile)}
+                              hasLocalFile={localSampleSet.has(sample.assetFile)}
                               compact
                             />
                           </div>

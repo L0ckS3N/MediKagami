@@ -12,7 +12,7 @@ export function getAvailableLocalSampleFiles(): string[] {
     if (!fs.existsSync(samplesDir)) {
       return [];
     }
-    return PRESET_SAMPLES.map((s) => s.edgeOneFile).filter((filename) =>
+    return PRESET_SAMPLES.map((s) => s.assetFile).filter((filename) =>
       fs.existsSync(path.join(samplesDir, filename))
     );
   } catch {

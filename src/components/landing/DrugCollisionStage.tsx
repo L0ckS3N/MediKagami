@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import { ScrollDepthSection } from '@/components/landing/ScrollDepthSection';
+import { ShowcaseImage } from '@/components/ui/ShowcaseImage';
 import { cn } from '@/lib/utils';
 
 interface CollisionScene {
@@ -12,7 +13,7 @@ interface CollisionScene {
   caseCode: string;
   sampleId: string;
   tabLabel: string;
-  imageSrc: string;
+  imageFile: string;
   imageAlt: string;
   drugA: {
     title: string;
@@ -52,7 +53,7 @@ const COLLISION_SCENES: Record<CollisionScene['id'], CollisionScene> = {
     caseCode: '01',
     sampleId: 'sample-cold-meds',
     tabLabel: '999 感冒灵 × 泰诺',
-    imageSrc: '/samples/cold-meds.webp',
+    imageFile: 'cold-meds.webp',
     imageAlt: '泰诺对乙酰氨基酚缓释片与 999 感冒灵药盒同框实拍图',
     drugA: {
       title: '999 感冒灵颗粒',
@@ -98,7 +99,7 @@ const COLLISION_SCENES: Record<CollisionScene['id'], CollisionScene> = {
     caseCode: '02',
     sampleId: 'sample-cefixime-huoxiang',
     tabLabel: '头孢克肟 × 藿香正气水',
-    imageSrc: '/samples/cefixime-huoxiang.webp',
+    imageFile: 'cefixime-huoxiang.webp',
     imageAlt: '头孢克肟药盒与藿香正气水同框实拍图',
     drugA: {
       title: '头孢克肟分散片',
@@ -256,8 +257,8 @@ export function DrugCollisionStage() {
           <div className="lg:col-span-4 bg-[#101C18]/50 flex flex-col divide-y divide-[rgba(246,245,240,0.12)] min-w-0">
             <div className="p-4 sm:p-5">
               <div className="overflow-hidden rounded-[3px] aspect-[16/9] bg-[#F6F5F0]">
-                <img
-                  src={scene.imageSrc}
+                <ShowcaseImage
+                  filename={scene.imageFile}
                   alt={scene.imageAlt}
                   className="h-full w-full object-cover outline outline-1 -outline-offset-1 outline-white/10"
                 />

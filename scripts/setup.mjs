@@ -108,8 +108,8 @@ function renderEnvContent(cfg, forDocker) {
     `RATE_LIMIT_PER_MINUTE=${cfg.RATE_LIMIT_PER_MINUTE}`,
     `CHAT_RATE_LIMIT_PER_MINUTE=${cfg.CHAT_RATE_LIMIT_PER_MINUTE}`,
     '',
-    '# 5. 可选：腾讯云 EdgeOne Makers 公开示例图域名（留空默认回退 /samples）',
-    `NEXT_PUBLIC_EDGEONE_ASSET_BASE=${cfg.NEXT_PUBLIC_EDGEONE_ASSET_BASE}`,
+    '# 5. 可选：静态示例图对象存储 / CDN 域名（留空默认回退本地 /samples，远端失败自动回退本地）',
+    `ASSET_BASE_URL=${cfg.ASSET_BASE_URL}`,
     '',
     '# 6. 服务端口',
     `APP_PORT=${cfg.APP_PORT}`,
@@ -231,7 +231,11 @@ async function main() {
     DAILY_REQUEST_LIMIT: existing.DAILY_REQUEST_LIMIT || '300',
     RATE_LIMIT_PER_MINUTE: existing.RATE_LIMIT_PER_MINUTE || '6',
     CHAT_RATE_LIMIT_PER_MINUTE: existing.CHAT_RATE_LIMIT_PER_MINUTE || '20',
-    NEXT_PUBLIC_EDGEONE_ASSET_BASE: existing.NEXT_PUBLIC_EDGEONE_ASSET_BASE || '',
+    ASSET_BASE_URL:
+      existing.ASSET_BASE_URL ||
+      existing.NEXT_PUBLIC_ASSET_BASE_URL ||
+      existing.NEXT_PUBLIC_EDGEONE_ASSET_BASE ||
+      '',
     APP_PORT: existing.APP_PORT || '3000',
   };
 
@@ -314,6 +318,10 @@ async function main() {
     cfg.ENABLE_DEMO_LOGIN = demoSwitch.toLowerCase() === 'false' ? 'false' : 'true';
     cfg.USER_DAILY_AI_LIMIT = await ask('单用户每日 AI 调用上限', defaults.USER_DAILY_AI_LIMIT);
     cfg.DAILY_REQUEST_LIMIT = await ask('全站每日 AI 调用硬熔断上限', defaults.DAILY_REQUEST_LIMIT);
+    cfg.ASSET_BASE_URL = await ask(
+      '静态示例图对象存储 / CDN 域名（可选，留空走本地 /samples）',
+      defaults.ASSET_BASE_URL
+    );
     cfg.APP_PORT = await ask('服务监听端口', defaults.APP_PORT);
 
     console.log('\n【步骤 4/4】写入配置文件与依赖检查：');

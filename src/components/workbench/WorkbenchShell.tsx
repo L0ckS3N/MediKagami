@@ -2038,7 +2038,7 @@ export function WorkbenchShell({
                     <div className="w-full sm:w-40 shrink-0">
                       <SamplePackagingVisual
                         sample={currentOrigin.sample}
-                        hasLocalFile={localSampleSet.has(currentOrigin.sample.edgeOneFile)}
+                        hasLocalFile={localSampleSet.has(currentOrigin.sample.assetFile)}
                         compact
                       />
                     </div>

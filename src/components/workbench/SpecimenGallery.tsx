@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 import type { PresetSample } from '@/types/medilens';
-import { resolveShowcaseAssetUrl } from '@/lib/media';
+import { useShowcaseAssetFallback } from '@/lib/use-showcase-asset';
 import { cn } from '@/lib/utils';
 import { SampleArtwork } from './SampleArtwork';
 
@@ -15,36 +15,11 @@ export function SamplePackagingVisual({
   hasLocalFile: boolean;
   compact?: boolean;
 }) {
-  const { primaryUrl, fallbackUrl } = resolveShowcaseAssetUrl(sample.edgeOneFile);
-  const candidateUrls = useMemo(() => {
-    const list: string[] = [];
-    if (primaryUrl) list.push(primaryUrl);
-    if (hasLocalFile) list.push(fallbackUrl);
-    return list;
-  }, [primaryUrl, fallbackUrl, hasLocalFile]);
-
-  const [attemptIdx, setAttemptIdx] = useState(0);
-  const [imgLoaded, setImgLoaded] = useState(false);
-  const imgRef = useRef<HTMLImageElement | null>(null);
-
-  const activeSrc = candidateUrls[attemptIdx] ?? null;
-
-  useEffect(() => {
-    setAttemptIdx(0);
-    setImgLoaded(false);
-  }, [sample.id]);
-
-  useEffect(() => {
-    const el = imgRef.current;
-    if (el && el.complete && el.naturalWidth > 0) {
-      setImgLoaded(true);
-    }
-  }, [activeSrc]);
-
-  const handleImgError = () => {
-    setImgLoaded(false);
-    setAttemptIdx((prev) => prev + 1);
-  };
+  const { imgRef, activeSrc, imgLoaded, handleLoad, handleError } =
+    useShowcaseAssetFallback({
+      filename: sample.assetFile,
+      hasLocalFile,
+    });
 
   return (
     <div
@@ -55,11 +30,12 @@ export function SamplePackagingVisual({
     >
       {activeSrc && (
         <img
+          key={activeSrc}
           ref={imgRef}
           src={activeSrc}
           alt={sample.title}
-          onLoad={() => setImgLoaded(true)}
-          onError={handleImgError}
+          onLoad={handleLoad}
+          onError={handleError}
           className={cn(
             'absolute inset-0 h-full w-full object-cover outline outline-1 -outline-offset-1 outline-black/10 transition-[opacity,transform] duration-300 group-hover:scale-[1.03]',
             imgLoaded ? 'opacity-100' : 'opacity-0'
