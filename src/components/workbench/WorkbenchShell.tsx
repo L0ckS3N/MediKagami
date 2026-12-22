@@ -297,8 +297,11 @@ export function WorkbenchShell({
   const mobileSidebarRef = useRef<HTMLElement | null>(null);
   const profileTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const pendingUrlProfileRef = useRef<string | null>(null);
+  const urlHydratedRef = useRef(false);
+  const reportComposerInputRef = useRef<HTMLInputElement | null>(null);
 
   // 工作台壳层交互状态
+  const [urlHydrated, setUrlHydrated] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false); // 默认折叠起来的记录区（含上传记录与内置示例两个分类）
@@ -315,6 +318,7 @@ export function WorkbenchShell({
   const [posterOpen, setPosterOpen] = useState(false);
   const [selectedCitation, setSelectedCitation] = useState<RagReference | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [composerError, setComposerError] = useState<string | null>(null);
   const [confirmClearChat, setConfirmClearChat] = useState(false);
 
   const [currentOrigin, setCurrentOrigin] = useState<InputOrigin>({
@@ -400,46 +404,75 @@ export function WorkbenchShell({
   // 支持从首页带参跳转指定示例、模式或适用人群（例如 /workbench?sample=sample-cold-meds&profile=profile-self 或 /workbench?mode=meal）
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const profileParam = params.get('profile')?.trim() || null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const profileParam = params.get('profile')?.trim() || null;
 
-    let appliedExplicitProfile = false;
-    if (profileParam) {
-      const knownProfiles = [
-        ...useMediLensStore.getState().profiles,
-        ...DEFAULT_FAMILY_PROFILES,
-      ];
-      if (knownProfiles.some((p) => p.id === profileParam)) {
-        setActiveProfileId(profileParam);
-        appliedExplicitProfile = true;
-      } else {
-        pendingUrlProfileRef.current = profileParam;
-      }
-    }
-
-    const sampleId = params.get('sample');
-    if (sampleId) {
-      const matched = PRESET_SAMPLES.find((s) => s.id === sampleId);
-      if (matched) {
-        setActiveMode(matched.mode);
-        setCurrentOrigin({ type: 'sample', sample: matched });
-        if (!appliedExplicitProfile && matched.defaultFocusProfileId) {
-          setActiveProfileId(matched.defaultFocusProfileId);
+      let appliedExplicitProfile = false;
+      if (profileParam) {
+        const knownProfiles = [
+          ...useMediLensStore.getState().profiles,
+          ...DEFAULT_FAMILY_PROFILES,
+        ];
+        if (knownProfiles.some((p) => p.id === profileParam)) {
+          setActiveProfileId(profileParam);
+          appliedExplicitProfile = true;
+        } else {
+          pendingUrlProfileRef.current = profileParam;
         }
-        setViewStage('report');
-        return;
       }
-    }
 
-    const modeParam = params.get('mode');
-    if (modeParam === 'food' || modeParam === 'meal' || modeParam === 'drug') {
-      setActiveMode(modeParam);
-      const matchedSample = PRESET_SAMPLES.find((s) => s.mode === modeParam);
-      if (matchedSample) {
-        setCurrentOrigin({ type: 'sample', sample: matchedSample });
+      const sampleId = params.get('sample');
+      if (sampleId) {
+        const matched = PRESET_SAMPLES.find((s) => s.id === sampleId);
+        if (matched) {
+          setActiveMode(matched.mode);
+          setCurrentOrigin({ type: 'sample', sample: matched });
+          if (!appliedExplicitProfile && matched.defaultFocusProfileId) {
+            setActiveProfileId(matched.defaultFocusProfileId);
+          }
+          setViewStage('report');
+          return;
+        }
       }
+
+      const modeParam = params.get('mode');
+      if (modeParam === 'food' || modeParam === 'meal' || modeParam === 'drug') {
+        setActiveMode(modeParam);
+        const matchedSample = PRESET_SAMPLES.find((s) => s.mode === modeParam);
+        if (matchedSample) {
+          setCurrentOrigin({ type: 'sample', sample: matchedSample });
+        }
+      }
+    } finally {
+      urlHydratedRef.current = true;
+      setUrlHydrated(true);
     }
   }, [setActiveMode, setActiveProfileId]);
+
+  // 将工作台当前状态（示例/模式 + 适用人群）实时同步到 URL 查询参数，支持刷新复现与分享直达
+  useEffect(() => {
+    if (typeof window === 'undefined' || !urlHydratedRef.current || !urlHydrated) {
+      return;
+    }
+    const nextParams = new URLSearchParams();
+    if (viewStage === 'report' && currentOrigin.type === 'sample') {
+      nextParams.set('sample', currentOrigin.sample.id);
+      nextParams.set('profile', activeProfileId);
+    } else {
+      nextParams.set('mode', activeMode);
+      nextParams.set('profile', activeProfileId);
+    }
+    const nextSearch = `?${nextParams.toString()}`;
+    if (window.location.search !== nextSearch) {
+      window.history.replaceState(null, '', `${window.location.pathname}${nextSearch}`);
+    }
+  }, [urlHydrated, viewStage, currentOrigin, activeMode, activeProfileId]);
+
+  // 输入内容、模式或视图切换时自动清除空提交校验提示
+  useEffect(() => {
+    setComposerError(null);
+  }, [customInput, followUpInput, activeMode, bottomComposerMode, viewStage]);
 
   // 若 URL 指定了自定义档案 ID，在本地/云端档案水合后自动应用
   useEffect(() => {
@@ -866,32 +899,34 @@ export function WorkbenchShell({
                   cachedAt: Date.now(),
                 });
 
-                const isPhotoOrigin =
-                  origin.type === 'image' ||
-                  (origin.type === 'history' &&
-                    Boolean(origin.snapshot.imagePreviewDataUrl));
-                void recordHistory(
-                  {
-                    id: merged.id,
-                    createdAt: merged.timestamp,
-                    mode: merged.mode,
-                    itemTitle: isPhotoOrigin
-                      ? merged.itemTitle.startsWith('实拍检测：')
-                        ? merged.itemTitle
-                        : `实拍检测：${merged.itemTitle}`
-                      : merged.itemTitle,
-                    profileId: merged.profileId,
-                    profileName: merged.profileSnapshotName,
-                    overallRisk: merged.overallRisk,
-                    thumbnailDataUrl: merged.imagePreviewDataUrl,
-                    sampleId: origin.type === 'sample' ? origin.sample.id : undefined,
-                    rawText: origin.type === 'custom' ? origin.rawText : undefined,
-                    cacheKey,
-                    reportSnapshot: merged,
-                    summary: merged.verdictTitle,
-                  },
-                  { skipCloudSync: Boolean(user) }
-                );
+                if (origin.type === 'image' || origin.type === 'custom') {
+                  const stableRecordId =
+                    origin.type === 'custom'
+                      ? `custom-${origin.mode}-${origin.rawText.trim().slice(0, 40)}`
+                      : `image-${origin.mode}-${origin.imagePreviewDataUrl.length}-${origin.imagePreviewDataUrl.slice(-16)}`;
+                  const isPhotoOrigin = origin.type === 'image';
+                  void recordHistory(
+                    {
+                      id: stableRecordId,
+                      createdAt: merged.timestamp,
+                      mode: merged.mode,
+                      itemTitle: isPhotoOrigin
+                        ? merged.itemTitle.startsWith('实拍检测：')
+                          ? merged.itemTitle
+                          : `实拍检测：${merged.itemTitle}`
+                        : merged.itemTitle,
+                      profileId: merged.profileId,
+                      profileName: merged.profileSnapshotName,
+                      overallRisk: merged.overallRisk,
+                      thumbnailDataUrl: merged.imagePreviewDataUrl,
+                      rawText: origin.type === 'custom' ? origin.rawText : undefined,
+                      cacheKey,
+                      reportSnapshot: merged,
+                      summary: merged.verdictTitle,
+                    },
+                    { skipCloudSync: Boolean(user) }
+                  );
+                }
               }
             }
           } else if (event === 'error') {
@@ -1090,6 +1125,80 @@ export function WorkbenchShell({
       compressionStats: unscaledDisplayResult.compressionStats,
     });
 
+    const sortedNrv = (recalculated.nrvMetrics ?? [])
+      .slice()
+      .sort((a, b) => b.percent - a.percent);
+    const topMetric = sortedNrv[0];
+    const hasHighNrv = sortedNrv.some(
+      (m) => m.status === 'HIGH' || m.status === 'FATAL'
+    );
+    const syncedMcpTrace = unscaledDisplayResult.mcpTrace.map((step) => {
+      if (
+        step.toolName === 'calc_nutrition_nrv' ||
+        step.id === 'step-mcp-nrv' ||
+        step.id === 'trace-nrv'
+      ) {
+        return {
+          ...step,
+          status: (hasHighNrv ? 'flagged' : 'done') as McpTraceStep['status'],
+          summary: topMetric
+            ? `按「${activeProfile.name}」${portionMultiplier}× 校准份量重算完成，最高占比项：${topMetric.label} ${topMetric.percent}%`
+            : `按「${activeProfile.name}」${portionMultiplier}× 校准份量完成个性化 NRV% 重算`,
+          payloadPreview: {
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            tool: 'calc_nutrition_nrv',
+            isError: false,
+            portionMultiplier,
+            profile: activeProfile.name,
+            highestRisk: hasHighNrv
+              ? 'HIGH'
+              : sortedNrv.some((m) => m.status === 'CAUTION')
+              ? 'CAUTION'
+              : 'SAFE',
+            metricsCount: sortedNrv.length,
+            metrics: Object.fromEntries(
+              sortedNrv.map((m) => [
+                m.label,
+                `${m.value}${m.unit} / ${m.limit}${m.unit} (${m.percent}%)`,
+              ])
+            ),
+          },
+        };
+      }
+      if (
+        scaledMeal &&
+        (step.id === 'step-vision-ok' || step.id === 'step-vision-reused')
+      ) {
+        return {
+          ...step,
+          summary: `拆解 ${scaledMeal.items.length} 项食物，按 ${portionMultiplier}× 份量校准后估算总热量约 ${scaledMeal.totalCaloriesKcal} kcal`,
+          payloadPreview: {
+            ...(step.payloadPreview ?? {}),
+            portionMultiplier,
+            estimatedKcal: scaledMeal.totalCaloriesKcal,
+          },
+        };
+      }
+      if (step.stage === 'verdict') {
+        const isElevated =
+          recalculated.overallRisk === 'HIGH' ||
+          recalculated.overallRisk === 'FATAL';
+        return {
+          ...step,
+          status: (isElevated ? 'flagged' : 'done') as McpTraceStep['status'],
+          payloadPreview: step.payloadPreview
+            ? {
+                ...step.payloadPreview,
+                overallRisk: recalculated.overallRisk,
+                portionMultiplier,
+              }
+            : step.payloadPreview,
+        };
+      }
+      return step;
+    });
+
     return {
       ...unscaledDisplayResult,
       overallRisk: recalculated.overallRisk,
@@ -1100,6 +1209,9 @@ export function WorkbenchShell({
         recalculated.deterministicOverrideApplied ||
         recalculated.overallRisk === 'HIGH' ||
         recalculated.overallRisk === 'FATAL',
+      ingredients: recalculated.ingredients,
+      conflicts: recalculated.conflicts,
+      mcpTrace: syncedMcpTrace,
       nrvMetrics: recalculated.nrvMetrics,
       nutrition: recalculated.nutrition,
       mealAnalysis: recalculated.mealAnalysis,
@@ -1147,10 +1259,11 @@ export function WorkbenchShell({
     mealSlot: MealSlot;
     scaledMeal: MealAnalysis;
     portionMultiplier: number;
-  }) => {
+  }): Promise<string> => {
     const { mealSlot, scaledMeal, portionMultiplier: mult } = payload;
+    const logId = `meal-log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     await addMealLog({
-      id: `meal-log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: logId,
       dateKey: getLocalDateKey(),
       profileId: activeProfile.id,
       profileName: activeProfile.name,
@@ -1171,6 +1284,7 @@ export function WorkbenchShell({
       createdAt: Date.now(),
       source: user ? 'cloud' : 'local',
     });
+    return logId;
   };
 
   const requireLoginForFeature = useCallback(
@@ -1331,7 +1445,22 @@ export function WorkbenchShell({
     (e?: React.FormEvent, presetText?: string, forceMode?: ScanMode) => {
       if (e) e.preventDefault();
       const text = (presetText ?? customInput).trim();
-      if (!text) return;
+      const modeToUse = forceMode ?? activeMode;
+      if (!text) {
+        setComposerError(
+          modeToUse === 'meal'
+            ? '请先输入餐食菜品名称，或点击上方上传餐盘照片'
+            : modeToUse === 'drug'
+            ? '请先输入药品名称或活性成分，或点击上方上传药盒照片'
+            : '请先输入配料表或添加剂名称，或点击上方上传包装照片'
+        );
+        if (viewStage === 'report') {
+          reportComposerInputRef.current?.focus();
+        }
+        return;
+      }
+
+      setComposerError(null);
 
       if (
         !requireLoginForFeature(
@@ -1342,7 +1471,6 @@ export function WorkbenchShell({
       }
 
       setUploadError(null);
-      const modeToUse = forceMode ?? activeMode;
       setActiveMode(modeToUse);
       setCurrentOrigin({
         type: 'custom',
@@ -1355,7 +1483,7 @@ export function WorkbenchShell({
       setMobileSidebarOpen(false);
       reportScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [activeMode, customInput, requireLoginForFeature, setActiveMode]
+    [activeMode, customInput, requireLoginForFeature, setActiveMode, viewStage]
   );
 
   const handleTriggerUpload = () => {
@@ -1450,8 +1578,15 @@ export function WorkbenchShell({
 
   const handleFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (chatStreaming) return;
     const q = followUpInput.trim();
-    if (!q || chatStreaming) return;
+    if (!q) {
+      setComposerError('请先输入想追问的问题，例如“隔两小时能吃吗”');
+      reportComposerInputRef.current?.focus();
+      return;
+    }
+
+    setComposerError(null);
 
     if (
       !requireLoginForFeature(
@@ -1785,7 +1920,7 @@ export function WorkbenchShell({
       {/* 右侧主画布 */}
       <div className="relative flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
         {/* 主区顶栏：与左侧品牌栏同高 h-14 齐平，底线无缝对齐 */}
-        <header className="h-14 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 backdrop-blur-sm z-20">
+        <header className="h-14 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-alabaster/90 backdrop-blur-sm z-20">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             {/* 移动端始终显示、桌面端仅折叠时显示侧边栏展开按钮 */}
             <button
@@ -1965,13 +2100,15 @@ export function WorkbenchShell({
             isAnalyzing={isAnalyzing}
             user={user}
             onOpenAuthModal={() => openAuthModal()}
+            inputError={composerError}
+            onClearInputError={() => setComposerError(null)}
           />
         ) : (
-          /* 状态 B：沉浸式检测报告流 + 底部悬浮胶囊输入栏 */
+          /* 状态 B：沉浸式检测报告流 + 底部停靠胶囊输入栏 */
           <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
             <div
               ref={reportScrollRef}
-              className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 pb-6 lg:pb-36"
+              className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8"
             >
               <div className="mx-auto max-w-[880px] space-y-5">
                 {/* 当前成员红线快览条 */}
@@ -2113,6 +2250,8 @@ export function WorkbenchShell({
                           <MealBreakdownCard
                             result={mealBreakdownResult}
                             profile={activeProfile}
+                            originKey={originKey}
+                            mealLogs={mealLogs}
                             portionMultiplier={portionMultiplier}
                             onChangePortionMultiplier={setPortionMultiplier}
                             onLogMeal={handleLogMealCheckIn}
@@ -2177,7 +2316,7 @@ export function WorkbenchShell({
                                 className={cn(
                                   'px-5 py-3.5 text-[13px] leading-[1.6] whitespace-pre-wrap',
                                   msg.role === 'user'
-                                    ? 'bg-[var(--bg-canvas)]/70 text-[var(--ink-primary)]'
+                                    ? 'bg-alabaster/70 text-[var(--ink-primary)]'
                                     : msg.emergency
                                     ? 'bg-risk-dangerBg border-l-2 border-l-risk-danger text-[#991B1B] font-semibold'
                                     : 'bg-[var(--bg-surface)] text-[var(--ink-primary)]'
@@ -2261,9 +2400,9 @@ export function WorkbenchShell({
               </div>
             </div>
 
-            {/* 报告态底部胶囊输入栏（移动端实底固定防重叠 + Gemini 模式切换；桌面端悬浮渐隐） */}
-            <div className="shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:bottom-0 z-20 border-t border-[var(--border-hairline)] lg:border-t-0 bg-[var(--bg-canvas)]/95 backdrop-blur-md lg:bg-transparent lg:backdrop-blur-none lg:bg-gradient-to-t lg:from-[var(--bg-canvas)] lg:via-[var(--bg-canvas)]/95 lg:to-transparent px-3.5 sm:px-6 pt-2.5 lg:pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))] lg:pb-4">
-              <div className="lg:pointer-events-auto mx-auto max-w-[740px]">
+            {/* 报告态底部胶囊输入栏（全视口流式停靠底栏，零内容遮挡） */}
+            <div className="shrink-0 z-20 border-t border-[var(--border-hairline)] bg-alabaster/95 backdrop-blur-md px-3.5 sm:px-6 pt-2.5 lg:pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] lg:pb-3.5">
+              <div className="mx-auto max-w-[740px]">
                 <div className="lg:hidden mb-2 flex justify-center">
                   <MobileGeminiModeSwitcher
                     value={activeMode}
@@ -2271,6 +2410,19 @@ export function WorkbenchShell({
                     layoutId="mobileReportModePill"
                   />
                 </div>
+                {composerError && (
+                  <p
+                    id="report-composer-error"
+                    role="alert"
+                    className="mb-1.5 flex items-center gap-1.5 px-3 text-[12px] font-medium text-[#B42318]"
+                  >
+                    <AlertTriangle
+                      className="h-3.5 w-3.5 shrink-0 text-risk-danger"
+                      aria-hidden="true"
+                    />
+                    <span>{composerError}</span>
+                  </p>
+                )}
                 <form
                   onSubmit={(e) => {
                     if (bottomComposerMode === 'followup') {
@@ -2279,7 +2431,12 @@ export function WorkbenchShell({
                       handleCustomSubmit(e);
                     }
                   }}
-                  className="flex items-center gap-2 rounded-[26px] bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 py-1.5 shadow-[0_10px_32px_-12px_rgba(11,18,16,0.18)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75 transition-[border-color,box-shadow] duration-150"
+                  className={cn(
+                    'flex items-center gap-2 rounded-[26px] bg-[var(--bg-surface)] border px-2.5 py-1.5 shadow-[0_10px_32px_-12px_rgba(11,18,16,0.18)] transition-[border-color,box-shadow] duration-150',
+                    composerError
+                      ? 'border-risk-danger/70 focus-within:border-risk-danger focus-within:ring-2 focus-within:ring-risk-danger/30'
+                      : 'border-[var(--border-strong)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75'
+                  )}
                 >
                   <button
                     type="button"
@@ -2340,24 +2497,32 @@ export function WorkbenchShell({
                       : '输入新配料、菜品或药名核验'}
                   </label>
                   <input
+                    ref={reportComposerInputRef}
                     id="report-bottom-composer"
                     type="text"
+                    aria-invalid={Boolean(composerError)}
+                    aria-describedby={
+                      composerError ? 'report-composer-error' : undefined
+                    }
                     value={
                       bottomComposerMode === 'followup' ? followUpInput : customInput
                     }
-                    onChange={(e) =>
-                      bottomComposerMode === 'followup'
-                        ? setFollowUpInput(e.target.value)
-                        : setCustomInput(e.target.value)
-                    }
+                    onChange={(e) => {
+                      if (composerError) setComposerError(null);
+                      if (bottomComposerMode === 'followup') {
+                        setFollowUpInput(e.target.value);
+                      } else {
+                        setCustomInput(e.target.value);
+                      }
+                    }}
                     placeholder={
                       bottomComposerMode === 'followup'
                         ? displayResult.mode === 'meal'
-                          ? `追问鏡音：“${activeProfile.name}主食减半少多少大卡？”`
-                          : `追问鏡音：“${activeProfile.name}隔两小时后能吃吗？”或“生成服药日历”`
+                          ? '追问鏡音：主食减半少多少大卡？'
+                          : '追问鏡音：隔两小时能吃吗 / 生成日历'
                         : getModeInputPlaceholder(activeMode)
                     }
-                    className="flex-1 min-w-0 bg-transparent py-1.5 text-base sm:text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)]/80 focus:outline-none"
+                    className="flex-1 min-w-0 bg-transparent py-1.5 text-base sm:text-[14px] text-[var(--ink-primary)] placeholder:text-ink-secondary/80 focus:outline-none"
                   />
 
                   <button

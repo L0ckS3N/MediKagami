@@ -130,7 +130,7 @@ export function IngredientWall({
           })}
 
           {ingredients.length % 2 === 1 && (
-            <div className="hidden sm:flex flex-col justify-between bg-[var(--bg-canvas)]/70 p-4 text-[12px] text-[var(--ink-secondary)]">
+            <div className="hidden sm:flex flex-col justify-between bg-alabaster/70 p-4 text-[12px] text-[var(--ink-secondary)]">
               <span className="font-mono text-[11px] tabular-num text-emeraldLab-700 font-semibold">
                 核验清点完毕
               </span>

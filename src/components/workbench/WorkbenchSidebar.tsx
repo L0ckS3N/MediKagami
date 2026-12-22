@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Camera,
@@ -95,6 +95,51 @@ export function WorkbenchSidebar({
   onLogout,
 }: WorkbenchSidebarProps) {
   const recordTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const sampleListRef = useRef<HTMLDivElement | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const [samplesHighlight, setSamplesHighlight] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleOpenSamplesWithFeedback = () => {
+    onOpenSamplesList();
+    setSamplesHighlight(true);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setSamplesHighlight(false);
+      highlightTimerRef.current = null;
+    }, 700);
+
+    const focusFirstSample = () => {
+      const container = sampleListRef.current;
+      if (!container) return false;
+      container.scrollTo({ top: 0, behavior: 'smooth' });
+      const firstSampleBtn = container.querySelector<HTMLButtonElement>(
+        'button[data-sample-item="true"]'
+      );
+      if (firstSampleBtn) {
+        firstSampleBtn.focus();
+        return true;
+      }
+      return false;
+    };
+
+    window.requestAnimationFrame(() => {
+      if (!focusFirstSample()) {
+        window.requestAnimationFrame(() => {
+          focusFirstSample();
+        });
+      }
+    });
+  };
 
   const handleRecordTabKeyDown = (
     e: React.KeyboardEvent<HTMLButtonElement>,
@@ -246,22 +291,22 @@ export function WorkbenchSidebar({
                   内置示例
                 </span>
               </div>
-              <div className="px-2.5 py-2 space-y-0.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate group-hover:text-emeraldLab-700 transition-colors duration-150">
-                    {currentSample.title}
-                  </p>
-                  <span className="text-[10px] text-[var(--ink-secondary)] shrink-0">
+              <div className="px-2.5 py-2 space-y-1 bg-[var(--bg-surface)]">
+                <p className="text-[12px] font-semibold text-[var(--ink-primary)] leading-[1.35] line-clamp-1 group-hover:text-emeraldLab-700 transition-colors duration-150">
+                  {currentSample.title}
+                </p>
+                <p className="text-[10.5px] text-[var(--ink-secondary)] leading-[1.35] truncate">
+                  {currentSample.subtitle}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="inline-flex items-center rounded-[2px] bg-alabaster border border-[var(--border-hairline)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)] shrink-0">
                     {currentSample.tag}
                   </span>
                 </div>
-                <p className="text-[10.5px] text-[var(--ink-secondary)] truncate">
-                  {currentSample.subtitle}
-                </p>
               </div>
             </button>
           ) : (
-            <div className="rounded-[6px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 px-3 py-5 text-center space-y-2">
+            <div className="rounded-[6px] border border-dashed border-[var(--border-strong)] bg-alabaster/70 px-3 py-5 text-center space-y-2">
               <p className="text-[12px] font-semibold text-[var(--ink-primary)] truncate">
                 {displayResult.itemTitle}
               </p>
@@ -283,7 +328,7 @@ export function WorkbenchSidebar({
             <span>在下方记录中切换图片</span>
             <button
               type="button"
-              onClick={onOpenSamplesList}
+              onClick={handleOpenSamplesWithFeedback}
               className="font-medium text-emeraldLab-700 hover:underline underline-offset-2"
             >
               切换示例
@@ -292,13 +337,19 @@ export function WorkbenchSidebar({
         </div>
       )}
 
-      {/* 默认折叠起来的记录区（内含「上传记录」与「内置示例」两个独立分类） */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-canvas)]/35">
+      {/* 默认折叠起来的记录区（内含「我的上传」与「内置示例」两个独立分类） */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-alabaster/35">
         <button
           type="button"
           aria-expanded={recordsOpen}
+          title={`我的上传 ${history.length} 条 · 内置示例 ${orderedSamples.length} 组`}
           onClick={onToggleRecordsOpen}
-          className="focus-ring-inset shrink-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+          className={cn(
+            'focus-ring-inset shrink-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left border-b border-[var(--border-hairline)] transition-colors duration-200',
+            samplesHighlight
+              ? 'bg-emeraldLab-50/80'
+              : 'bg-alabaster/60 hover:bg-[var(--bg-canvas)]'
+          )}
         >
           <div className="flex items-center gap-2 min-w-0">
             <History
@@ -306,7 +357,7 @@ export function WorkbenchSidebar({
               strokeWidth={1.85}
             />
             <span className="text-[12.5px] font-semibold text-[var(--ink-primary)] truncate">
-              上传记录
+              记录与示例
             </span>
             <span className="rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-1.5 py-0.5 font-mono text-[10px] tabular-num text-[var(--ink-secondary)]">
               {history.length + orderedSamples.length}
@@ -339,11 +390,11 @@ export function WorkbenchSidebar({
 
         {recordsOpen && (
           <div className="flex-1 min-h-0 flex flex-col bg-[var(--bg-surface)] overflow-hidden">
-            {/* 记录内部分类：上传记录 / 内置示例 */}
+            {/* 记录内部分类：我的上传 / 内置示例 */}
             <div
               role="tablist"
               aria-label="记录分类切换"
-              className="shrink-0 grid grid-cols-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/65"
+              className="shrink-0 grid grid-cols-2 border-b border-[var(--border-hairline)] bg-alabaster/65"
             >
               <button
                 ref={(el) => {
@@ -385,8 +436,10 @@ export function WorkbenchSidebar({
                 onKeyDown={(e) => handleRecordTabKeyDown(e, 1)}
                 onClick={() => onChangeRecordCategory('samples')}
                 className={cn(
-                  'focus-ring-inset focus-visible:z-10 relative py-2 px-2 text-[11.5px] font-semibold transition-colors duration-150 flex items-center justify-center gap-1.5 border-l border-[var(--border-hairline)]',
-                  recordCategory === 'samples'
+                  'focus-ring-inset focus-visible:z-10 relative py-2 px-2 text-[11.5px] font-semibold transition-[background-color,color,box-shadow] duration-200 flex items-center justify-center gap-1.5 border-l border-[var(--border-hairline)]',
+                  samplesHighlight
+                    ? 'bg-emeraldLab-50 text-emeraldLab-900 ring-1 ring-inset ring-emeraldLab-500/45'
+                    : recordCategory === 'samples'
                     ? 'text-[var(--ink-primary)] bg-[var(--bg-surface)]'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 )}
@@ -405,7 +458,15 @@ export function WorkbenchSidebar({
             </div>
 
             {/* 分类列表内容 */}
-            <div className="flex-1 min-h-0 overflow-y-auto overlay-scroll">
+            <div
+              ref={sampleListRef}
+              className={cn(
+                'flex-1 min-h-0 overflow-y-auto overlay-scroll transition-[background-color,box-shadow] duration-200',
+                samplesHighlight &&
+                  recordCategory === 'samples' &&
+                  'bg-emeraldLab-50/40 ring-2 ring-inset ring-emeraldLab-500/40'
+              )}
+            >
               {recordCategory === 'uploads' ? (
                 history.length === 0 ? (
                   <p className="px-3.5 py-5 text-[11.5px] text-[var(--ink-secondary)] leading-[1.55]">
@@ -432,7 +493,7 @@ export function WorkbenchSidebar({
                             'focus-ring-inset group w-full text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[11.5px] transition-colors duration-150',
                             isActiveHistory
                               ? 'bg-[var(--bg-canvas)] border-l-2 border-l-[#0B1210]'
-                              : 'hover:bg-[var(--bg-canvas)]/70'
+                              : 'hover:bg-alabaster/70'
                           )}
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -491,12 +552,13 @@ export function WorkbenchSidebar({
                       <button
                         key={sample.id}
                         type="button"
+                        data-sample-item="true"
                         onClick={() => onSelectSample(sample)}
                         className={cn(
                           'focus-ring-inset group w-full text-left flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[11.5px] transition-colors duration-150',
                           isSelected
                             ? 'bg-[var(--bg-canvas)] border-l-2 border-l-[#0B1210]'
-                            : 'hover:bg-[var(--bg-canvas)]/70'
+                            : 'hover:bg-alabaster/70'
                         )}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">

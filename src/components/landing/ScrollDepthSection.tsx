@@ -33,16 +33,16 @@ function ScrollDepthMotionSection({
 }: ScrollDepthSectionProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
 
-  // 向下滑时：区块底边越过视口 55% 线 -> 离开顶边（0 -> 1）
+  // 向下滑时：区块底边越过视口 32% 线 -> 离开顶边（0 -> 1）
   const { scrollYProgress: topExitProgress } = useScroll({
     target: sectionRef,
-    offset: ['end 55%', 'end start'],
+    offset: ['end 32%', 'end start'],
   });
 
-  // 向上滑（及初次进入）时：区块顶边从视口底边 -> 升至 45% 线（0 -> 1，反转后 1 -> 0 为底部离场度）
+  // 向上滑（及初次进入）时：区块顶边从视口底边 -> 升至 72% 线（0 -> 1，反转后 1 -> 0 为底部离场度）
   const { scrollYProgress: bottomEnterProgress } = useScroll({
     target: sectionRef,
-    offset: ['start end', 'start 45%'],
+    offset: ['start end', 'start 72%'],
   });
 
   const opacity = useTransform(
@@ -52,8 +52,8 @@ function ScrollDepthMotionSection({
       const bottomExit = disableBottomExit ? 0 : 1 - bottomRaw;
       const exit = Math.max(topExit, bottomExit);
       if (exit <= 0) return 1;
-      if (exit >= 1) return 0.1;
-      return 1 - 0.9 * Math.pow(exit, 1.35);
+      if (exit >= 1) return 0.42;
+      return 1 - 0.58 * Math.pow(exit, 1.35);
     }
   );
 
@@ -97,7 +97,7 @@ function ScrollDepthMotionSection({
 /**
  * 双向光学景深进退场容器：
  * - 外层 <section> 保持 100% 全宽背景与建筑细线不产生侧边漏白；
- * - 向下滑出顶部（底边 55% → 0%）与向上滑出底部（顶边 45% → 100%）对称执行淡出与轻微沉入景深；
+ * - 向下滑出顶部（底边 32% → 0%）与向上滑出底部（顶边 72% → 100%）对称执行轻微淡出与景深沉降；
  * - 区块处于主阅读区时保持 100% 清晰无变形；系统开启 prefers-reduced-motion 时不挂载滚动监听。
  */
 export function ScrollDepthSection({

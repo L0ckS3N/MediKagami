@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Check,
@@ -16,6 +16,7 @@ import {
 import { cn } from '@/lib/utils';
 import type {
   AnalysisResult,
+  DailyMealLogEntry,
   FamilyProfile,
   MealAnalysis,
   MealSlot,
@@ -30,7 +31,9 @@ interface MealBreakdownCardProps {
     mealSlot: MealSlot;
     scaledMeal: MealAnalysis;
     portionMultiplier: number;
-  }) => Promise<void>;
+  }) => Promise<string | void>;
+  originKey?: string;
+  mealLogs?: DailyMealLogEntry[];
 }
 
 const PORTION_OPTIONS: Array<{ value: number; label: string }> = [
@@ -49,23 +52,43 @@ export function MealBreakdownCard({
   portionMultiplier,
   onChangePortionMultiplier,
   onLogMeal,
+  originKey,
+  mealLogs,
 }: MealBreakdownCardProps) {
   const baseMeal = result.mealAnalysis;
+  const mealScopeKey = originKey ?? baseMeal?.mealTitle ?? result.itemTitle;
 
   const [selectedSlot, setSelectedSlot] = useState<MealSlot>(
     baseMeal?.mealSlotSuggested ?? suggestMealSlotByHour()
   );
   const [logging, setLogging] = useState(false);
-  const [loggedKey, setLoggedKey] = useState<string | null>(null);
+  const [loggedRecord, setLoggedRecord] = useState<{
+    key: string;
+    logId: string | null;
+  } | null>(null);
+
+  const suggestedSlotRef = useRef<MealSlot | undefined>(
+    baseMeal?.mealSlotSuggested
+  );
+  suggestedSlotRef.current = baseMeal?.mealSlotSuggested;
+  const prevScopeKeyRef = useRef(mealScopeKey);
 
   useEffect(() => {
-    if (baseMeal?.mealSlotSuggested) {
-      setSelectedSlot(baseMeal.mealSlotSuggested);
-    } else {
-      setSelectedSlot(suggestMealSlotByHour());
+    if (prevScopeKeyRef.current === mealScopeKey) return;
+    prevScopeKeyRef.current = mealScopeKey;
+    setSelectedSlot(suggestedSlotRef.current ?? suggestMealSlotByHour());
+    setLoggedRecord(null);
+  }, [mealScopeKey]);
+
+  useEffect(() => {
+    if (
+      loggedRecord?.logId &&
+      mealLogs &&
+      !mealLogs.some((l) => l.id === loggedRecord.logId)
+    ) {
+      setLoggedRecord(null);
     }
-    setLoggedKey(null);
-  }, [result.id, baseMeal?.mealSlotSuggested]);
+  }, [loggedRecord, mealLogs]);
 
   const scaledMeal = useMemo(() => {
     if (!baseMeal) return null;
@@ -78,19 +101,29 @@ export function MealBreakdownCard({
   const kcalPct = Math.round(
     (scaledMeal.totalCaloriesKcal / dailyKcalLimit) * 100
   );
-  const currentCheckKey = `${result.id}:${profile.id}:${selectedSlot}:${portionMultiplier}`;
-  const isJustLogged = loggedKey === currentCheckKey;
+  const currentCheckKey = `${mealScopeKey}:${profile.id}:${selectedSlot}:${portionMultiplier}`;
+  const loggedStillExists = !loggedRecord
+    ? false
+    : loggedRecord.logId && mealLogs
+    ? mealLogs.some((l) => l.id === loggedRecord.logId)
+    : true;
+  const isJustLogged = Boolean(
+    loggedRecord && loggedRecord.key === currentCheckKey && loggedStillExists
+  );
 
   const handleConfirmLog = async () => {
     if (logging) return;
     setLogging(true);
     try {
-      await onLogMeal({
+      const createdId = await onLogMeal({
         mealSlot: selectedSlot,
         scaledMeal,
         portionMultiplier,
       });
-      setLoggedKey(currentCheckKey);
+      setLoggedRecord({
+        key: currentCheckKey,
+        logId: typeof createdId === 'string' ? createdId : null,
+      });
     } finally {
       setLogging(false);
     }
@@ -117,7 +150,7 @@ export function MealBreakdownCard({
       </div>
 
       {/* 份量倍率校准带 */}
-      <div className="px-5 sm:px-6 py-3 bg-[var(--bg-canvas)]/70 border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2">
+      <div className="px-5 sm:px-6 py-3 bg-alabaster/70 border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2">
         <span className="text-[12px] font-semibold text-[var(--ink-primary)] mr-1">
           实际食量校准
         </span>
@@ -206,7 +239,7 @@ export function MealBreakdownCard({
               </span>
             </div>
 
-            <div className="h-2.5 w-full overflow-hidden rounded-[2px] bg-[var(--ink-primary)]/10 flex">
+            <div className="h-2.5 w-full overflow-hidden rounded-[2px] bg-ink-primary/10 flex">
               <div
                 style={{ width: `${scaledMeal.macroRatios.carbPct}%` }}
                 className="bg-risk-caution"
@@ -249,7 +282,7 @@ export function MealBreakdownCard({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/55 divide-x divide-[var(--border-hairline)]">
+          <div className="grid grid-cols-3 border-t border-[var(--border-hairline)] bg-alabaster/55 divide-x divide-[var(--border-hairline)]">
             <div className="px-4 py-3">
               <p className="text-[11px] text-[var(--ink-secondary)]">游离糖</p>
               <p className="mt-0.5 font-mono text-[15px] font-semibold tabular-num text-[var(--ink-primary)]">
@@ -362,7 +395,7 @@ export function MealBreakdownCard({
           return (
             <div
               key={item.id}
-              className="px-5 sm:px-6 py-4 space-y-2.5 hover:bg-[var(--bg-canvas)]/45 transition-colors duration-150"
+              className="px-5 sm:px-6 py-4 space-y-2.5 hover:bg-alabaster/45 transition-colors duration-150"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -402,7 +435,7 @@ export function MealBreakdownCard({
                 </div>
               </div>
 
-              <div className="h-1 w-full bg-[var(--ink-primary)]/10 overflow-hidden">
+              <div className="h-1 w-full bg-ink-primary/10 overflow-hidden">
                 <div
                   className={cn(
                     'h-full w-full origin-left transition-transform duration-300 ease-out',
@@ -464,7 +497,7 @@ export function MealBreakdownCard({
       )}
 
       {/* 诚实估算说明 */}
-      <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/50 text-[11px] text-[var(--ink-secondary)] flex items-start gap-2 leading-[1.55]">
+      <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-hairline)] bg-alabaster/50 text-[11px] text-[var(--ink-secondary)] flex items-start gap-2 leading-[1.55]">
         <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[var(--ink-secondary)]" />
         <span>{scaledMeal.estimationNote}</span>
       </div>

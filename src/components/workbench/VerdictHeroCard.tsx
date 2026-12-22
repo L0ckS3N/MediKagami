@@ -269,7 +269,7 @@ export function VerdictHeroCard({
           </div>
 
           <div className="w-32 sm:w-full space-y-1">
-            <div className="h-1.5 w-full bg-[var(--ink-primary)]/10 rounded-[2px] overflow-hidden">
+            <div className="h-1.5 w-full bg-ink-primary/10 rounded-[2px] overflow-hidden">
               <div
                 className={cn(
                   'h-full w-full origin-left transition-transform duration-300 ease-out',
@@ -290,7 +290,7 @@ export function VerdictHeroCard({
       </div>
 
       {/* 2. 鏡音专属解读、实操建议与平替（平铺细线区，零卡中卡嵌套） */}
-      <div className="p-5 sm:p-6 bg-[var(--bg-canvas)]/55 space-y-3.5 border-b border-[var(--border-hairline)]">
+      <div className="p-5 sm:p-6 bg-alabaster/55 space-y-3.5 border-b border-[var(--border-hairline)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--ink-primary)]">
             {isStreamingAi && (

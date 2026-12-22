@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useShowcaseAssetFallback } from '@/lib/use-showcase-asset';
+import { cn } from '@/lib/utils';
 
 interface ShowcaseImageProps
   extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> {
@@ -18,7 +19,9 @@ export function ShowcaseImage({
   filename,
   alt = '',
   hasLocalFile = true,
-  fallbackTimeoutMs = 6000,
+  fallbackTimeoutMs = 2500,
+  className,
+  decoding = 'async',
   onLoad,
   onError,
   ...rest
@@ -40,6 +43,8 @@ export function ShowcaseImage({
       ref={imgRef}
       src={activeSrc}
       alt={alt}
+      decoding={decoding}
+      className={cn('bg-[#EAE6DC]', className)}
       onLoad={(e) => {
         handleLoad();
         onLoad?.(e);

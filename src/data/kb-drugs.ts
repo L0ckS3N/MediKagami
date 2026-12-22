@@ -27,20 +27,20 @@ export interface DrugConflictRule {
  * 用于将用户输入的商品名（如“999感冒灵”“泰诺”“感康”“络活喜”）精准拆解为标准活性成分
  */
 export const OTC_DRUG_CATALOG: DrugCatalogEntry[] = [
-  { id: 'OTC-01', brandNames: ['999感冒灵', '999感冒灵颗粒', '三九感冒灵'], activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '咖啡因'], drugClass: '复方感冒药', otcType: 'OTC', maxDailyDoseNote: '对乙酰氨基酚 ≤2000mg/日', cautionNote: '含西药解热镇痛成分，严禁与其他感冒药叠服' },
+  { id: 'OTC-01', brandNames: ['999感冒灵', '999感冒灵颗粒', '999感冒灵胶囊', '感冒灵胶囊', '三九感冒灵'], activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '咖啡因'], drugClass: '复方感冒药', otcType: 'OTC', maxDailyDoseNote: '对乙酰氨基酚 ≤2000mg/日', cautionNote: '含西药解热镇痛成分，严禁与其他感冒药叠服' },
   { id: 'OTC-02', brandNames: ['泰诺', '酚麻美敏片', '泰诺感冒片'], activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '氢溴酸右美沙芬', '盐酸伪麻黄碱'], drugClass: '复方感冒药', otcType: 'OTC', maxDailyDoseNote: '每日不超过 4 次', cautionNote: '含对乙酰氨基酚与伪麻黄碱，高血压及服其他感冒药慎用' },
   { id: 'OTC-03', brandNames: ['感康', '复方氨酚烷胺片'], activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '金刚烷胺', '咖啡因'], drugClass: '复方感冒药', otcType: 'OTC', maxDailyDoseNote: '每日 2 次每次 1 片', cautionNote: '含对乙酰氨基酚，严禁叠加泰诺/999感冒灵' },
   { id: 'OTC-04', brandNames: ['快克', '复方氨酚烷胺胶囊'], activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '金刚烷胺', '咖啡因'], drugClass: '复方感冒药', otcType: 'OTC', maxDailyDoseNote: '每日 2 次每次 1 粒', cautionNote: '与感康成分几乎一致，切勿重复服用' },
   { id: 'OTC-05', brandNames: ['白加黑', '氨酚伪麻美芬片'], activeIngredients: ['对乙酰氨基酚', '氢溴酸右美沙芬', '盐酸伪麻黄碱', '苯海拉明'], drugClass: '复方感冒药', otcType: 'OTC', maxDailyDoseNote: '日片+夜片按说明分服', cautionNote: '含对乙酰氨基酚与苯海拉明，夜片易嗜睡' },
   { id: 'OTC-06', brandNames: ['维C银翘片'], activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '维生素C'], drugClass: '中西复方感冒药', otcType: 'OTC', maxDailyDoseNote: '按说明书服用', cautionNote: '看似中成药实则含对乙酰氨基酚与扑尔敏！' },
-  { id: 'OTC-07', brandNames: ['必理通', '扑热息痛', '泰诺林', '对乙酰氨基酚片'], activeIngredients: ['对乙酰氨基酚'], drugClass: '单一解热镇痛药', otcType: 'OTC', maxDailyDoseNote: '成人每日总量严禁超过 2000~4000mg', cautionNote: '服药期间严禁饮酒，防急性肝损伤' },
+  { id: 'OTC-07', brandNames: ['必理通', '扑热息痛', '泰诺林', '对乙酰氨基酚片', '对乙酰氨基酚缓释片', '泰诺林对乙酰氨基酚缓释片'], activeIngredients: ['对乙酰氨基酚'], drugClass: '单一解热镇痛药', otcType: 'OTC', maxDailyDoseNote: '成人每日总量严禁超过 2000~4000mg', cautionNote: '服药期间严禁饮酒，防急性肝损伤' },
   { id: 'OTC-08', brandNames: ['散利痛', '复方对乙酰氨基酚片'], activeIngredients: ['对乙酰氨基酚', '异丙安替比林', '咖啡因'], drugClass: '复方止痛药', otcType: 'OTC', maxDailyDoseNote: '每日不超过 3 次', cautionNote: '含对乙酰氨基酚，勿与感冒药同吃' },
   { id: 'OTC-09', brandNames: ['新康泰克', '复方盐酸伪麻黄碱缓释胶囊'], activeIngredients: ['盐酸伪麻黄碱', '马来酸氯苯那敏'], drugClass: '复方感冒药', otcType: 'OTC', maxDailyDoseNote: '每 12 小时 1 粒', cautionNote: '高血压、甲亢与前列腺增生患者慎用' },
   { id: 'OTC-10', brandNames: ['芬必得', '布洛芬', '布洛芬缓释胶囊', '美林'], activeIngredients: ['布洛芬'], drugClass: '非甾体抗炎药(NSAIDs)', otcType: 'OTC', maxDailyDoseNote: '成人每日 ≤1200mg', cautionNote: '餐后服用，避免与阿司匹林联用' },
   { id: 'OTC-11', brandNames: ['阿司匹林', '阿司匹林肠溶片', '拜阿司匹灵'], activeIngredients: ['阿司匹林'], drugClass: '抗血小板/NSAIDs', otcType: 'Rx', maxDailyDoseNote: '心血管预防常为 100mg/日', cautionNote: '警惕消化道出血，避免与布洛芬/酒精同服' },
   { id: 'OTC-12', brandNames: ['双氯芬酸钠', '扶他林'], activeIngredients: ['双氯芬酸'], drugClass: '非甾体抗炎药(NSAIDs)', otcType: 'Rx', maxDailyDoseNote: '遵医嘱', cautionNote: '切勿与布洛芬、阿司匹林等其他 NSAIDs 叠服' },
   { id: 'OTC-13', brandNames: ['塞来昔布', '西乐葆'], activeIngredients: ['塞来昔布'], drugClass: '选择性COX-2抑制剂', otcType: 'Rx', maxDailyDoseNote: '遵医嘱', cautionNote: '磺胺过敏者慎用，避免叠加其他解热镇痛药' },
-  { id: 'OTC-14', brandNames: ['头孢克肟', '头孢克肟分散片', '世福素'], activeIngredients: ['头孢菌素类'], drugClass: '三代头孢抗生素', otcType: 'Rx', maxDailyDoseNote: '遵医嘱按疗程', cautionNote: '服药期间及停药 7 日内绝对禁酒及含醇食品/药品' },
+  { id: 'OTC-14', brandNames: ['头孢克肟', '头孢克肟分散片', '头孢克肟胶囊', '世福素'], activeIngredients: ['头孢菌素类'], drugClass: '三代头孢抗生素', otcType: 'Rx', maxDailyDoseNote: '遵医嘱按疗程', cautionNote: '服药期间及停药 7 日内绝对禁酒及含醇食品/药品' },
   { id: 'OTC-15', brandNames: ['头孢呋辛', '头孢呋辛酯片'], activeIngredients: ['头孢菌素类'], drugClass: '二代头孢抗生素', otcType: 'Rx', maxDailyDoseNote: '餐后服用提高吸收', cautionNote: '严格禁酒防双硫仑样反应' },
   { id: 'OTC-16', brandNames: ['头孢拉定', '头孢氨苄', '先锋霉素'], activeIngredients: ['头孢菌素类'], drugClass: '一代头孢抗生素', otcType: 'Rx', maxDailyDoseNote: '遵医嘱', cautionNote: '青霉素严重过敏者慎用，全程禁酒' },
   { id: 'OTC-17', brandNames: ['头孢地尼', '头孢泊肟酯'], activeIngredients: ['头孢菌素类'], drugClass: '三代头孢抗生素', otcType: 'Rx', maxDailyDoseNote: '遵医嘱', cautionNote: '避开铁剂与含醇制剂' },

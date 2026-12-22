@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
+  AlertTriangle,
   ArrowUp,
   Camera,
   Flame,
@@ -16,6 +17,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
+import { cn } from '@/lib/utils';
 import type {
   AuthUser,
   FamilyProfile,
@@ -29,12 +31,12 @@ import {
 
 export function getModeInputPlaceholder(mode: ScanMode): string {
   if (mode === 'meal') {
-    return '输入本餐菜品，如：红烧肉120g、白米饭、清炒西兰花…';
+    return '输入餐食菜品，如：红烧肉120g、白米饭…';
   }
   if (mode === 'drug') {
-    return '输入药名或活性成分，如：布洛芬缓释胶囊、999 感冒灵…';
+    return '输入药名或成分，如：布洛芬、999感冒灵…';
   }
-  return '输入配料表或添加剂名称，如：脱氢乙酸钠、西柚汁、安赛蜜…';
+  return '输入配料或添加剂，如：脱氢乙酸钠、西柚汁…';
 }
 
 interface WorkbenchWelcomeProps {
@@ -56,6 +58,8 @@ interface WorkbenchWelcomeProps {
   isAnalyzing: boolean;
   user: AuthUser | null;
   onOpenAuthModal: () => void;
+  inputError?: string | null;
+  onClearInputError?: () => void;
 }
 
 export function WorkbenchWelcome({
@@ -73,7 +77,21 @@ export function WorkbenchWelcome({
   isAnalyzing,
   user,
   onOpenAuthModal,
+  inputError,
+  onClearInputError,
 }: WorkbenchWelcomeProps) {
+  const mobileInputRef = useRef<HTMLInputElement | null>(null);
+  const desktopInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFormSubmit = (
+    e: React.FormEvent,
+    variant: 'mobile' | 'desktop'
+  ) => {
+    if (!customInput.trim()) {
+      (variant === 'mobile' ? mobileInputRef : desktopInputRef).current?.focus();
+    }
+    onSubmitCustom(e);
+  };
   const activeModeMeta = useMemo(
     () => WORKBENCH_MODES.find((m) => m.id === activeMode) ?? WORKBENCH_MODES[0],
     [activeMode]
@@ -98,7 +116,7 @@ export function WorkbenchWelcome({
             action: () => braised && onSelectSample(braised),
           },
           {
-            label: '评估「轻食鸡胸肉荞麦碗」蛋白质与膳食纤维配比',
+            label: '评估「轻食煎鸡胸藜麦波奇碗」蛋白质与膳食纤维配比',
             Icon: Utensils,
             action: () => fitness && onSelectSample(fitness),
           },
@@ -122,12 +140,12 @@ export function WorkbenchWelcome({
         placeholder: getModeInputPlaceholder('drug'),
         suggestions: [
           {
-            label: '多药叠加扫雷：999 感冒灵颗粒 × 泰诺酚麻美敏片',
+            label: '多药叠加扫雷：999 感冒灵胶囊 × 泰诺林（对乙酰氨基酚缓释片）',
             Icon: Pill,
             action: () => coldMeds && onSelectSample(coldMeds),
           },
           {
-            label: '双硫仑硬锁核验：头孢克肟分散片 × 传统藿香正气水',
+            label: '双硫仑硬锁核验：头孢克肟胶囊 × 传统藿香正气水',
             Icon: ShieldAlert,
             action: () => cefixime && onSelectSample(cefixime),
           },
@@ -182,7 +200,7 @@ export function WorkbenchWelcome({
             <button
               type="button"
               onClick={onOpenFamilyDrawer}
-              className="mb-4 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl sm:rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-sm px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-emeraldLab-600 transition-colors duration-150"
+              className="mb-4 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl sm:rounded-full border border-[var(--border-hairline)] bg-ivory/90 backdrop-blur-sm px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-emeraldLab-600 transition-colors duration-150"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-emeraldLab-500 shrink-0" />
               <span>
@@ -263,7 +281,7 @@ export function WorkbenchWelcome({
                     key={sug.label}
                     type="button"
                     onClick={sug.action}
-                    className="group w-full flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]/85 hover:text-[var(--ink-primary)] transition-colors duration-150"
+                    className="group w-full flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13.5px] text-[var(--ink-secondary)] hover:bg-ivory/85 hover:text-[var(--ink-primary)] transition-colors duration-150"
                   >
                     <SugIcon
                       className="h-4 w-4 shrink-0 text-[var(--ink-secondary)] group-hover:text-emeraldLab-700 transition-colors duration-150"
@@ -304,7 +322,7 @@ export function WorkbenchWelcome({
         </div>
 
         {/* 底部固定操作区：Gemini 风格模式切换 + 底部悬浮对话框 */}
-        <div className="shrink-0 px-3.5 sm:px-6 pt-2 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent">
+        <div className="shrink-0 px-3.5 sm:px-6 pt-2 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-alabaster via-alabaster/95 to-transparent">
           <div className="mx-auto w-full max-w-[660px] flex flex-col items-center gap-2.5">
             <MobileGeminiModeSwitcher
               value={activeMode}
@@ -312,8 +330,31 @@ export function WorkbenchWelcome({
               layoutId="mobileWelcomeModePill"
             />
 
-            <form onSubmit={(e) => onSubmitCustom(e)} className="w-full">
-              <div className="relative flex items-center gap-1.5 rounded-[28px] bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 py-1.5 shadow-[0_12px_36px_-14px_rgba(11,18,16,0.18)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75 transition-[border-color,box-shadow] duration-150">
+            <form
+              onSubmit={(e) => handleFormSubmit(e, 'mobile')}
+              className="w-full"
+            >
+              {inputError && (
+                <p
+                  id="welcome-composer-error-mobile"
+                  role="alert"
+                  className="mb-1.5 flex items-center gap-1.5 px-3 text-[12px] font-medium text-[#B42318]"
+                >
+                  <AlertTriangle
+                    className="h-3.5 w-3.5 shrink-0 text-risk-danger"
+                    aria-hidden="true"
+                  />
+                  <span>{inputError}</span>
+                </p>
+              )}
+              <div
+                className={cn(
+                  'relative flex items-center gap-1.5 rounded-[28px] bg-[var(--bg-surface)] border px-2.5 py-1.5 shadow-[0_12px_36px_-14px_rgba(11,18,16,0.18)] transition-[border-color,box-shadow] duration-150',
+                  inputError
+                    ? 'border-risk-danger/70 focus-within:border-risk-danger focus-within:ring-2 focus-within:ring-risk-danger/30'
+                    : 'border-[var(--border-strong)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75'
+                )}
+              >
                 <button
                   type="button"
                   onClick={onTriggerUpload}
@@ -335,13 +376,21 @@ export function WorkbenchWelcome({
                   输入配料表、菜名或药品名称
                 </label>
                 <input
+                  ref={mobileInputRef}
                   id="welcome-workbench-input-mobile"
                   name="customInput"
                   type="text"
+                  aria-invalid={Boolean(inputError)}
+                  aria-describedby={
+                    inputError ? 'welcome-composer-error-mobile' : undefined
+                  }
                   value={customInput}
-                  onChange={(e) => onChangeCustomInput(e.target.value)}
+                  onChange={(e) => {
+                    if (inputError) onClearInputError?.();
+                    onChangeCustomInput(e.target.value);
+                  }}
                   placeholder={welcomeCopy.placeholder}
-                  className="flex-1 min-w-0 bg-transparent py-2 text-base sm:text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)]/80 focus:outline-none"
+                  className="flex-1 min-w-0 bg-transparent py-2 text-base sm:text-[15px] text-[var(--ink-primary)] placeholder:text-ink-secondary/80 focus:outline-none"
                 />
 
                 <button
@@ -386,7 +435,7 @@ export function WorkbenchWelcome({
           <button
             type="button"
             onClick={onOpenFamilyDrawer}
-            className="mb-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-sm px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-emeraldLab-600 transition-colors duration-150"
+            className="mb-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[var(--border-hairline)] bg-ivory/90 backdrop-blur-sm px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-emeraldLab-600 transition-colors duration-150"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emeraldLab-500" />
             <span>
@@ -415,10 +464,17 @@ export function WorkbenchWelcome({
 
           {/* 居中悬浮胶囊输入栏 */}
           <form
-            onSubmit={(e) => onSubmitCustom(e)}
+            onSubmit={(e) => handleFormSubmit(e, 'desktop')}
             className="w-full max-w-[660px]"
           >
-            <div className="relative flex items-center gap-2 rounded-[28px] bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 py-2 shadow-[0_12px_36px_-14px_rgba(11,18,16,0.16)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75 transition-[border-color,box-shadow] duration-150">
+            <div
+              className={cn(
+                'relative flex items-center gap-2 rounded-[28px] bg-[var(--bg-surface)] border px-3 py-2 shadow-[0_12px_36px_-14px_rgba(11,18,16,0.16)] transition-[border-color,box-shadow] duration-150',
+                inputError
+                  ? 'border-risk-danger/70 focus-within:border-risk-danger focus-within:ring-2 focus-within:ring-risk-danger/30'
+                  : 'border-[var(--border-strong)] focus-within:border-emeraldLab-600 focus-within:ring-2 focus-within:ring-emeraldLab-600/75'
+              )}
+            >
               <button
                 type="button"
                 onClick={onTriggerUpload}
@@ -440,13 +496,21 @@ export function WorkbenchWelcome({
                 输入配料表、菜名或药品名称
               </label>
               <input
+                ref={desktopInputRef}
                 id="welcome-workbench-input-desktop"
                 name="customInput"
                 type="text"
+                aria-invalid={Boolean(inputError)}
+                aria-describedby={
+                  inputError ? 'welcome-composer-error-desktop' : undefined
+                }
                 value={customInput}
-                onChange={(e) => onChangeCustomInput(e.target.value)}
+                onChange={(e) => {
+                  if (inputError) onClearInputError?.();
+                  onChangeCustomInput(e.target.value);
+                }}
                 placeholder={welcomeCopy.placeholder}
-                className="flex-1 min-w-0 bg-transparent py-2 text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)]/80 focus:outline-none"
+                className="flex-1 min-w-0 bg-transparent py-2 text-[15px] text-[var(--ink-primary)] placeholder:text-ink-secondary/80 focus:outline-none"
               />
 
               <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] shrink-0">
@@ -484,6 +548,19 @@ export function WorkbenchWelcome({
                 />
               </button>
             </div>
+            {inputError && (
+              <p
+                id="welcome-composer-error-desktop"
+                role="alert"
+                className="mt-2 flex items-center justify-center gap-1.5 px-3 text-[12px] font-medium text-[#B42318]"
+              >
+                <AlertTriangle
+                  className="h-3.5 w-3.5 shrink-0 text-risk-danger"
+                  aria-hidden="true"
+                />
+                <span>{inputError}</span>
+              </p>
+            )}
           </form>
 
           {/* 胶囊下方快捷操作按钮组 */}
@@ -538,7 +615,7 @@ export function WorkbenchWelcome({
                   key={sug.label}
                   type="button"
                   onClick={sug.action}
-                  className="group w-full flex items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-left text-[13.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]/85 hover:text-[var(--ink-primary)] transition-colors duration-150"
+                  className="group w-full flex items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-left text-[13.5px] text-[var(--ink-secondary)] hover:bg-ivory/85 hover:text-[var(--ink-primary)] transition-colors duration-150"
                 >
                   <SugIcon
                     className="h-4 w-4 shrink-0 text-[var(--ink-secondary)] group-hover:text-emeraldLab-700 transition-colors duration-150"

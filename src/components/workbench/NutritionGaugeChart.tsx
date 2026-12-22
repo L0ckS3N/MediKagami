@@ -114,7 +114,7 @@ export function NutritionGaugeChart({ result }: NutritionGaugeChartProps) {
       </div>
 
       {/* 单层平铺精确数字带 */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 divide-x divide-y sm:divide-y-0 divide-[var(--border-hairline)]">
+      <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-[var(--border-hairline)] bg-alabaster/60 divide-x divide-y sm:divide-y-0 divide-[var(--border-hairline)]">
         {result.nrvMetrics.map((m) => {
           const meta = getRiskMeta(m.status);
           return (

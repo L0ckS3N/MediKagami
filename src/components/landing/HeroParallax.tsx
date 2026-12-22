@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, MoveHorizontal } from 'lucide-react';
@@ -140,10 +140,44 @@ export function HeroParallax() {
   const [activeLensIdx, setActiveLensIdx] = useState(0);
   const [splitPct, setSplitPct] = useState(HERO_LENSES[0].defaultSplit);
   const [dragging, setDragging] = useState(false);
+  const [stageWidth, setStageWidth] = useState(640);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const updateWidth = () => {
+      const width = el.getBoundingClientRect().width;
+      if (width > 0) setStageWidth(width);
+    };
+
+    updateWidth();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateWidth, { passive: true });
+      return () => window.removeEventListener('resize', updateWidth);
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry && entry.contentRect.width > 0) {
+        setStageWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const lens = HERO_LENSES[activeLensIdx];
   const isDanger = lens.tone === 'danger';
   const isCaution = lens.tone === 'caution';
+  const fullCardSafeMaxPct = Math.max(
+    30,
+    Math.min(54, 100 - (364 / Math.max(360, stageWidth)) * 100)
+  );
+  const showFullDesktopCard = splitPct <= fullCardSafeMaxPct;
+  const hideDesktopReadout = splitPct > 72;
+  const hideMobileBadge = splitPct > 64;
 
   const updateSplitFromClientX = useCallback((clientX: number) => {
     const el = stageRef.current;
@@ -279,9 +313,9 @@ export function HeroParallax() {
           {/* 左侧：本草图鉴排印主叙事（5 cols） */}
           <div className="lg:col-span-5 min-w-0 flex flex-col justify-between space-y-6">
             <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.32, ease: 'easeOut' }}
+              initial={prefersReducedMotion ? false : { y: 8 }}
+              animate={{ y: 0 }}
+              transition={{ duration: 0.24, ease: 'easeOut' }}
               className="space-y-4"
             >
               <h1 className="display-head font-serif font-bold text-[30px] sm:text-[38px] lg:text-[38px] xl:text-[45px] leading-[1.15] tracking-[-0.02em] text-[var(--ink-primary)]">
@@ -305,9 +339,9 @@ export function HeroParallax() {
 
             {/* 单一主按钮 + 纯文本直达样本链接 */}
             <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.32, delay: 0.1, ease: 'easeOut' }}
+              initial={prefersReducedMotion ? false : { y: 8 }}
+              animate={{ y: 0 }}
+              transition={{ duration: 0.24, delay: 0.06, ease: 'easeOut' }}
               className="flex flex-wrap items-center gap-5"
             >
               <Link
@@ -330,15 +364,15 @@ export function HeroParallax() {
               </Link>
             </motion.div>
 
-            {/* 家庭分镜切换器：实时驱动右侧光学明镜透视层 */}
+            {/* 家庭分镜切换器：实时驱动光学明镜透视层 */}
             <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.32, delay: 0.2, ease: 'easeOut' }}
+              initial={prefersReducedMotion ? false : { y: 8 }}
+              animate={{ y: 0 }}
+              transition={{ duration: 0.24, delay: 0.12, ease: 'easeOut' }}
               className="pt-5 border-t border-[var(--border-hairline)] space-y-2.5"
             >
               <div className="flex items-center justify-between text-[13px] text-[var(--ink-secondary)]">
-                <span>切换右侧光学透视人群视角</span>
+                <span>切换光学透视人群视角</span>
                 <span className="font-mono text-[12px] tabular-num text-emeraldLab-700">
                   切面 {Math.round(splitPct)}%
                 </span>
@@ -405,9 +439,9 @@ export function HeroParallax() {
 
           {/* 右侧：Kagami 实时光学分镜透视台（7 cols） */}
           <motion.div
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.36, delay: 0.08, ease: 'easeOut' }}
+            initial={prefersReducedMotion ? false : { y: 8 }}
+            animate={{ y: 0 }}
+            transition={{ duration: 0.24, delay: 0.05, ease: 'easeOut' }}
             className="lg:col-span-7 min-w-0"
           >
             <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] overflow-hidden shadow-specimen">
@@ -440,14 +474,14 @@ export function HeroParallax() {
                 />
 
                 {/* 左侧日光标签（左上避让底部游标轨） */}
-                <div className="pointer-events-none absolute left-3 top-3 rounded-[3px] bg-[var(--bg-surface)]/92 backdrop-blur-sm border border-[var(--border-strong)] px-2.5 py-1 text-[11px] text-[var(--ink-primary)]">
+                <div className="pointer-events-none absolute left-3 top-3 rounded-[3px] bg-ivory/92 backdrop-blur-sm border border-[var(--border-strong)] px-2.5 py-1 text-[11px] text-[var(--ink-primary)]">
                   <span className="font-medium">表象包装</span>
                   <span className="hidden sm:inline ml-1.5 text-[var(--ink-secondary)]">
                     清爽西柚果味
                   </span>
                 </div>
 
-                {/* 上层 B：Obsidian 暗房透视层 */}
+                {/* 上层 B：Obsidian 暗房透视背景层（随滑块自由扫过全图） */}
                 <div
                   className="dark-surface absolute inset-0 bg-[#0B1210] text-[#F6F5F0]"
                   style={{
@@ -461,7 +495,7 @@ export function HeroParallax() {
                     filename="hero-kagami-specimen.webp"
                     alt=""
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-[0.16] grayscale contrast-125"
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover bg-transparent opacity-[0.16] grayscale contrast-125"
                   />
 
                   {/* 顶部暗房游标刻度轨 */}
@@ -480,8 +514,14 @@ export function HeroParallax() {
                     ))}
                   </div>
 
-                  {/* 移动端 (<sm)：暗房半幅仅显示清爽右对齐核心标牌，零裁剪零重叠 */}
-                  <div className="sm:hidden relative h-full w-full flex flex-col items-end justify-start p-3 pt-5 text-right">
+                  {/* 移动端 (<sm)：暗房半幅仅显示清爽右对齐核心标牌，切面 >64% 时平滑隐藏避免字符裁剪 */}
+                  <div
+                    aria-hidden={hideMobileBadge}
+                    className={cn(
+                      'sm:hidden relative h-full w-full flex flex-col items-end justify-start p-3 pt-5 text-right transition-opacity duration-150',
+                      hideMobileBadge ? 'opacity-0' : 'opacity-100'
+                    )}
+                  >
                     <span
                       className={cn(
                         'px-2 py-0.5 rounded-[3px] border text-[11px] font-bold',
@@ -511,9 +551,17 @@ export function HeroParallax() {
                       糖 {lens.sugarPercent}
                     </span>
                   </div>
+                </div>
 
-                  {/* 桌面端 (sm+)：完整透视临床读数卡（右对齐 + 避让底部游标手柄） */}
-                  <div className="hidden sm:flex relative h-full w-full items-start justify-end pt-6 pr-5 pl-12 pb-12">
+                {/* 桌面端 (sm+) 透视临床读数层：置于 clipPath 之外并按右暗区实测宽度自适应切换完整卡 / 紧凑标牌 / 隐藏，彻底消除半字裁剪 */}
+                <div
+                  aria-hidden={hideDesktopReadout}
+                  className={cn(
+                    'hidden sm:flex dark-surface pointer-events-none absolute inset-0 z-10 items-start justify-end pt-6 pr-5 pb-12 transition-opacity duration-150',
+                    hideDesktopReadout ? 'opacity-0' : 'opacity-100'
+                  )}
+                >
+                  {showFullDesktopCard ? (
                     <AnimatePresence mode="wait" initial={false}>
                       <motion.div
                         key={lens.id}
@@ -521,12 +569,45 @@ export function HeroParallax() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
                         transition={{ duration: 0.2, ease: 'easeOut' }}
-                        className="w-full max-w-[332px] bg-[#0B1210]/92 border border-[#F6F5F0]/20 rounded-[4px] overflow-hidden"
+                        className="w-[328px] max-w-[328px] bg-[#0B1210]/92 border border-[#F6F5F0]/20 rounded-[4px] overflow-hidden"
                       >
                         {clinicalReadoutInner}
                       </motion.div>
                     </AnimatePresence>
-                  </div>
+                  ) : (
+                    <div className="w-auto bg-[#0B1210]/94 border border-[#F6F5F0]/22 rounded-[4px] px-3 py-2.5 text-right">
+                      <div className="flex flex-col items-end">
+                        <span
+                          className={cn(
+                            'px-2 py-0.5 rounded-[3px] border text-[11px] font-bold whitespace-nowrap',
+                            isDanger
+                              ? 'border-[#D92D20] bg-[#D92D20]/25 text-[#FEECEB]'
+                              : isCaution
+                              ? 'border-[#F59E0B] bg-[#F59E0B]/25 text-[#FEF6E4]'
+                              : 'border-[#10B981] bg-[#10B981]/25 text-[#ECFDF5]'
+                          )}
+                        >
+                          {lens.verdict}
+                        </span>
+                        <span className="mt-2 font-mono text-[20px] font-semibold tabular-num leading-none text-[#F6F5F0] whitespace-nowrap">
+                          {lens.score}
+                          <span className="text-[11px] text-[#F6F5F0]/70 ml-0.5">/100</span>
+                        </span>
+                        <span
+                          className={cn(
+                            'mt-1 font-mono text-[11px] tabular-num whitespace-nowrap',
+                            isDanger
+                              ? 'text-[#FDA29B]'
+                              : isCaution
+                              ? 'text-[#FCD34D]'
+                              : 'text-[#34D399]'
+                          )}
+                        >
+                          糖 {lens.sugarPercent}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* 可拖动 + 键盘可达的光学分镜光栅（游标手柄定位于底轨，绝不遮挡文字） */}

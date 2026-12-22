@@ -26,7 +26,7 @@ const QUICK_MED_PRESETS: Array<Omit<ActiveMedication, 'id'>> = [
     scheduleHint: '严禁同食西柚汁',
   },
   {
-    brandName: '头孢克肟分散片',
+    brandName: '头孢克肟胶囊',
     activeIngredients: ['头孢菌素类'],
     dosageNote: '100mg / 每日2次',
     scheduleHint: '停药7日内禁酒及含醇零食',
@@ -78,6 +78,10 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   } = useMediLensStore();
 
   const drawerRef = useRef<HTMLElement | null>(null);
+  const customMedNameRef = useRef<HTMLInputElement | null>(null);
+  const newNameRef = useRef<HTMLInputElement | null>(null);
+  const customConditionRef = useRef<HTMLInputElement | null>(null);
+  const customAllergenRef = useRef<HTMLInputElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -90,6 +94,10 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   const [showCustomAllergen, setShowCustomAllergen] = useState(false);
   const [customAllergenInput, setCustomAllergenInput] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [medFormError, setMedFormError] = useState('');
+  const [profileFormError, setProfileFormError] = useState('');
+  const [conditionFormError, setConditionFormError] = useState('');
+  const [allergenFormError, setAllergenFormError] = useState('');
 
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) || profiles[0];
@@ -107,11 +115,19 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
   useEffect(() => {
     if (!open) {
       setConfirmDeleteId(null);
+      setMedFormError('');
+      setProfileFormError('');
+      setConditionFormError('');
+      setAllergenFormError('');
     }
   }, [open]);
 
   useEffect(() => {
     setConfirmDeleteId(null);
+    setMedFormError('');
+    setProfileFormError('');
+    setConditionFormError('');
+    setAllergenFormError('');
   }, [activeProfile?.id]);
 
   const cabinetInternalConflicts = useMemo(() => {
@@ -146,12 +162,22 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
 
   const handleAddCustomCondition = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProfile || !customConditionInput.trim()) return;
+    if (!activeProfile) return;
+    if (!customConditionInput.trim()) {
+      setConditionFormError('请输入自定义健康状况后再添加');
+      customConditionRef.current?.focus();
+      return;
+    }
     const incoming = customConditionInput
       .split(/[、,，\n]+/)
       .map((s) => s.trim().slice(0, 32))
       .filter(Boolean);
-    if (incoming.length === 0) return;
+    if (incoming.length === 0) {
+      setConditionFormError('请输入自定义健康状况后再添加');
+      customConditionRef.current?.focus();
+      return;
+    }
+    setConditionFormError('');
     const merged = Array.from(new Set([...activeProfile.conditions, ...incoming])).slice(
       0,
       12
@@ -162,12 +188,22 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
 
   const handleAddCustomAllergen = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProfile || !customAllergenInput.trim()) return;
+    if (!activeProfile) return;
+    if (!customAllergenInput.trim()) {
+      setAllergenFormError('请输入自定义过敏原名称后再添加');
+      customAllergenRef.current?.focus();
+      return;
+    }
     const incoming = customAllergenInput
       .split(/[、,，\n]+/)
       .map((s) => s.trim().slice(0, 32))
       .filter(Boolean);
-    if (incoming.length === 0) return;
+    if (incoming.length === 0) {
+      setAllergenFormError('请输入自定义过敏原名称后再添加');
+      customAllergenRef.current?.focus();
+      return;
+    }
+    setAllergenFormError('');
     const merged = Array.from(new Set([...activeProfile.allergens, ...incoming])).slice(
       0,
       12
@@ -189,7 +225,13 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
 
   const handleAddCustomMed = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProfile || !customMedName.trim()) return;
+    if (!activeProfile) return;
+    if (!customMedName.trim()) {
+      setMedFormError('请输入药品名称后再添加');
+      customMedNameRef.current?.focus();
+      return;
+    }
+    setMedFormError('');
     const trimmedName = customMedName.trim();
     const rawActiveText = customMedActive.trim();
     const actives = rawActiveText
@@ -211,7 +253,12 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
 
   const handleCreateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!newName.trim()) {
+      setProfileFormError('请输入人群称呼后再创建档案');
+      newNameRef.current?.focus();
+      return;
+    }
+    setProfileFormError('');
     const ageNum = Math.max(1, Math.min(110, Number(newAge) || 30));
     const created: FamilyProfile = {
       id: `profile-${Date.now()}`,
@@ -411,12 +458,17 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                     <button
                       type="button"
                       aria-expanded={showCustomCondition}
-                      onClick={() => setShowCustomCondition((prev) => !prev)}
+                      onClick={() => {
+                        setShowCustomCondition((prev) => {
+                          if (prev) setConditionFormError('');
+                          return !prev;
+                        });
+                      }}
                       className={cn(
                         'rounded-[4px] px-3 py-1.5 text-[12px] font-medium border transition-colors duration-150',
                         showCustomCondition
                           ? 'bg-[#0B1210] text-[#F6F5F0] border-[#0B1210]'
-                          : 'border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700'
+                          : 'border-dashed border-[var(--border-strong)] bg-alabaster/70 text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700'
                       )}
                     >
                       {showCustomCondition ? '收起其他' : '+ 其他'}
@@ -424,30 +476,54 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   </div>
 
                   {showCustomCondition && (
-                    <form
-                      onSubmit={(e) => void handleAddCustomCondition(e)}
-                      className="flex items-center gap-2 pt-1"
-                    >
-                      <label htmlFor="custom-condition-input" className="sr-only">
-                        输入自定义健康状况
-                      </label>
-                      <input
-                        id="custom-condition-input"
-                        type="text"
-                        maxLength={64}
-                        placeholder="自定义健康状况（如：慢性肾病、乳糖不耐受、胃溃疡）"
-                        value={customConditionInput}
-                        onChange={(e) => setCustomConditionInput(e.target.value)}
-                        className="flex-1 min-w-0 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[12.5px] text-[var(--ink-primary)]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={activeProfile.conditions.length >= 12}
-                        className="shrink-0 h-9 px-3.5 rounded-[4px] bg-emeraldLab-700 text-white text-[12.5px] font-medium hover:bg-emeraldLab-600 disabled:opacity-50 transition-colors duration-150 enabled:active:scale-[0.96]"
+                    <div className="space-y-1.5 pt-1">
+                      <form
+                        onSubmit={(e) => void handleAddCustomCondition(e)}
+                        className="flex items-center gap-2"
                       >
-                        添加
-                      </button>
-                    </form>
+                        <label htmlFor="custom-condition-input" className="sr-only">
+                          输入自定义健康状况
+                        </label>
+                        <input
+                          ref={customConditionRef}
+                          id="custom-condition-input"
+                          type="text"
+                          maxLength={64}
+                          aria-invalid={Boolean(conditionFormError)}
+                          aria-describedby={
+                            conditionFormError ? 'custom-condition-error' : undefined
+                          }
+                          placeholder="自定义健康状况（如：慢性肾病、乳糖不耐受、胃溃疡）"
+                          value={customConditionInput}
+                          onChange={(e) => {
+                            setCustomConditionInput(e.target.value);
+                            if (conditionFormError) setConditionFormError('');
+                          }}
+                          className={cn(
+                            'flex-1 min-w-0 h-9 rounded-[4px] border bg-white px-3 text-base sm:text-[12.5px] text-[var(--ink-primary)]',
+                            conditionFormError
+                              ? 'border-risk-danger'
+                              : 'border-[var(--border-strong)]'
+                          )}
+                        />
+                        <button
+                          type="submit"
+                          disabled={activeProfile.conditions.length >= 12}
+                          className="shrink-0 h-9 px-3.5 rounded-[4px] bg-emeraldLab-700 text-white text-[12.5px] font-medium hover:bg-emeraldLab-600 disabled:opacity-50 transition-colors duration-150 enabled:active:scale-[0.96]"
+                        >
+                          添加
+                        </button>
+                      </form>
+                      {conditionFormError && (
+                        <p
+                          id="custom-condition-error"
+                          role="alert"
+                          className="text-[12px] text-[#991B1B] font-medium"
+                        >
+                          {conditionFormError}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -497,12 +573,17 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                     <button
                       type="button"
                       aria-expanded={showCustomAllergen}
-                      onClick={() => setShowCustomAllergen((prev) => !prev)}
+                      onClick={() => {
+                        setShowCustomAllergen((prev) => {
+                          if (prev) setAllergenFormError('');
+                          return !prev;
+                        });
+                      }}
                       className={cn(
                         'rounded-[4px] px-3 py-1.5 text-[12px] font-medium border transition-colors duration-150',
                         showCustomAllergen
                           ? 'bg-[#0B1210] text-[#F6F5F0] border-[#0B1210]'
-                          : 'border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)]/70 text-[var(--ink-primary)] hover:border-risk-danger hover:text-risk-danger'
+                          : 'border-dashed border-[var(--border-strong)] bg-alabaster/70 text-[var(--ink-primary)] hover:border-risk-danger hover:text-risk-danger'
                       )}
                     >
                       {showCustomAllergen ? '收起其他' : '+ 其他'}
@@ -510,30 +591,54 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   </div>
 
                   {showCustomAllergen && (
-                    <form
-                      onSubmit={(e) => void handleAddCustomAllergen(e)}
-                      className="flex items-center gap-2 pt-1"
-                    >
-                      <label htmlFor="custom-allergen-input" className="sr-only">
-                        输入自定义过敏原
-                      </label>
-                      <input
-                        id="custom-allergen-input"
-                        type="text"
-                        maxLength={64}
-                        placeholder="自定义过敏原（如：芒果、芝麻、鸡蛋、小麦、大豆）"
-                        value={customAllergenInput}
-                        onChange={(e) => setCustomAllergenInput(e.target.value)}
-                        className="flex-1 min-w-0 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[12.5px] text-[var(--ink-primary)]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={activeProfile.allergens.length >= 12}
-                        className="shrink-0 h-9 px-3.5 rounded-[4px] bg-risk-danger text-white text-[12.5px] font-medium hover:bg-[#B42318] disabled:opacity-50 transition-colors duration-150 enabled:active:scale-[0.96]"
+                    <div className="space-y-1.5 pt-1">
+                      <form
+                        onSubmit={(e) => void handleAddCustomAllergen(e)}
+                        className="flex items-center gap-2"
                       >
-                        添加
-                      </button>
-                    </form>
+                        <label htmlFor="custom-allergen-input" className="sr-only">
+                          输入自定义过敏原
+                        </label>
+                        <input
+                          ref={customAllergenRef}
+                          id="custom-allergen-input"
+                          type="text"
+                          maxLength={64}
+                          aria-invalid={Boolean(allergenFormError)}
+                          aria-describedby={
+                            allergenFormError ? 'custom-allergen-error' : undefined
+                          }
+                          placeholder="自定义过敏原（如：芒果、芝麻、鸡蛋、小麦、大豆）"
+                          value={customAllergenInput}
+                          onChange={(e) => {
+                            setCustomAllergenInput(e.target.value);
+                            if (allergenFormError) setAllergenFormError('');
+                          }}
+                          className={cn(
+                            'flex-1 min-w-0 h-9 rounded-[4px] border bg-white px-3 text-base sm:text-[12.5px] text-[var(--ink-primary)]',
+                            allergenFormError
+                              ? 'border-risk-danger'
+                              : 'border-[var(--border-strong)]'
+                          )}
+                        />
+                        <button
+                          type="submit"
+                          disabled={activeProfile.allergens.length >= 12}
+                          className="shrink-0 h-9 px-3.5 rounded-[4px] bg-risk-danger text-white text-[12.5px] font-medium hover:bg-[#B42318] disabled:opacity-50 transition-colors duration-150 enabled:active:scale-[0.96]"
+                        >
+                          添加
+                        </button>
+                      </form>
+                      {allergenFormError && (
+                        <p
+                          id="custom-allergen-error"
+                          role="alert"
+                          className="text-[12px] text-[#991B1B] font-medium"
+                        >
+                          {allergenFormError}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -629,39 +734,61 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   </div>
 
                   {/* 手动添加药物 */}
-                  <form
-                    onSubmit={handleAddCustomMed}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1"
-                  >
-                    <label htmlFor="custom-med-name" className="sr-only">
-                      药品名称
-                    </label>
-                    <input
-                      id="custom-med-name"
-                      type="text"
-                      placeholder="药品名称（如：布洛芬）"
-                      value={customMedName}
-                      onChange={(e) => setCustomMedName(e.target.value)}
-                      className="sm:col-span-5 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]"
-                    />
-                    <label htmlFor="custom-med-active" className="sr-only">
-                      有效成分
-                    </label>
-                    <input
-                      id="custom-med-active"
-                      type="text"
-                      placeholder="有效成分（可选）"
-                      value={customMedActive}
-                      onChange={(e) => setCustomMedActive(e.target.value)}
-                      className="sm:col-span-5 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]"
-                    />
-                    <button
-                      type="submit"
-                      className="sm:col-span-2 h-9 rounded-[4px] bg-[#0B1210] text-[#F6F5F0] text-[13px] font-medium hover:bg-emeraldLab-700 transition-colors duration-150 enabled:active:scale-[0.96]"
+                  <div className="space-y-1.5 pt-1">
+                    <form
+                      onSubmit={handleAddCustomMed}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2"
                     >
-                      添加
-                    </button>
-                  </form>
+                      <label htmlFor="custom-med-name" className="sr-only">
+                        药品名称
+                      </label>
+                      <input
+                        ref={customMedNameRef}
+                        id="custom-med-name"
+                        type="text"
+                        aria-invalid={Boolean(medFormError)}
+                        aria-describedby={medFormError ? 'custom-med-error' : undefined}
+                        placeholder="药品名称（如：布洛芬）"
+                        value={customMedName}
+                        onChange={(e) => {
+                          setCustomMedName(e.target.value);
+                          if (medFormError) setMedFormError('');
+                        }}
+                        className={cn(
+                          'sm:col-span-5 h-9 rounded-[4px] border bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]',
+                          medFormError
+                            ? 'border-risk-danger'
+                            : 'border-[var(--border-strong)]'
+                        )}
+                      />
+                      <label htmlFor="custom-med-active" className="sr-only">
+                        有效成分
+                      </label>
+                      <input
+                        id="custom-med-active"
+                        type="text"
+                        placeholder="有效成分（可选）"
+                        value={customMedActive}
+                        onChange={(e) => setCustomMedActive(e.target.value)}
+                        className="sm:col-span-5 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]"
+                      />
+                      <button
+                        type="submit"
+                        className="sm:col-span-2 h-9 rounded-[4px] bg-[#0B1210] text-[#F6F5F0] text-[13px] font-medium hover:bg-emeraldLab-700 transition-colors duration-150 enabled:active:scale-[0.96]"
+                      >
+                        添加
+                      </button>
+                    </form>
+                    {medFormError && (
+                      <p
+                        id="custom-med-error"
+                        role="alert"
+                        className="text-[12px] text-[#991B1B] font-medium"
+                      >
+                        {medFormError}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </>
             )}
@@ -675,37 +802,61 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                 <UserPlus className="h-4 w-4 text-emeraldLab-700 shrink-0" />
                 <span>新增人群档案</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <label htmlFor="new-member-name" className="sr-only">
-                  人群称呼
-                </label>
-                <input
-                  id="new-member-name"
-                  type="text"
-                  placeholder="称呼（如：控糖青年 / 孕期女性 / 慢病老人）"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  className="sm:col-span-6 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]"
-                />
-                <label htmlFor="new-member-age" className="sr-only">
-                  年龄
-                </label>
-                <input
-                  id="new-member-age"
-                  type="number"
-                  min={1}
-                  max={110}
-                  placeholder="年龄"
-                  value={newAge}
-                  onChange={(e) => setNewAge(e.target.value)}
-                  className="sm:col-span-3 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] font-mono tabular-num text-[var(--ink-primary)]"
-                />
-                <button
-                  type="submit"
-                  className="sm:col-span-3 h-9 rounded-[4px] bg-emeraldLab-700 text-white text-[13px] font-medium hover:bg-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
-                >
-                  创建
-                </button>
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <label htmlFor="new-member-name" className="sr-only">
+                    人群称呼
+                  </label>
+                  <input
+                    ref={newNameRef}
+                    id="new-member-name"
+                    type="text"
+                    aria-invalid={Boolean(profileFormError)}
+                    aria-describedby={
+                      profileFormError ? 'new-member-name-error' : undefined
+                    }
+                    placeholder="称呼（如：控糖青年 / 孕期女性 / 慢病老人）"
+                    value={newName}
+                    onChange={(e) => {
+                      setNewName(e.target.value);
+                      if (profileFormError) setProfileFormError('');
+                    }}
+                    className={cn(
+                      'sm:col-span-6 h-9 rounded-[4px] border bg-white px-3 text-base sm:text-[13px] text-[var(--ink-primary)]',
+                      profileFormError
+                        ? 'border-risk-danger'
+                        : 'border-[var(--border-strong)]'
+                    )}
+                  />
+                  <label htmlFor="new-member-age" className="sr-only">
+                    年龄
+                  </label>
+                  <input
+                    id="new-member-age"
+                    type="number"
+                    min={1}
+                    max={110}
+                    placeholder="年龄"
+                    value={newAge}
+                    onChange={(e) => setNewAge(e.target.value)}
+                    className="sm:col-span-3 h-9 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[13px] font-mono tabular-num text-[var(--ink-primary)]"
+                  />
+                  <button
+                    type="submit"
+                    className="sm:col-span-3 h-9 rounded-[4px] bg-emeraldLab-700 text-white text-[13px] font-medium hover:bg-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
+                  >
+                    创建
+                  </button>
+                </div>
+                {profileFormError && (
+                  <p
+                    id="new-member-name-error"
+                    role="alert"
+                    className="text-[12px] text-[#991B1B] font-medium"
+                  >
+                    {profileFormError}
+                  </p>
+                )}
               </div>
             </form>
           </motion.aside>

@@ -258,7 +258,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
       highlightLine: '植脂末 · 黑糖糖浆 · 安赛蜜',
       barcode: '6971520845099',
     },
-    extractedItems: ['水', '植脂末（含反式脂肪酸风险）', '黑糖糖浆', '果葡糖浆', '乙酰磺胺酸钾', '谷氨酸钠', '食用香精'],
+    extractedItems: ['水', '植脂末（含反式脂肪酸风险）', '黑糖糖浆', '果葡糖浆', '乙酰磺胺酸钾', '单双甘油脂肪酸酯', '食用香精'],
     nutrition: {
       servingLabel: '每杯 450mL',
       energyKj: 1420,
@@ -273,7 +273,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
   {
     id: 'sample-cold-meds',
     mode: 'drug',
-    title: '999 感冒灵颗粒 + 泰诺',
+    title: '999 感冒灵胶囊 + 泰诺林（对乙酰氨基酚缓释片）',
     subtitle: '常见复方感冒药组合检测',
     tag: '成分叠加',
     badgeColor: 'rose',
@@ -287,22 +287,22 @@ export const PRESET_SAMPLES: PresetSample[] = [
     packagingMeta: {
       brandMark: 'OTC · 复方感冒药',
       netWeight: '2 盒对照',
-      highlightLine: '999感冒灵 (200mg) + 泰诺 (325mg)',
+      highlightLine: '999感冒灵胶囊 (200mg/次) + 泰诺林缓释片 (650mg/片)',
       barcode: '国药准字Z44021940',
     },
-    extractedItems: ['对乙酰氨基酚', '马来酸氯苯那敏', '咖啡因', '盐酸伪麻黄碱', '氢溴酸右美沙芬'],
+    extractedItems: ['对乙酰氨基酚', '马来酸氯苯那敏', '咖啡因'],
     drugItems: [
       {
-        brandName: '999 感冒灵颗粒',
+        brandName: '999 感冒灵胶囊',
         activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '咖啡因'],
         singleDoseMg: 200,
         dailyFreq: 3,
       },
       {
-        brandName: '泰诺（酚麻美敏片）',
-        activeIngredients: ['对乙酰氨基酚', '马来酸氯苯那敏', '氢溴酸右美沙芬', '盐酸伪麻黄碱'],
+        brandName: '泰诺林（对乙酰氨基酚缓释片）',
+        activeIngredients: ['对乙酰氨基酚'],
         singleDoseMg: 650,
-        dailyFreq: 4,
+        dailyFreq: 3,
       },
     ],
     defaultFocusProfileId: 'profile-self',
@@ -330,7 +330,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     extractedItems: ['头孢菌素类', '食用酒精', '广藿香油', '紫苏叶油'],
     drugItems: [
       {
-        brandName: '头孢克肟分散片',
+        brandName: '头孢克肟胶囊',
         activeIngredients: ['头孢菌素类'],
         singleDoseMg: 100,
         dailyFreq: 2,
@@ -361,7 +361,7 @@ export const PRESET_SAMPLES: PresetSample[] = [
     packagingMeta: {
       brandMark: 'PURE OAT',
       netWeight: '250mL',
-      highlightLine: '仅含水、有机燕麦、微量海盐',
+      highlightLine: '饮用水 · 有机燕麦 · 食用菜籽油 · 碳酸钙 · 微量海盐',
       barcode: '6938120525018',
     },
     extractedItems: ['饮用水', '有机燕麦', '食用菜籽油', '碳酸钙', '微量海盐'],

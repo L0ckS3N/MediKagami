@@ -276,20 +276,29 @@ export function summarizeMealAnalysis(params: {
   const autoWarnings: string[] = [...(params.dietaryWarnings ?? [])];
 
   if (autoHighlights.length === 0) {
-    if (totalProteinG >= 22) {
+    if (totalProteinG >= 15) {
       autoHighlights.push(`优质蛋白约 ${totalProteinG}g，有助于饱腹感与肌肉维持`);
     }
-    if (totalFiberG >= 6) {
+    if (totalFiberG >= 4.5) {
       autoHighlights.push(`膳食纤维约 ${totalFiberG}g，有助延缓餐后血糖上升`);
     }
-    if (macroRatios.fatPct > 0 && macroRatios.fatPct <= 30 && totalSodiumMg <= 800) {
-      autoHighlights.push('油脂与钠含量控制较为清爽均衡');
+    if (
+      macroRatios.fatPct > 0 &&
+      macroRatios.fatPct <= 35 &&
+      totalSodiumMg <= 800 &&
+      totalCaloriesKcal <= 850
+    ) {
+      autoHighlights.push(
+        `当前份量约 ${totalCaloriesKcal} kcal、钠约 ${totalSodiumMg}mg，热量与钠盐负担较轻`
+      );
     }
   }
 
   if (autoWarnings.length === 0) {
     if (totalSodiumMg >= 1000) {
       autoWarnings.push(`单餐估算钠约 ${totalSodiumMg}mg，注意少蘸酱汁与菜汤`);
+    } else if (totalSodiumMg >= 750) {
+      autoWarnings.push(`当前份量估算钠约 ${totalSodiumMg}mg，控压人群仍需少蘸酱汁与菜汤`);
     }
     if (macroRatios.fatPct >= 40) {
       autoWarnings.push(`脂肪供能占比约 ${macroRatios.fatPct}%，油脂密度偏高`);
@@ -338,8 +347,8 @@ export function scaleMealAnalysis(
     mealTitle: meal.mealTitle,
     mealSlotSuggested: meal.mealSlotSuggested,
     items: meal.items.map((item) => scaleMealItem(item, multiplier)),
-    healthHighlights: meal.healthHighlights,
-    dietaryWarnings: meal.dietaryWarnings,
+    healthHighlights: undefined,
+    dietaryWarnings: undefined,
     confidence: meal.confidence,
     estimationNote: meal.estimationNote,
     isEstimated: meal.isEstimated,

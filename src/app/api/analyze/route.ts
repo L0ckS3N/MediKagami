@@ -289,8 +289,12 @@ export async function POST(request: Request): Promise<Response> {
             // 结算预占配额：若未实际消耗云端视觉/语言模型则自动降级释放槽位
             settleQuotaSlot(evt.usedLiveAi);
 
-            // 云端数据库保存检测摘要（隐私分级：绝不保存原始实拍图片）
-            if (user && !evt.result.emergencyIntercept?.triggered) {
+            // 云端数据库保存检测摘要（隐私分级：绝不保存原始实拍图片；内置预设浏览不写入用户个人云端记录）
+            if (
+              user &&
+              payload.inputType !== 'sample' &&
+              !evt.result.emergencyIntercept?.triggered
+            ) {
               saveUserScanHistory(user.id, {
                 id: evt.result.id,
                 mode: evt.result.mode,

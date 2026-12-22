@@ -275,7 +275,7 @@ export function AuthModal() {
                   autoComplete="username"
                   value={account}
                   onChange={(e) => setAccount(e.target.value)}
-                  placeholder="输入用户名或邮箱（演示号：demo）"
+                  placeholder="输入用户名或邮箱"
                   className="w-full h-10 rounded-[4px] border border-[var(--border-strong)] bg-white px-3 text-base sm:text-[14px] text-[var(--ink-primary)]"
                 />
               </div>

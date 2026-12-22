@@ -14,7 +14,7 @@ interface UseShowcaseAssetOptions {
 export function useShowcaseAssetFallback({
   filename,
   hasLocalFile = true,
-  fallbackTimeoutMs = 6000,
+  fallbackTimeoutMs = 2500,
 }: UseShowcaseAssetOptions) {
   const assetBaseUrl = useAssetBaseUrl();
   const { primaryUrl, fallbackUrl } = useMemo(

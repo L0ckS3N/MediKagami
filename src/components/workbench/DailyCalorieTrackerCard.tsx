@@ -195,7 +195,7 @@ export function DailyCalorieTrackerCard({
       </div>
 
       {/* 主热量进度带（平铺，零三层嵌套） */}
-      <div className="px-5 sm:px-6 py-4 bg-[var(--bg-canvas)]/55 border-b border-[var(--border-hairline)] space-y-3">
+      <div className="px-5 sm:px-6 py-4 bg-alabaster/55 border-b border-[var(--border-hairline)] space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <p className="text-[12px] text-[var(--ink-secondary)]">
@@ -225,7 +225,7 @@ export function DailyCalorieTrackerCard({
           </span>
         </div>
 
-        <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[var(--ink-primary)]/10">
+        <div className="h-2 w-full overflow-hidden rounded-[2px] bg-ink-primary/10">
           <div
             className={cn(
               'h-full w-full origin-left transition-transform duration-300 ease-out',
@@ -274,7 +274,7 @@ export function DailyCalorieTrackerCard({
                 {bar.pct}%
               </span>
             </div>
-            <div className="h-1 w-full overflow-hidden bg-[var(--ink-primary)]/10">
+            <div className="h-1 w-full overflow-hidden bg-ink-primary/10">
               <div
                 className={cn(
                   'h-full w-full origin-left transition-transform duration-300 ease-out',
@@ -352,7 +352,7 @@ export function DailyCalorieTrackerCard({
 
       {/* 今日已打卡餐次明细 */}
       {todayLogs.length === 0 ? (
-        <div className="px-5 py-5 text-center space-y-1 bg-[var(--bg-canvas)]/35">
+        <div className="px-5 py-5 text-center space-y-1 bg-alabaster/35">
           <p className="text-[13px] font-medium text-[var(--ink-primary)]">
             「{profile.name}」今日尚无饮食打卡记录
           </p>
@@ -362,7 +362,7 @@ export function DailyCalorieTrackerCard({
         </div>
       ) : (
         <div>
-          <div className="px-5 py-2.5 bg-[var(--bg-canvas)]/55 border-b border-[var(--border-hairline)] flex items-center justify-between text-[12px]">
+          <div className="px-5 py-2.5 bg-alabaster/55 border-b border-[var(--border-hairline)] flex items-center justify-between text-[12px]">
             <span className="font-semibold text-[var(--ink-primary)]">
               今日打卡明细（{visibleLogs.length} 条）
             </span>

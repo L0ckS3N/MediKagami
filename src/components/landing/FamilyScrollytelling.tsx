@@ -362,7 +362,7 @@ function GenerationColumnCard({
       onMouseEnter={() => onFocusMember(gen.id)}
       className={cn(
         'relative flex flex-col justify-between p-6 sm:p-7 transition-colors duration-150 min-w-0',
-        isSelected ? 'bg-[var(--bg-canvas)]/70' : 'bg-[var(--bg-surface)]'
+        isSelected ? 'bg-alabaster/70' : 'bg-[var(--bg-surface)]'
       )}
     >
       {/* 顶部激活标尺指示线 */}
@@ -453,11 +453,11 @@ function GenerationColumnCard({
           </span>
         </div>
 
-        <div className="relative h-2 w-full bg-[var(--ink-primary)]/10 rounded-[2px]">
+        <div className="relative h-2 w-full bg-ink-primary/10 rounded-[2px]">
           {/* 100% 日限刻度垂直标记（位于 75% 视口宽处，允许展示超标溢出） */}
           <span
             aria-hidden="true"
-            className="absolute -top-1 -bottom-1 left-[75%] w-[1.5px] bg-[var(--ink-primary)]/60 z-10"
+            className="absolute -top-1 -bottom-1 left-[75%] w-[1.5px] bg-ink-primary/60 z-10"
           />
           <motion.div
             className={cn(
