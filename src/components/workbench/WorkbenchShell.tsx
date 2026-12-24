@@ -774,10 +774,15 @@ export function WorkbenchShell({
             : origin.extracted
             ? `${origin.extracted.itemTitle} ${origin.extracted.extractedItems.slice(0, 6).join(' ')}`
             : '';
+        const autoTriggerLoad: 'download' | 'if-cached' =
+          origin.type === 'custom' || origin.type === 'image'
+            ? 'download'
+            : 'if-cached';
         const clientVecRes = vectorQueryText.trim()
           ? await scoreQueryWithBrowserVector(vectorQueryText, {
               timeoutMs: 700,
               onlyIfReady: true,
+              autoTriggerLoad,
             })
           : null;
         const clientVectorHints =
@@ -1652,7 +1657,7 @@ export function WorkbenchShell({
     try {
       const chatVecRes = await scoreQueryWithBrowserVector(
         `${displayResult.itemTitle} ${q}`,
-        { timeoutMs: 700, onlyIfReady: true }
+        { timeoutMs: 700, onlyIfReady: true, autoTriggerLoad: 'download' }
       );
       const clientVectorHints =
         chatVecRes && chatVecRes.hints.length > 0 ? chatVecRes.hints : undefined;

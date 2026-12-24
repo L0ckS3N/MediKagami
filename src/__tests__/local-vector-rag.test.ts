@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { canAutoDownloadVectorModel } from '@/lib/browser/local-vector-rag';
 import { getHybridRagEngine } from '@/lib/rag-engine';
 import {
   computeRagCorpusDigest,
@@ -116,5 +117,14 @@ describe('端侧小向量模型（bge-small-zh-v1.5 q8）离线资产与融合�
 
     expect(modelsRule?.headers.some((h) => h.key === 'Cache-Control' && h.value.includes('immutable'))).toBe(true);
     expect(ragRule?.headers.some((h) => h.key === 'Cache-Control' && h.value.includes('immutable'))).toBe(true);
+  });
+
+  it('按需懒加载守卫：省流模式、2G 网络或手动清除缓存后跳过自动下载', () => {
+    expect(canAutoDownloadVectorModel({})).toBe(true);
+    expect(canAutoDownloadVectorModel({ effectiveType: '4g', saveData: false })).toBe(true);
+    expect(canAutoDownloadVectorModel({ saveData: true })).toBe(false);
+    expect(canAutoDownloadVectorModel({ effectiveType: '2g' })).toBe(false);
+    expect(canAutoDownloadVectorModel({ effectiveType: 'slow-2g' })).toBe(false);
+    expect(canAutoDownloadVectorModel({ skipSessionFlag: true })).toBe(false);
   });
 });

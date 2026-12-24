@@ -42,6 +42,37 @@ export interface BrowserVectorState {
 const TRANSFORMERS_CACHE_NAME = 'transformers-cache';
 const RAG_MATRIX_CACHE_NAME = 'medikagami-rag-cache-v1';
 const MAX_QUERY_EMBEDDING_CACHE = 64;
+export const SKIP_VECTOR_AUTOWARM_KEY = 'medikagami_skip_vec_autowarm';
+
+interface NetworkInfoLike {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+export function canAutoDownloadVectorModel(options?: {
+  saveData?: boolean;
+  effectiveType?: string;
+  skipSessionFlag?: boolean;
+}): boolean {
+  if (options?.skipSessionFlag) return false;
+  if (options?.saveData) return false;
+  if (options?.effectiveType === 'slow-2g' || options?.effectiveType === '2g') {
+    return false;
+  }
+  return true;
+}
+
+function readBrowserAutoDownloadAllowed(): boolean {
+  if (typeof window === 'undefined') return false;
+  const skipSessionFlag =
+    window.sessionStorage.getItem(SKIP_VECTOR_AUTOWARM_KEY) === '1';
+  const nav = navigator as Navigator & { connection?: NetworkInfoLike };
+  return canAutoDownloadVectorModel({
+    saveData: nav.connection?.saveData,
+    effectiveType: nav.connection?.effectiveType,
+    skipSessionFlag,
+  });
+}
 
 type FeatureExtractorFn = (
   input: string,
@@ -291,6 +322,10 @@ export async function clearBrowserVectorCache(): Promise<void> {
   matrixPromise = null;
   queryEmbeddingLru.clear();
 
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.setItem(SKIP_VECTOR_AUTOWARM_KEY, '1');
+  }
+
   if (hasCacheApi()) {
     try {
       await Promise.all([
@@ -309,6 +344,27 @@ export async function clearBrowserVectorCache(): Promise<void> {
     lastQueryMs: null,
     errorMessage: null,
   });
+}
+
+/**
+ * 按需后台预热（非阻塞）：
+ * - mode = 'if-cached'：仅在浏览器已缓存权重时静默载入内存（0 网络下载）
+ * - mode = 'download'：未缓存且非省流/2G/手动禁用时，在后台首次下载并持久化缓存
+ */
+export function triggerBrowserVectorWarmup(mode: 'download' | 'if-cached'): void {
+  if (typeof window === 'undefined' || !hasWasmSupport()) return;
+  if (state.status === 'ready' || state.status === 'loading') return;
+
+  void (async () => {
+    const cached = state.isCached || (await checkBrowserVectorCached());
+    if (cached) {
+      void preloadBrowserVectorModel();
+      return;
+    }
+    if (mode !== 'download') return;
+    if (!readBrowserAutoDownloadAllowed()) return;
+    void preloadBrowserVectorModel();
+  })();
 }
 
 function getCachedQueryEmbedding(key: string): Float32Array | undefined {
@@ -342,12 +398,16 @@ export async function scoreQueryWithBrowserVector(
     minThreshold?: number;
     topK?: number;
     onlyIfReady?: boolean;
+    autoTriggerLoad?: 'download' | 'if-cached';
   }
 ): Promise<{ hints: ClientVectorHint[]; elapsedMs: number } | null> {
   const cleaned = query.trim().slice(0, 256);
   if (!cleaned || typeof window === 'undefined') return null;
 
   if (options?.onlyIfReady && (state.status !== 'ready' || !loadedExtractor || !loadedMatrix)) {
+    if (options.autoTriggerLoad) {
+      triggerBrowserVectorWarmup(options.autoTriggerLoad);
+    }
     return null;
   }
 
