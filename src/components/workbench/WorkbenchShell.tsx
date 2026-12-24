@@ -71,6 +71,7 @@ import { DailyCalorieTrackerCard } from './DailyCalorieTrackerCard';
 import { FamilyDrawer } from './FamilyDrawer';
 import { MobileGeminiModeSwitcher } from './HorizontalModeSlider';
 import { IngredientWall } from './IngredientWall';
+import { LocalVectorPrompt } from './LocalVectorPrompt';
 import { MealBreakdownCard } from './MealBreakdownCard';
 import { NutritionGaugeChart } from './NutritionGaugeChart';
 import { PrivacyRedactionModal } from './PrivacyRedactionModal';
@@ -2646,6 +2647,8 @@ export function WorkbenchShell({
         citation={selectedCitation}
         onClose={() => setSelectedCitation(null)}
       />
+
+      <LocalVectorPrompt />
     </div>
   );
 }
