@@ -526,8 +526,14 @@ class HybridRagEngine {
           resolve(null);
         }, timeoutMs);
       });
+      const semanticQuery =
+        lexicalRes.normalizedQuery &&
+        lexicalRes.normalizedQuery !== query &&
+        !query.includes(lexicalRes.normalizedQuery)
+          ? `${query} ${lexicalRes.normalizedQuery}`
+          : query;
       const scorerPromise = Promise.resolve()
-        .then(() => scorer(lexicalRes.normalizedQuery || query, candidateDocs))
+        .then(() => scorer(semanticQuery, candidateDocs))
         .catch(() => null);
 
       vectorScores = await Promise.race([scorerPromise, timeoutPromise]);
