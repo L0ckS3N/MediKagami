@@ -13,10 +13,8 @@ import {
 } from '@/lib/meal-engine';
 import { getHybridRagEngine } from '@/lib/rag-engine';
 import {
-  createVectorScorerFromHints,
   LOCAL_VECTOR_MIN_THRESHOLD,
   LOCAL_VECTOR_MODEL_ID,
-  type ClientVectorHint,
 } from '@/lib/rag-vector-shared';
 import { callMediKagamiMcpTool } from '@/mcp/client';
 import type {
@@ -44,6 +42,7 @@ import {
   stripMarkdownFormatting,
   wrapUntrustedUserData,
 } from './persona-guard';
+import { createLocalNodeVectorScorer } from './local-node-vector-rag';
 import { createSemanticVectorScorer } from './rag-vector';
 import {
   isEmergencyCrisisText,
@@ -64,7 +63,6 @@ export interface AgentAnalyzeRequest {
   rawText?: string;
   imageDataUrl?: string;
   extractedData?: ExtractedAnalyzePayload;
-  clientVectorHints?: ClientVectorHint[];
   profile: FamilyProfile;
   allowLiveAi: boolean;
   quotaNotice?: string;
@@ -945,17 +943,17 @@ export async function* runAutonomousAgentAnalysis(
   }
 
   // -------------------------------------------------------------------------
-  // Stage 4: 混合 RAG 权威条款检索（优先浏览器端侧 WASM 向量 hints，降级可选 API 向量 / BM25）
+  // Stage 4: 混合 RAG 权威条款检索（优先本地 Node ONNX 向量推理，降级可选 API 向量 / BM25）
   // -------------------------------------------------------------------------
   const ragEngine = getHybridRagEngine();
-  const browserHintScorer = createVectorScorerFromHints(req.clientVectorHints);
-  const vectorSource: 'browser-onnx' | 'api' | undefined = browserHintScorer
-    ? 'browser-onnx'
+  const localNodeScorer = createLocalNodeVectorScorer();
+  const vectorSource: 'node-onnx' | 'api' | undefined = localNodeScorer
+    ? 'node-onnx'
     : req.allowLiveAi && aiConfig.configured && aiConfig.embeddingModel
     ? 'api'
     : undefined;
   const vectorScorer =
-    browserHintScorer ||
+    localNodeScorer ||
     (vectorSource === 'api' ? createSemanticVectorScorer(aiConfig) : null);
 
   const ragQuery = `${itemTitle} ${extractedItems.slice(0, 6).join(' ')}`.trim();
@@ -964,17 +962,17 @@ export async function* runAutonomousAgentAnalysis(
     vectorScorer,
     vectorSource,
     minVectorThreshold:
-      vectorSource === 'browser-onnx' ? LOCAL_VECTOR_MIN_THRESHOLD : undefined,
-    candidatePool: vectorSource === 'browser-onnx' ? 'all' : 'auto',
-    timeoutMs: vectorSource === 'browser-onnx' ? 200 : 1800,
+      vectorSource === 'node-onnx' ? LOCAL_VECTOR_MIN_THRESHOLD : undefined,
+    candidatePool: vectorSource === 'node-onnx' ? 'all' : 'auto',
+    timeoutMs: vectorSource === 'node-onnx' ? 2000 : 1800,
   });
 
   yield pushStep({
     id: 'step-hybrid-rag',
     stage: 'rag',
     title:
-      ragResponse.vectorUsed && ragResponse.vectorSource === 'browser-onnx'
-        ? `混合 RAG · 端侧向量 (${LOCAL_VECTOR_MODEL_ID} q8) + BM25 + RRF`
+      ragResponse.vectorUsed && ragResponse.vectorSource === 'node-onnx'
+        ? `混合 RAG · 本地 Node 向量 (${LOCAL_VECTOR_MODEL_ID} q8) + BM25 + RRF`
         : ragResponse.vectorUsed
         ? '混合 RAG · 精确+BM25+语义向量 RRF 融合'
         : '混合 RAG · 别名归一化 + BM25 + RRF 融合',
@@ -984,8 +982,8 @@ export async function* runAutonomousAgentAnalysis(
     summary: ragResponse.rejectedLowConfidence
       ? `检索 ${ragResponse.corpusSize} 条权威语料，低于置信阈值主动拒引（杜绝伪造标准号）`
       : `命中 ${ragResponse.hits.length} 条权威条款（最高 RRF ${ragResponse.hits[0]?.rrfScore ?? 0}）${
-          ragResponse.vectorUsed && ragResponse.vectorSource === 'browser-onnx'
-            ? ' · 端侧 WASM 语义通道已融合'
+          ragResponse.vectorUsed && ragResponse.vectorSource === 'node-onnx'
+            ? ' · 服务端本地 ONNX 语义通道已融合（客户端 0 下载）'
             : ragResponse.vectorTimedOut
             ? ' · 向量超时已无感降级词法通道'
             : ''
@@ -996,9 +994,10 @@ export async function* runAutonomousAgentAnalysis(
       vectorUsed: Boolean(ragResponse.vectorUsed),
       vectorSource: ragResponse.vectorSource ?? 'none',
       vectorModel:
-        ragResponse.vectorSource === 'browser-onnx'
+        ragResponse.vectorSource === 'node-onnx'
           ? `${LOCAL_VECTOR_MODEL_ID} (q8)`
           : undefined,
+      clientDownloadMb: ragResponse.vectorSource === 'node-onnx' ? 0 : undefined,
       vectorTimedOut: Boolean(ragResponse.vectorTimedOut),
       topCodes: ragResponse.hits.map((h) => h.doc.code),
     },

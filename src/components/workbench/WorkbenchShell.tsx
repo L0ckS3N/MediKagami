@@ -32,9 +32,6 @@ import {
   round1,
   scaleMealAnalysis,
 } from '@/lib/meal-engine';
-import {
-  scoreQueryWithBrowserVector,
-} from '@/lib/browser/local-vector-rag';
 import { consumeSseResponse } from '@/lib/sse-client';
 import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
 import {
@@ -763,28 +760,6 @@ export function WorkbenchShell({
       setQualityRejection(null);
 
       try {
-        // 端侧 WASM 向量检索（已就绪时本地编码 query 并匹配 334 条预生成向量，未就绪则 0ms 跳过不阻塞）
-        const vectorQueryText =
-          origin.type === 'sample'
-            ? `${origin.sample.title} ${origin.sample.extractedItems.slice(0, 6).join(' ')}`
-            : origin.type === 'custom'
-            ? origin.rawText
-            : origin.type === 'history'
-            ? `${origin.snapshot.itemTitle} ${origin.snapshot.ingredients.slice(0, 6).map((i) => i.name).join(' ')}`
-            : origin.extracted
-            ? `${origin.extracted.itemTitle} ${origin.extracted.extractedItems.slice(0, 6).join(' ')}`
-            : '';
-        const clientVecRes = vectorQueryText.trim()
-          ? await scoreQueryWithBrowserVector(vectorQueryText, {
-              timeoutMs: 700,
-              onlyIfReady: true,
-            })
-          : null;
-        const clientVectorHints =
-          clientVecRes && clientVecRes.hints.length > 0
-            ? clientVecRes.hints
-            : undefined;
-
         let requestBody: Record<string, unknown>;
         if (origin.type === 'sample') {
           requestBody = {
@@ -792,7 +767,6 @@ export function WorkbenchShell({
             mode: origin.sample.mode,
             sampleId: origin.sample.id,
             profile: profileSnapshot,
-            ...(clientVectorHints ? { clientVectorHints } : {}),
           };
         } else if (origin.type === 'custom') {
           requestBody = {
@@ -800,7 +774,6 @@ export function WorkbenchShell({
             mode: origin.mode,
             rawText: origin.rawText,
             profile: profileSnapshot,
-            ...(clientVectorHints ? { clientVectorHints } : {}),
           };
         } else if (origin.type === 'history') {
           const extractedData = buildExtractedPayloadFromResult(origin.snapshot);
@@ -810,7 +783,6 @@ export function WorkbenchShell({
               mode: origin.snapshot.mode,
               profile: profileSnapshot,
               extractedData,
-              ...(clientVectorHints ? { clientVectorHints } : {}),
             };
           } else {
             requestBody = {
@@ -820,7 +792,6 @@ export function WorkbenchShell({
                 origin.snapshot.ingredients.map((i) => i.name).join('、') ||
                 origin.snapshot.itemTitle,
               profile: profileSnapshot,
-              ...(clientVectorHints ? { clientVectorHints } : {}),
             };
           }
         } else if (origin.extracted) {
@@ -829,7 +800,6 @@ export function WorkbenchShell({
             mode: origin.extractedMode ?? origin.mode,
             profile: profileSnapshot,
             extractedData: origin.extracted,
-            ...(clientVectorHints ? { clientVectorHints } : {}),
           };
         } else {
           requestBody = {
@@ -838,7 +808,6 @@ export function WorkbenchShell({
             rawText: origin.userHint || undefined,
             imageDataUrl: origin.imagePreviewDataUrl,
             profile: profileSnapshot,
-            ...(clientVectorHints ? { clientVectorHints } : {}),
           };
         }
 
@@ -1650,13 +1619,6 @@ export function WorkbenchShell({
     chatAbortRef.current = controller;
 
     try {
-      const chatVecRes = await scoreQueryWithBrowserVector(
-        `${displayResult.itemTitle} ${q}`,
-        { timeoutMs: 700, onlyIfReady: true }
-      );
-      const clientVectorHints =
-        chatVecRes && chatVecRes.hints.length > 0 ? chatVecRes.hints : undefined;
-
       const res = await fetch('/api/chat', {
         method: 'POST',
         credentials: 'same-origin',
@@ -1664,7 +1626,6 @@ export function WorkbenchShell({
         signal: controller.signal,
         body: JSON.stringify({
           question: q,
-          ...(clientVectorHints ? { clientVectorHints } : {}),
           history: prevHistory,
           reportContext: {
             itemTitle: displayResult.itemTitle,
