@@ -79,3 +79,26 @@ export function resolveShowcaseAssetUrl(
     hostingLabel: '本地静态样本库',
   };
 }
+
+/**
+ * 静态模型权重与预生成向量文件地址解析器（ASSET_BASE_URL 远端 CDN 优先 + 本地 /models、/rag 自动兜底）
+ */
+export function resolveStaticAssetCandidates(
+  relativePath: string,
+  assetBaseUrl?: string | null
+): string[] {
+  const normalizedRel = `/${relativePath.replace(/^\/+/, '')}`;
+  const rawBase =
+    assetBaseUrl !== undefined
+      ? assetBaseUrl
+      : process.env.NEXT_PUBLIC_ASSET_BASE_URL ||
+        process.env.NEXT_PUBLIC_EDGEONE_ASSET_BASE ||
+        '';
+  const normalizedBase = normalizeAssetBaseUrl(rawBase);
+
+  if (normalizedBase) {
+    const remote = `${normalizedBase}${normalizedRel}`;
+    return remote === normalizedRel ? [normalizedRel] : [remote, normalizedRel];
+  }
+  return [normalizedRel];
+}

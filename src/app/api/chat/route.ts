@@ -3,6 +3,11 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getHybridRagEngine } from '@/lib/rag-engine';
 import {
+  createVectorScorerFromHints,
+  LOCAL_VECTOR_MAX_HINTS,
+  LOCAL_VECTOR_MIN_THRESHOLD,
+} from '@/lib/rag-vector-shared';
+import {
   createAiProviderFromConfig,
   resolveAiConfig,
 } from '@/lib/server/ai-provider';
@@ -35,6 +40,15 @@ export const dynamic = 'force-dynamic';
 
 const ChatRequestSchema = z.object({
   question: z.string().min(1).max(800),
+  clientVectorHints: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(120),
+        score: z.number().finite().min(-1).max(1),
+      })
+    )
+    .max(LOCAL_VECTOR_MAX_HINTS)
+    .optional(),
   history: z
     .array(
       z.object({
@@ -114,7 +128,7 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ error: '请输入有效的追问内容' }, { status: 400 });
   }
 
-  const { question, history, reportContext } = parsed.data;
+  const { question, history, reportContext, clientVectorHints } = parsed.data;
 
   // 1. 急症/过量用药 120 服务端硬拦截（直接熔断 LLM）
   if (isEmergencyCrisisText(question)) {
@@ -268,15 +282,28 @@ export async function POST(request: Request): Promise<Response> {
 
         if (streamAbort.signal.aborted) return;
 
-        // 3. 混合 RAG 针对追问检索权威依据
+        // 3. 混合 RAG 针对追问检索权威依据（优先复用浏览器端侧 WASM 向量 hints）
         const ragEngine = getHybridRagEngine();
+        const browserHintScorer = createVectorScorerFromHints(clientVectorHints);
+        const vectorSource: 'browser-onnx' | 'api' | undefined = browserHintScorer
+          ? 'browser-onnx'
+          : allowLiveAi && aiConfig.configured && aiConfig.embeddingModel
+          ? 'api'
+          : undefined;
         const vectorScorer =
-          allowLiveAi && aiConfig.configured
-            ? createSemanticVectorScorer(aiConfig)
-            : null;
+          browserHintScorer ||
+          (vectorSource === 'api' ? createSemanticVectorScorer(aiConfig) : null);
         const ragRes = await ragEngine.searchHybridAsync(
           `${reportContext.itemTitle} ${sanitized.sanitizedText}`,
-          { topK: 3, vectorScorer, timeoutMs: 1500 }
+          {
+            topK: 3,
+            vectorScorer,
+            vectorSource,
+            minVectorThreshold:
+              vectorSource === 'browser-onnx' ? LOCAL_VECTOR_MIN_THRESHOLD : undefined,
+            candidatePool: vectorSource === 'browser-onnx' ? 'all' : 'auto',
+            timeoutMs: vectorSource === 'browser-onnx' ? 200 : 1500,
+          }
         );
 
         if (streamAbort.signal.aborted) return;

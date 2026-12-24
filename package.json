@@ -11,10 +11,13 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "benchmark": "node scripts/run-benchmark.mjs"
+    "benchmark": "node scripts/run-benchmark.mjs",
+    "download:rag-model": "node scripts/download-vector-model.mjs",
+    "build:rag-vectors": "node scripts/build-rag-vectors.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.105",
+    "@huggingface/transformers": "^4.3.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ai": "^7.1.5",
     "clsx": "^2.1.1",

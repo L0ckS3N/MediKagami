@@ -30,6 +30,7 @@ import type {
 } from '@/types/medilens';
 import { HorizontalModeSlider } from './HorizontalModeSlider';
 import { SamplePackagingVisual } from './SpecimenGallery';
+import { LocalVectorBadge } from './LocalVectorBadge';
 
 export type SidebarRecordCategory = 'uploads' | 'samples';
 
@@ -603,6 +604,9 @@ export function WorkbenchSidebar({
           </div>
         )}
       </div>
+
+      {/* 端侧小向量模型缓存状态（bge-small-zh-v1.5 q8） */}
+      <LocalVectorBadge />
 
       {/* 侧边栏底部：账号身份 / 登录与退出入口 */}
       <div

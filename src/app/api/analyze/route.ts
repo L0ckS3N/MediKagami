@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import {
+  LOCAL_VECTOR_MAX_HINTS,
+} from '@/lib/rag-vector-shared';
 import { runAutonomousAgentAnalysis } from '@/lib/server/agent-orchestrator';
 import {
   getAuthenticatedUser,
@@ -99,6 +102,15 @@ const AnalyzeRequestSchema = z.object({
   rawText: z.string().max(2500).optional(),
   imageDataUrl: z.string().max(1_600_000).optional(),
   extractedData: ExtractedDataSchema.optional(),
+  clientVectorHints: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(120),
+        score: z.number().finite().min(-1).max(1),
+      })
+    )
+    .max(LOCAL_VECTOR_MAX_HINTS)
+    .optional(),
   profile: z.object({
     id: z.string().min(1).max(80),
     name: z.string().min(1).max(60),
@@ -271,6 +283,7 @@ export async function POST(request: Request): Promise<Response> {
           rawText: payload.rawText,
           imageDataUrl: payload.imageDataUrl,
           extractedData: payload.extractedData,
+          clientVectorHints: payload.clientVectorHints,
           profile: payload.profile,
           allowLiveAi,
           quotaNotice,

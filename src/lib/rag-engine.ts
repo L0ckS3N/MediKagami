@@ -45,6 +45,7 @@ export interface RagSearchResponse {
   elapsedMs: number;
   vectorUsed?: boolean;
   vectorTimedOut?: boolean;
+  vectorSource?: 'api' | 'browser-onnx' | 'node-onnx';
 }
 
 export type RagVectorScorer = (
@@ -238,6 +239,10 @@ class HybridRagEngine {
 
   public getCorpusSize(): number {
     return this.docs.length;
+  }
+
+  public getDocuments(): readonly RagDocument[] {
+    return this.docs;
   }
 
   /**
@@ -475,6 +480,8 @@ class HybridRagEngine {
       minBm25Threshold?: number;
       minVectorThreshold?: number;
       vectorScorer?: RagVectorScorer | null;
+      vectorSource?: 'api' | 'browser-onnx' | 'node-onnx';
+      candidatePool?: 'auto' | 'all';
       timeoutMs?: number;
     }
   ): Promise<RagSearchResponse> {
@@ -502,11 +509,10 @@ class HybridRagEngine {
     const allowedCategories = options?.categories
       ? new Set(options.categories)
       : null;
-    const candidateDocs = this.selectSemanticCandidates(
-      lexicalRes.hits,
-      allowedCategories,
-      topK
-    );
+    const candidateDocs =
+      options?.candidatePool === 'all'
+        ? this.docs.filter((doc) => !allowedCategories || allowedCategories.has(doc.category))
+        : this.selectSemanticCandidates(lexicalRes.hits, allowedCategories, topK);
 
     const scorer = options.vectorScorer;
     let vectorScores: Map<string, number> | null = null;
@@ -631,6 +637,7 @@ class HybridRagEngine {
       elapsedMs: Number((performance.now() - t0).toFixed(2)),
       vectorUsed: true,
       vectorTimedOut: false,
+      vectorSource: options?.vectorSource,
     };
   }
 

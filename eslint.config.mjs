@@ -17,6 +17,7 @@ const eslintConfig = [
       'data/**',
       'out/**',
       'coverage/**',
+      'public/models/**',
       'next-env.d.ts',
     ],
   },
