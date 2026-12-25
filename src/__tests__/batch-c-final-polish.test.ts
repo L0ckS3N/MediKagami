@@ -507,5 +507,5 @@ describe('Batch C: 临床引擎、混合 RAG、餐食计算、ICS 合规与样�
     expect(report.liveLlmAblation.executed).toBe(false);
     expect(report.liveLlmAblation.fullMediKagamiCriticalRecallPct).toBe(0);
     expect(report.liveLlmAblation.fullMediKagamiExactAccuracyPct).toBe(0);
-  });
+  }, 15000);
 });

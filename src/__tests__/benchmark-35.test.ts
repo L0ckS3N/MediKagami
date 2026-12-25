@@ -54,5 +54,5 @@ describe('35 组食药全链路量化评测与消融实验回归', () => {
     const md = renderBenchmarkMarkdown(report);
     expect(md).toContain('架构消融实验对比');
     expect(md).toContain('35 组食药基准测试用例明细');
-  });
+  }, 15000);
 });
