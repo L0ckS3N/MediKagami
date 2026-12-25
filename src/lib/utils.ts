@@ -154,6 +154,55 @@ export function escapeIcsText(text: string): string {
 }
 
 /**
+ * RFC 5545 Section 3.1 内容行折行：单行不超过 75 UTF-8 字节（续行以单个空格开头），
+ * 按 Unicode 码点切分，绝不截断多字节中文字符。
+ */
+export function foldIcsLine(line: string, maxOctets = 75): string {
+  const limit = Math.max(16, maxOctets);
+  const chunks: string[] = [];
+  let current = '';
+  let currentBytes = 0;
+  let currentLimit = limit;
+
+  for (const ch of line) {
+    const cp = ch.codePointAt(0) ?? 0;
+    const chBytes = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+    if (currentBytes > 0 && currentBytes + chBytes > currentLimit) {
+      chunks.push(current);
+      current = ch;
+      currentBytes = chBytes;
+      currentLimit = limit - 1; // 续行前缀占 1 字节空格
+    } else {
+      current += ch;
+      currentBytes += chBytes;
+    }
+  }
+  if (current.length > 0 || chunks.length === 0) {
+    chunks.push(current);
+  }
+  return chunks.join('\r\n ');
+}
+
+function parseIcsTimeParts(rawTime: string): { hh: number; mm: number; ss: number } {
+  const digits = rawTime.replace(/\D/g, '');
+  if (digits.length < 2) {
+    return { hh: 8, mm: 30, ss: 0 };
+  }
+  const padded = digits.padEnd(6, '0');
+  const parsedH = Number.parseInt(padded.slice(0, 2), 10);
+  const parsedM = Number.parseInt(padded.slice(2, 4), 10);
+  const parsedS = Number.parseInt(padded.slice(4, 6), 10);
+  if (!Number.isFinite(parsedH) || parsedH < 0 || parsedH > 23) {
+    return { hh: 8, mm: 30, ss: 0 };
+  }
+  return {
+    hh: parsedH,
+    mm: Number.isFinite(parsedM) ? Math.min(59, Math.max(0, parsedM)) : 0,
+    ss: Number.isFinite(parsedS) ? Math.min(59, Math.max(0, parsedS)) : 0,
+  };
+}
+
+/**
  * 确定性工具 export_med_schedule_ics：生成标准 RFC 5545 手机服药提醒日历文件
  */
 export function buildMedicationIcs(params: {
@@ -168,12 +217,14 @@ export function buildMedicationIcs(params: {
   const {
     medTitle,
     profileName,
-    times = ['083000', '193000'],
+    times,
     days = 7,
     note,
     timeZone,
     now = new Date(),
   } = params;
+  const effectiveTimes =
+    Array.isArray(times) && times.length > 0 ? times : ['083000', '193000'];
   const tz = resolveIcsTimeZone(timeZone);
   const { year, month, day } = getDatePartsInTimeZone(now, tz);
   const dtStamp = `${formatUtcWallStamp(now)}Z`;
@@ -191,50 +242,44 @@ export function buildMedicationIcs(params: {
     `请核对服药剂量并避开冲突饮食：${medTitle}`
   );
 
-  const events = times
-    .map((rawTime, idx) => {
-      const digits = rawTime.replace(/\D/g, '').padEnd(6, '0');
-      const rawH = Number.parseInt(digits.slice(0, 2), 10);
-      const rawM = Number.parseInt(digits.slice(2, 4), 10);
-      const rawS = Number.parseInt(digits.slice(4, 6), 10);
-      const hh = Number.isFinite(rawH) ? Math.min(23, Math.max(0, rawH)) : 8;
-      const mm = Number.isFinite(rawM) ? Math.min(59, Math.max(0, rawM)) : 30;
-      const ss = Number.isFinite(rawS) ? Math.min(59, Math.max(0, rawS)) : 0;
+  const eventLines = effectiveTimes.flatMap((rawTime, idx) => {
+    const { hh, mm, ss } = parseIcsTimeParts(String(rawTime ?? ''));
 
-      // 使用 UTC Date 执行纯日历+15分钟进位运算（正确处理 085000 -> 090500 及 235000 -> 次日 000500）
-      const startWall = new Date(Date.UTC(year, month - 1, day, hh, mm, ss));
-      const endWall = new Date(startWall.getTime() + 15 * 60 * 1000);
-      const startDate = formatUtcWallStamp(startWall);
-      const endDate = formatUtcWallStamp(endWall);
+    // 使用 UTC Date 执行纯日历+15分钟进位运算（正确处理 085000 -> 090500 及 235000 -> 次日 000500）
+    const startWall = new Date(Date.UTC(year, month - 1, day, hh, mm, ss));
+    const endWall = new Date(startWall.getTime() + 15 * 60 * 1000);
+    const startDate = formatUtcWallStamp(startWall);
+    const endDate = formatUtcWallStamp(endWall);
 
-      return [
-        'BEGIN:VEVENT',
-        `UID:medikagami-${uidBase}-${idx}@medikagami.ai`,
-        `DTSTAMP:${dtStamp}`,
-        `DTSTART:${startDate}`,
-        `DTEND:${endDate}`,
-        `RRULE:FREQ=DAILY;COUNT=${safeDays}`,
-        `SUMMARY:${summaryText}`,
-        `DESCRIPTION:${descriptionText}`,
-        'BEGIN:VALARM',
-        'TRIGGER:-PT5M',
-        'ACTION:DISPLAY',
-        `DESCRIPTION:${alarmDescText}`,
-        'END:VALARM',
-        'END:VEVENT',
-      ].join('\r\n');
-    })
-    .join('\r\n');
+    return [
+      'BEGIN:VEVENT',
+      `UID:medikagami-${uidBase}-${idx}@medikagami.ai`,
+      `DTSTAMP:${dtStamp}`,
+      `DTSTART:${startDate}`,
+      `DTEND:${endDate}`,
+      `RRULE:FREQ=DAILY;COUNT=${safeDays}`,
+      `SUMMARY:${summaryText}`,
+      `DESCRIPTION:${descriptionText}`,
+      'BEGIN:VALARM',
+      'TRIGGER:-PT5M',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${alarmDescText}`,
+      'END:VALARM',
+      'END:VEVENT',
+    ];
+  });
 
-  return [
+  const allLines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//MediKagami//Medication Safety Schedule//CN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    events,
+    ...eventLines,
     'END:VCALENDAR',
-  ].join('\r\n');
+  ];
+
+  return allLines.map((line) => foldIcsLine(line, 75)).join('\r\n');
 }
 
 export function triggerFileDownload(content: string, filename: string, mimeType: string) {

@@ -137,6 +137,7 @@ const HERO_LENSES: HeroLensProfile[] = HERO_LENS_CONFIGS.map((cfg) => {
 export function HeroParallax() {
   const prefersReducedMotion = useReducedMotion();
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const lensTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [activeLensIdx, setActiveLensIdx] = useState(0);
   const [splitPct, setSplitPct] = useState(HERO_LENSES[0].defaultSplit);
   const [dragging, setDragging] = useState(false);
@@ -171,9 +172,10 @@ export function HeroParallax() {
   const lens = HERO_LENSES[activeLensIdx];
   const isDanger = lens.tone === 'danger';
   const isCaution = lens.tone === 'caution';
+  const fullCardRequiredWidth = stageWidth < 600 ? 316 : 352;
   const fullCardSafeMaxPct = Math.max(
-    30,
-    Math.min(54, 100 - (364 / Math.max(360, stageWidth)) * 100)
+    36,
+    Math.min(54, 100 - (fullCardRequiredWidth / Math.max(360, stageWidth)) * 100)
   );
   const showFullDesktopCard = splitPct <= fullCardSafeMaxPct;
   const hideDesktopReadout = splitPct > 72;
@@ -193,8 +195,33 @@ export function HeroParallax() {
     setSplitPct(HERO_LENSES[idx].defaultSplit);
   };
 
+  const handleLensTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number
+  ) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % HERO_LENSES.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + HERO_LENSES.length) % HERO_LENSES.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = HERO_LENSES.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      handleSelectLens(nextIdx);
+      lensTabRefs.current[nextIdx]?.focus();
+    }
+  };
+
   const handleHandlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unavailable
+    }
     setDragging(true);
     updateSplitFromClientX(e.clientX);
   };
@@ -205,9 +232,14 @@ export function HeroParallax() {
   };
 
   const handleHandlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragging) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-      setDragging(false);
+    if (!dragging) return;
+    setDragging(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // pointercancel 时浏览器已自动释放 pointer capture，防止 NotFoundError 卡住拖动状态
     }
   };
 
@@ -235,7 +267,7 @@ export function HeroParallax() {
           isDanger ? 'bg-[#D92D20]' : isCaution ? 'bg-[#F59E0B]' : 'bg-[#10B981]'
         )}
       />
-      <div className="p-4 space-y-3">
+      <div className="p-3.5 xl:p-4 space-y-2.5 xl:space-y-3">
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0">
             <p className="text-[12px] text-[#F6F5F0]/80">
@@ -388,9 +420,14 @@ export function HeroParallax() {
                   return (
                     <button
                       key={item.id}
+                      ref={(el) => {
+                        lensTabRefs.current[idx] = el;
+                      }}
                       type="button"
                       role="tab"
                       aria-selected={active}
+                      tabIndex={active ? 0 : -1}
+                      onKeyDown={(e) => handleLensTabKeyDown(e, idx)}
                       onClick={() => handleSelectLens(idx)}
                       className={cn(
                         'focus-ring-inset focus-visible:z-10 relative px-2.5 sm:px-3 py-2.5 text-left transition-[background-color,color] duration-150 min-w-0',
@@ -464,7 +501,7 @@ export function HeroParallax() {
                   if ((e.target as HTMLElement).closest('button,a')) return;
                   updateSplitFromClientX(e.clientX);
                 }}
-                className="relative aspect-[16/10] sm:aspect-[16/9.8] w-full bg-[#F6F5F0] overflow-hidden cursor-ew-resize select-none"
+                className="relative aspect-[16/10] sm:aspect-[16/10.5] lg:min-h-[388px] w-full bg-[#F6F5F0] overflow-hidden cursor-ew-resize select-none"
               >
                 {/* 底层 A：日光实景摄影 */}
                 <ShowcaseImage
@@ -557,7 +594,7 @@ export function HeroParallax() {
                 <div
                   aria-hidden={hideDesktopReadout}
                   className={cn(
-                    'hidden sm:flex dark-surface pointer-events-none absolute inset-0 z-10 items-start justify-end pt-6 pr-5 pb-12 transition-opacity duration-150',
+                    'hidden sm:flex dark-surface pointer-events-none absolute inset-0 z-10 items-start justify-end pt-4 xl:pt-6 pr-4 xl:pr-5 pb-11 transition-opacity duration-150',
                     hideDesktopReadout ? 'opacity-0' : 'opacity-100'
                   )}
                 >
@@ -569,7 +606,7 @@ export function HeroParallax() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
                         transition={{ duration: 0.2, ease: 'easeOut' }}
-                        className="w-[328px] max-w-[328px] bg-[#0B1210]/92 border border-[#F6F5F0]/20 rounded-[4px] overflow-hidden"
+                        className="w-[300px] max-w-[300px] xl:w-[328px] xl:max-w-[328px] bg-[#0B1210]/92 border border-[#F6F5F0]/20 rounded-[4px] overflow-hidden"
                       >
                         {clinicalReadoutInner}
                       </motion.div>

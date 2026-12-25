@@ -2,10 +2,11 @@
 
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
-import { motion, useInView, useReducedMotion } from 'framer-motion';
+import { motion, useInView } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import { ScrollDepthSection } from '@/components/landing/ScrollDepthSection';
 import { ShowcaseImage } from '@/components/ui/ShowcaseImage';
+import { useHydratedReducedMotion } from '@/lib/use-hydrated-reduced-motion';
 import { cn } from '@/lib/utils';
 
 interface CollisionScene {
@@ -143,7 +144,7 @@ const COLLISION_SCENES: Record<CollisionScene['id'], CollisionScene> = {
 };
 
 export function DrugCollisionStage() {
-  const prefersReducedMotion = Boolean(useReducedMotion());
+  const prefersReducedMotion = useHydratedReducedMotion();
   const [sceneKey, setSceneKey] = useState<CollisionScene['id']>('acetaminophen');
   const [hasSwitchedScene, setHasSwitchedScene] = useState(false);
   const diagramRef = useRef<HTMLDivElement | null>(null);
@@ -202,7 +203,7 @@ export function DrugCollisionStage() {
             className="inline-flex flex-wrap sm:flex-nowrap shrink-0 border border-[rgba(246,245,240,0.2)] rounded-[4px] bg-[#101C18] p-0.5 self-start lg:self-end"
           >
             {(Object.keys(COLLISION_SCENES) as Array<CollisionScene['id']>).map(
-              (key) => {
+              (key, idx, allKeys) => {
                 const item = COLLISION_SCENES[key];
                 const active = sceneKey === key;
                 return (
@@ -211,6 +212,28 @@ export function DrugCollisionStage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    tabIndex={active ? 0 : -1}
+                    onKeyDown={(e) => {
+                      let nextIdx: number | null = null;
+                      if (e.key === 'ArrowRight') {
+                        nextIdx = (idx + 1) % allKeys.length;
+                      } else if (e.key === 'ArrowLeft') {
+                        nextIdx = (idx - 1 + allKeys.length) % allKeys.length;
+                      } else if (e.key === 'Home') {
+                        nextIdx = 0;
+                      } else if (e.key === 'End') {
+                        nextIdx = allKeys.length - 1;
+                      }
+                      if (nextIdx !== null) {
+                        e.preventDefault();
+                        handleSelectScene(allKeys[nextIdx]);
+                        const buttons =
+                          e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                            '[role="tab"]'
+                          );
+                        buttons?.[nextIdx]?.focus();
+                      }
+                    }}
                     onClick={() => handleSelectScene(key)}
                     className={cn(
                       'focus-ring-inset focus-visible:z-10 relative overflow-hidden inline-flex items-baseline gap-2 px-4 py-2 rounded-[3px] text-[13px] font-medium transition-[background-color,color] duration-150 whitespace-nowrap',
@@ -685,7 +708,7 @@ export function DrugCollisionStage() {
                       width="144"
                       height="60"
                       rx="4"
-                      fill="#D92D20"
+                      fill="#B42318"
                       stroke="#D92D20"
                       strokeWidth="1.2"
                     />
@@ -702,8 +725,8 @@ export function DrugCollisionStage() {
                     <text
                       x="378"
                       y="228"
-                      fill="rgba(255,255,255,0.9)"
-                      fontSize="9.2"
+                      fill="#FFFFFF"
+                      fontSize="9.8"
                       fontFamily="var(--font-noto-sans)"
                     >
                       {scene.diagram.outcomeSub}

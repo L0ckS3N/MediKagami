@@ -73,44 +73,9 @@ function safeJsonParse<T>(raw: string, fallback: T): T {
   }
 }
 
-const LEGACY_SQLITE_PROFILE_RENAMES: Array<{
-  id: string;
-  oldName: string;
-  newName: string;
-  newRoleLabel: string;
-}> = [
-  {
-    id: 'profile-self',
-    oldName: '控糖减脂的我',
-    newName: '青年',
-    newRoleLabel: '青年 · 控糖减脂',
-  },
-  {
-    id: 'profile-grandpa',
-    oldName: '慢病爷爷',
-    newName: '老人',
-    newRoleLabel: '老人 · 慢病在服药',
-  },
-  {
-    id: 'profile-baby',
-    oldName: '花生过敏宝宝',
-    newName: '儿童',
-    newRoleLabel: '儿童 · 过敏防护',
-  },
-];
-
 export function listUserProfiles(userId: string): FamilyProfile[] {
   const db = getDb();
   seedStarterProfilesForUser(db, userId);
-
-  const migrateStmt = db.prepare(`
-    UPDATE family_profiles
-    SET name = ?, role_label = ?
-    WHERE user_id = ? AND id = ? AND name = ?
-  `);
-  for (const item of LEGACY_SQLITE_PROFILE_RENAMES) {
-    migrateStmt.run(item.newName, item.newRoleLabel, userId, item.id, item.oldName);
-  }
 
   const profileRows = db
     .prepare(`
@@ -164,24 +129,47 @@ export function listUserProfiles(userId: string): FamilyProfile[] {
   }));
 }
 
+export const MAX_USER_PROFILES = 12;
+
+export class ProfileLimitExceededError extends Error {
+  public readonly maxProfiles: number;
+
+  constructor(maxProfiles = MAX_USER_PROFILES) {
+    super(`每位用户最多支持保存 ${maxProfiles} 个家庭健康档案`);
+    this.name = 'ProfileLimitExceededError';
+    this.maxProfiles = maxProfiles;
+  }
+}
+
 export function upsertUserProfile(userId: string, profile: FamilyProfile): FamilyProfile[] {
   const db = getDb();
   const now = Date.now();
 
-  const existing = db
-    .prepare('SELECT sort_order, created_at FROM family_profiles WHERE user_id = ? AND id = ?')
-    .get(userId, profile.id) as { sort_order: number; created_at: number } | undefined;
-
-  const nextOrder =
-    existing?.sort_order ??
-    ((
-      db
-        .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 as next_order FROM family_profiles WHERE user_id = ?')
-        .get(userId) as { next_order: number }
-    ).next_order ?? 0);
-
   db.exec('BEGIN IMMEDIATE');
   try {
+    const existing = db
+      .prepare('SELECT sort_order, created_at FROM family_profiles WHERE user_id = ? AND id = ?')
+      .get(userId, profile.id) as { sort_order: number; created_at: number } | undefined;
+
+    if (!existing) {
+      const countRow = db
+        .prepare('SELECT COUNT(*) as cnt FROM family_profiles WHERE user_id = ?')
+        .get(userId) as { cnt: number };
+      if (countRow.cnt >= MAX_USER_PROFILES) {
+        throw new ProfileLimitExceededError(MAX_USER_PROFILES);
+      }
+    }
+
+    const nextOrder =
+      existing?.sort_order ??
+      ((
+        db
+          .prepare(
+            'SELECT COALESCE(MAX(sort_order), -1) + 1 as next_order FROM family_profiles WHERE user_id = ?'
+          )
+          .get(userId) as { next_order: number }
+      ).next_order ?? 0);
+
     db.prepare(`
       INSERT INTO family_profiles (
         id, user_id, name, role_label, age, avatar_emoji, accent_color,
@@ -254,7 +242,11 @@ export function upsertUserProfile(userId: string, profile: FamilyProfile): Famil
 
     db.exec('COMMIT');
   } catch (err) {
-    db.exec('ROLLBACK');
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore rollback failure if no transaction is active
+    }
     throw err;
   }
 
@@ -297,7 +289,11 @@ export function deleteUserProfile(
     }
     db.exec('COMMIT');
   } catch (err) {
-    db.exec('ROLLBACK');
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore rollback failure if no transaction is active
+    }
     throw err;
   }
 
@@ -352,38 +348,52 @@ export function saveUserScanHistory(
   const db = getDb();
   const createdAt = record.createdAt ?? Date.now();
 
-  db.prepare(`
-    INSERT INTO scan_history (
-      id, user_id, mode, item_title, profile_name, overall_risk, sample_id, summary, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(user_id, id) DO UPDATE SET
-      item_title = excluded.item_title,
-      profile_name = excluded.profile_name,
-      overall_risk = excluded.overall_risk,
-      summary = excluded.summary,
-      created_at = excluded.created_at
-  `).run(
-    record.id,
-    userId,
-    record.mode,
-    record.itemTitle.slice(0, 80),
-    record.profileName.slice(0, 32),
-    record.overallRisk,
-    record.sampleId ?? null,
-    record.summary?.slice(0, 240) ?? null,
-    createdAt
-  );
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(`
+      INSERT INTO scan_history (
+        id, user_id, mode, item_title, profile_name, overall_risk, sample_id, summary, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, id) DO UPDATE SET
+        mode = excluded.mode,
+        item_title = excluded.item_title,
+        profile_name = excluded.profile_name,
+        overall_risk = excluded.overall_risk,
+        sample_id = COALESCE(excluded.sample_id, scan_history.sample_id),
+        summary = excluded.summary,
+        created_at = excluded.created_at
+    `).run(
+      record.id,
+      userId,
+      record.mode,
+      record.itemTitle.slice(0, 80),
+      record.profileName.slice(0, 32),
+      record.overallRisk,
+      record.sampleId ?? null,
+      record.summary?.slice(0, 240) ?? null,
+      createdAt
+    );
 
-  // 每位用户云端最多保留最近 30 条摘要，控制轻量存储
-  db.prepare(`
-    DELETE FROM scan_history
-    WHERE user_id = ? AND id NOT IN (
-      SELECT id FROM scan_history
-      WHERE user_id = ?
-      ORDER BY created_at DESC
-      LIMIT 30
-    )
-  `).run(userId, userId);
+    // 每位用户云端最多保留最近 30 条摘要，控制轻量存储
+    db.prepare(`
+      DELETE FROM scan_history
+      WHERE user_id = ? AND id NOT IN (
+        SELECT id FROM scan_history
+        WHERE user_id = ?
+        ORDER BY created_at DESC
+        LIMIT 30
+      )
+    `).run(userId, userId);
+
+    db.exec('COMMIT');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore rollback error
+    }
+    throw err;
+  }
 
   return listUserScanHistory(userId);
 }
@@ -453,58 +463,74 @@ export function saveUserMealLog(
   const db = getDb();
   const createdAt = entry.createdAt ?? Date.now();
 
-  db.prepare(`
-    INSERT INTO daily_meal_logs (
-      id, user_id, date_key, profile_id, profile_name, meal_slot, title,
-      calories_kcal, energy_kj, protein_g, fat_g, carb_g, sugar_g,
-      sodium_mg, fiber_g, portion_multiplier, items_json, overall_risk, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(user_id, id) DO UPDATE SET
-      meal_slot = excluded.meal_slot,
-      title = excluded.title,
-      calories_kcal = excluded.calories_kcal,
-      energy_kj = excluded.energy_kj,
-      protein_g = excluded.protein_g,
-      fat_g = excluded.fat_g,
-      carb_g = excluded.carb_g,
-      sugar_g = excluded.sugar_g,
-      sodium_mg = excluded.sodium_mg,
-      fiber_g = excluded.fiber_g,
-      portion_multiplier = excluded.portion_multiplier,
-      items_json = excluded.items_json,
-      overall_risk = excluded.overall_risk
-  `).run(
-    entry.id,
-    userId,
-    entry.dateKey.slice(0, 16),
-    entry.profileId.slice(0, 64),
-    entry.profileName.slice(0, 32),
-    entry.mealSlot,
-    entry.title.slice(0, 80),
-    Math.max(0, Math.round(entry.caloriesKcal)),
-    Math.max(0, Math.round(entry.energyKj)),
-    Math.max(0, Number(entry.proteinG) || 0),
-    Math.max(0, Number(entry.fatG) || 0),
-    Math.max(0, Number(entry.carbG) || 0),
-    Math.max(0, Number(entry.sugarG) || 0),
-    Math.max(0, Number(entry.sodiumMg) || 0),
-    Math.max(0, Number(entry.fiberG) || 0),
-    Math.max(0.1, Math.min(5, Number(entry.portionMultiplier) || 1)),
-    JSON.stringify((entry.items ?? []).slice(0, 20)),
-    entry.overallRisk,
-    createdAt
-  );
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(`
+      INSERT INTO daily_meal_logs (
+        id, user_id, date_key, profile_id, profile_name, meal_slot, title,
+        calories_kcal, energy_kj, protein_g, fat_g, carb_g, sugar_g,
+        sodium_mg, fiber_g, portion_multiplier, items_json, overall_risk, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, id) DO UPDATE SET
+        date_key = excluded.date_key,
+        profile_id = excluded.profile_id,
+        profile_name = excluded.profile_name,
+        meal_slot = excluded.meal_slot,
+        title = excluded.title,
+        calories_kcal = excluded.calories_kcal,
+        energy_kj = excluded.energy_kj,
+        protein_g = excluded.protein_g,
+        fat_g = excluded.fat_g,
+        carb_g = excluded.carb_g,
+        sugar_g = excluded.sugar_g,
+        sodium_mg = excluded.sodium_mg,
+        fiber_g = excluded.fiber_g,
+        portion_multiplier = excluded.portion_multiplier,
+        items_json = excluded.items_json,
+        overall_risk = excluded.overall_risk,
+        created_at = excluded.created_at
+    `).run(
+      entry.id,
+      userId,
+      entry.dateKey.slice(0, 16),
+      entry.profileId.slice(0, 64),
+      entry.profileName.slice(0, 32),
+      entry.mealSlot,
+      entry.title.slice(0, 80),
+      Math.max(0, Math.round(entry.caloriesKcal)),
+      Math.max(0, Math.round(entry.energyKj)),
+      Math.max(0, Number(entry.proteinG) || 0),
+      Math.max(0, Number(entry.fatG) || 0),
+      Math.max(0, Number(entry.carbG) || 0),
+      Math.max(0, Number(entry.sugarG) || 0),
+      Math.max(0, Number(entry.sodiumMg) || 0),
+      Math.max(0, Number(entry.fiberG) || 0),
+      Math.max(0.1, Math.min(5, Number(entry.portionMultiplier) || 1)),
+      JSON.stringify((entry.items ?? []).slice(0, 20)),
+      entry.overallRisk,
+      createdAt
+    );
 
-  // 每位用户云端最多保留最近 120 条打卡记录
-  db.prepare(`
-    DELETE FROM daily_meal_logs
-    WHERE user_id = ? AND id NOT IN (
-      SELECT id FROM daily_meal_logs
-      WHERE user_id = ?
-      ORDER BY created_at DESC
-      LIMIT 120
-    )
-  `).run(userId, userId);
+    // 每位用户云端最多保留最近 120 条打卡记录
+    db.prepare(`
+      DELETE FROM daily_meal_logs
+      WHERE user_id = ? AND id NOT IN (
+        SELECT id FROM daily_meal_logs
+        WHERE user_id = ?
+        ORDER BY created_at DESC
+        LIMIT 120
+      )
+    `).run(userId, userId);
+
+    db.exec('COMMIT');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore rollback error
+    }
+    throw err;
+  }
 
   return listUserMealLogs(userId);
 }

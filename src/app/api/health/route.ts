@@ -3,7 +3,7 @@ import { KNOWLEDGE_BASE_STATS } from '@/data/knowledge-base';
 import { resolveServerAssetBaseUrl } from '@/lib/media';
 import { resolveAiConfig } from '@/lib/server/ai-provider';
 import { isDemoLoginEnabled } from '@/lib/server/auth';
-import { getDbStats } from '@/lib/server/db';
+import { pingDb } from '@/lib/server/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,8 +14,10 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(): Promise<NextResponse> {
   try {
-    // 校验 SQLite 连接可用性，不对外返回具体业务统计
-    getDbStats();
+    // 轻量 SELECT 1 探活 SQLite，避免每次健康检查执行 3 次全表 COUNT(*)
+    if (!pingDb()) {
+      throw new Error('db_ping_failed');
+    }
     const aiConfig = resolveAiConfig();
     return NextResponse.json({
       status: 'ok',

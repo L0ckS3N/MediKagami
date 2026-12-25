@@ -15,6 +15,8 @@ import {
 import { getHybridRagEngine } from '@/lib/rag-engine';
 import { buildMedicationIcs } from '@/lib/utils';
 
+export const MAX_MCP_REQUEST_BODY_BYTES = 64 * 1024;
+
 /**
  * 创建标准 MediKagami MCP Server 实例（遵循 Model Context Protocol 规范）
  *
@@ -52,19 +54,22 @@ export function createMediKagamiMcpServer(): McpServer {
         '对食品配料列表进行成分别名归一化、GB 2760-2024 新国标分级（含脱氢乙酸钠烘焙禁令）与家庭成员致敏原硬拦截，同时返回混合 RAG 权威条款。',
       inputSchema: {
         items: z
-          .array(z.string().min(1))
+          .array(z.string().trim().min(1).max(80))
           .min(1)
+          .max(48)
           .describe('提取到的食品配料/添加剂名称列表，如 ["脱氢乙酸钠", "安赛蜜", "花生酱"]'),
         profileConditions: z
-          .array(z.string())
+          .array(z.string().max(64))
+          .max(16)
           .optional()
           .describe('家庭成员健康/慢病标签，如 ["高血压", "2型糖尿病", "儿童"]'),
         profileAllergens: z
-          .array(z.string())
+          .array(z.string().max(64))
+          .max(16)
           .optional()
           .describe('家庭成员致敏原列表，如 ["花生蛋白", "食用酒精"]'),
-        profileName: z.string().optional().describe('家庭成员称呼'),
-        itemTitle: z.string().optional().describe('食品或样本名称'),
+        profileName: z.string().max(60).optional().describe('家庭成员称呼'),
+        itemTitle: z.string().max(120).optional().describe('食品或样本名称'),
       },
       annotations: {
         readOnlyHint: true,
@@ -133,32 +138,65 @@ export function createMediKagamiMcpServer(): McpServer {
         scannedDrugs: z
           .array(
             z.object({
-              brandName: z.string().min(1).describe('药品商品名或通用名，如 "999感冒灵颗粒"'),
+              brandName: z
+                .string()
+                .trim()
+                .min(1)
+                .max(80)
+                .describe('药品商品名或通用名，如 "999感冒灵颗粒"'),
               activeIngredients: z
-                .array(z.string())
+                .array(z.string().max(64))
+                .max(12)
                 .optional()
                 .describe('可选已知活性成分，省略时自动查 52 种药典目录拆解'),
             })
           )
           .min(1)
+          .max(24)
           .describe('本次准备服用或新购的药品列表'),
         cabinetDrugs: z
           .array(
             z.object({
-              brandName: z.string().min(1),
-              activeIngredients: z.array(z.string()).optional(),
+              brandName: z.string().trim().min(1).max(80),
+              activeIngredients: z.array(z.string().max(64)).max(12).optional(),
             })
           )
+          .max(24)
           .optional()
           .describe('家庭成员小药箱当前在服常备药列表（增量扫雷）'),
+        profileAge: z
+          .number()
+          .finite()
+          .min(0)
+          .max(130)
+          .optional()
+          .describe('家庭成员年龄（用于儿童/未成年人禁用药如左氧氟沙星、阿司匹林核验）'),
+        profileConditions: z
+          .array(z.string().max(64))
+          .max(16)
+          .optional()
+          .describe('家庭成员健康/慢病标签（用于孕妇、高血压、痛风等群体用药禁忌核验）'),
+        profileName: z.string().max(60).optional().describe('家庭成员称呼'),
       },
       annotations: {
         readOnlyHint: true,
         idempotentHint: true,
       },
     },
-    async ({ scannedDrugs, cabinetDrugs }) => {
-      const evaluated = evaluateDrugInteractions({ scannedDrugs, cabinetDrugs });
+    async ({
+      scannedDrugs,
+      cabinetDrugs,
+      profileAge,
+      profileConditions,
+      profileName,
+    }) => {
+      const evaluated = evaluateDrugInteractions({
+        scannedDrugs,
+        cabinetDrugs,
+        profileAge,
+        profileConditions,
+        profileName,
+      });
       const payload = {
         highestRisk: evaluated.highestRisk,
         deterministicOverride: evaluated.deterministicOverride,
@@ -197,19 +235,26 @@ export function createMediKagamiMcpServer(): McpServer {
       description:
         '交叉核验待食用的食品/饮品成分与家庭成员小药箱当前在服药物，精准拦截西柚汁×氨氯地平/辛伐他汀、含醇蛋黄派×头孢/甲硝唑、低钠高钾盐×螺内酯、牛奶×左氧氟沙星等 36 组临床食药冲突。',
       inputSchema: {
-        foodTitle: z.string().optional().describe('食品/饮品名称'),
+        foodTitle: z.string().max(120).optional().describe('食品/饮品名称'),
         foodIngredients: z
-          .array(z.string().min(1))
+          .array(z.string().trim().min(1).max(80))
           .min(1)
+          .max(48)
           .describe('食品配料或食材关键词列表，如 ["西柚浓缩汁", "食用酒精"]'),
         activeMedications: z
           .array(
             z.object({
-              brandName: z.string().min(1).describe('在服药品名，如 "苯磺酸氨氯地平片"'),
-              activeIngredients: z.array(z.string()).optional(),
+              brandName: z
+                .string()
+                .trim()
+                .min(1)
+                .max(80)
+                .describe('在服药品名，如 "苯磺酸氨氯地平片"'),
+              activeIngredients: z.array(z.string().max(64)).max(12).optional(),
             })
           )
           .min(1)
+          .max(24)
           .describe('家庭成员小药箱当前在服药物'),
       },
       annotations: {
@@ -262,15 +307,15 @@ export function createMediKagamiMcpServer(): McpServer {
       description:
         '结合家庭成员（控糖减脂/高血压糖尿病长辈/儿童）的每日营养红线，确定性精确计算游离糖、钠、总脂肪与能量占每日上限百分比，杜绝大模型算术幻觉。',
       inputSchema: {
-        servingLabel: z.string().default('每份').describe('计量基准，如 "每瓶 480mL"'),
-        sugarG: z.number().min(0).describe('游离糖/总糖（g）'),
-        sodiumMg: z.number().min(0).describe('钠含量（mg）'),
-        fatG: z.number().min(0).describe('脂肪（g）'),
-        energyKj: z.number().min(0).describe('能量（kJ）'),
-        dailySugarLimitG: z.number().positive().default(25).describe('每日糖上限（g）'),
-        dailySodiumLimitMg: z.number().positive().default(2000).describe('每日钠上限（mg）'),
-        dailyFatLimitG: z.number().positive().default(55).describe('每日脂肪上限（g）'),
-        dailyEnergyLimitKj: z.number().positive().default(7500).describe('每日能量上限（kJ）'),
+        servingLabel: z.string().max(80).default('每份').describe('计量基准，如 "每瓶 480mL"'),
+        sugarG: z.number().finite().min(0).max(5000).describe('游离糖/总糖（g）'),
+        sodiumMg: z.number().finite().min(0).max(200000).describe('钠含量（mg）'),
+        fatG: z.number().finite().min(0).max(5000).describe('脂肪（g）'),
+        energyKj: z.number().finite().min(0).max(200000).describe('能量（kJ）'),
+        dailySugarLimitG: z.number().finite().positive().max(1000).default(25).describe('每日糖上限（g）'),
+        dailySodiumLimitMg: z.number().finite().positive().max(50000).default(2000).describe('每日钠上限（mg）'),
+        dailyFatLimitG: z.number().finite().positive().max(1000).default(55).describe('每日脂肪上限（g）'),
+        dailyEnergyLimitKj: z.number().finite().positive().max(100000).default(7500).describe('每日能量上限（kJ）'),
       },
       annotations: {
         readOnlyHint: true,
@@ -325,14 +370,15 @@ export function createMediKagamiMcpServer(): McpServer {
       description:
         '依据成员名称、药名、每日服药时刻与安全避忌提示，确定性生成可一键导入 iOS / Android / 鸿蒙日历的 RFC 5545 .ics 文本。',
       inputSchema: {
-        medTitle: z.string().min(1).describe('药品或提醒主题'),
-        profileName: z.string().min(1).describe('家庭成员姓名/称呼'),
+        medTitle: z.string().trim().min(1).max(120).describe('药品或提醒主题'),
+        profileName: z.string().trim().min(1).max(60).describe('家庭成员姓名/称呼'),
         times: z
-          .array(z.string().regex(/^\d{6}$/))
+          .array(z.string().regex(/^(?:[01]\d|2[0-3])[0-5]\d[0-5]\d$/))
+          .max(6)
           .optional()
-          .describe('每日提醒时间 HHMMSS 列表，默认 ["083000", "193000"]'),
+          .describe('每日提醒时间 HHMMSS 列表（最多 6 个），默认 ["083000", "193000"]'),
         days: z.number().int().min(1).max(30).default(7).describe('持续天数（1~30）'),
-        note: z.string().default('请按说明书核对剂量并避开冲突饮食').describe('服药忌口与核对提醒'),
+        note: z.string().max(400).default('请按说明书核对剂量并避开冲突饮食').describe('服药忌口与核对提醒'),
       },
       annotations: {
         readOnlyHint: true,
@@ -446,8 +492,8 @@ export function createMediKagamiMcpServer(): McpServer {
       title: '家庭食药安全跨界审查工作流 Prompt',
       description: '引导 AI Agent 严格依次调用 MediKagami 确定性 MCP 工具并禁止覆盖红灯警告',
       argsSchema: {
-        profileSummary: z.string().describe('家庭成员健康画像与在服小药箱摘要'),
-        scannedContent: z.string().describe('扫描得到的配料表或药盒信息'),
+        profileSummary: z.string().max(1000).describe('家庭成员健康画像与在服小药箱摘要'),
+        scannedContent: z.string().max(2000).describe('扫描得到的配料表或药盒信息'),
       },
     },
     async ({ profileSummary, scannedContent }) => ({

@@ -512,10 +512,33 @@ export function FamilyScrollytelling() {
     specimen.generations.find((g) => g.id === focusedMemberId) ??
     specimen.generations[0];
 
+  const specimenTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
   const handleSwitchSpecimen = (idx: number) => {
     setHasSwitchedSpecimen(true);
     setSpecimenIdx(idx);
     setFocusedMemberId(SPECIMENS[idx].generations[0].id);
+  };
+
+  const handleSpecimenTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number
+  ) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % SPECIMENS.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + SPECIMENS.length) % SPECIMENS.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = SPECIMENS.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      handleSwitchSpecimen(nextIdx);
+      specimenTabRefs.current[nextIdx]?.focus();
+    }
   };
 
   return (
@@ -555,9 +578,14 @@ export function FamilyScrollytelling() {
               return (
                 <button
                   key={item.id}
+                  ref={(el) => {
+                    specimenTabRefs.current[idx] = el;
+                  }}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  tabIndex={active ? 0 : -1}
+                  onKeyDown={(e) => handleSpecimenTabKeyDown(e, idx)}
                   onClick={() => handleSwitchSpecimen(idx)}
                   className={cn(
                     'focus-ring-inset focus-visible:z-10 relative overflow-hidden px-3.5 py-2 rounded-[3px] text-[13px] font-medium transition-[background-color,color] duration-150 whitespace-nowrap',

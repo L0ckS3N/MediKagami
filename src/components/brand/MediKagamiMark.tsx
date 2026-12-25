@@ -162,7 +162,6 @@ export function MediKagamiMark({
         className
       )}
       title="MediKagami · 食药明鉴 AI"
-      aria-label="MediKagami"
     >
       <span>MediK</span>
 

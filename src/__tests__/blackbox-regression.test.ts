@@ -214,18 +214,18 @@ describe('黑盒深度回归测试（人群分层用药文案、成分风险同�
     expect(res.aiRecommendations.join('\n')).not.toContain('产线共用');
   });
 
-  it('Item 9.1：餐食份量缩放至 0.5× 时，营养亮点同步重算且不再残留 1× 的 47.7g 或 530 kcal', () => {
+  it('Item 9.1：餐食份量缩放至 0.5× 时，营养亮点同步重算且不再残留 1× 的 54.0g 或 490 kcal', () => {
     const fitnessBowl = getPresetSample('sample-meal-fitness-bowl');
     expect(fitnessBowl.mealAnalysis).toBeDefined();
 
     const scaled = scaleMealAnalysis(fitnessBowl.mealAnalysis!, 0.5);
-    expect(scaled.totalCaloriesKcal).toBe(265);
-    expect(scaled.totalProteinG).toBeCloseTo(23.9, 1);
+    expect(scaled.totalCaloriesKcal).toBe(245);
+    expect(scaled.totalProteinG).toBeCloseTo(27.1, 1);
 
     const highlightsText = scaled.healthHighlights.join(' ');
-    expect(highlightsText).not.toContain('47.7g');
-    expect(highlightsText).not.toContain('530 kcal');
-    expect(highlightsText).toMatch(/23\.9|265/);
+    expect(highlightsText).not.toContain('54.0g');
+    expect(highlightsText).not.toContain('490 kcal');
+    expect(highlightsText).toMatch(/27\.1|245/);
   });
 
   it('Item 10：内置预设样本文案、配料与药盒实拍信息保持一致', () => {

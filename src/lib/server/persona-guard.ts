@@ -23,13 +23,20 @@ export const KAGAMINE_PERSONA_RULES = [
 ].join('\n');
 
 /**
- * 隔离包装不可信用户输入，防止指令闭合逃逸注入
+ * 隔离包装不可信用户输入，防止嵌套标签拼装或特殊指令标记逃逸隔离框
  */
 export function wrapUntrustedUserData(raw: string): string {
-  const safe = raw
-    .replace(/<\/?untrusted_user_input>/gi, '')
-    .replace(/<\|?(?:system|assistant|im_start|im_end)\|?>/gi, '')
-    .trim();
+  let safe = raw;
+  // 不动点循环剥离隔离标签与常见模型控制标记，防止 `</untrusted_<untrusted_user_input>user_input>` 嵌套还原
+  for (let i = 0; i < 10; i++) {
+    const next = safe
+      .replace(/<\/?\s*untrusted_user_input\s*>/gi, '')
+      .replace(/<\|?\s*(?:system|assistant|user|im_start|im_end)\s*\|?>/gi, '');
+    if (next === safe) break;
+    safe = next;
+  }
+  // 将残余尖括号转义为全角字符，彻底杜绝任何 XML/控制标签闭合逃逸
+  safe = safe.replace(/</g, '＜').replace(/>/g, '＞').trim();
   return `<untrusted_user_input>\n${safe}\n</untrusted_user_input>`;
 }
 

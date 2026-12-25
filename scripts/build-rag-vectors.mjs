@@ -172,9 +172,22 @@ async function main() {
   };
   fs.writeFileSync(metaPath, JSON.stringify(meta), 'utf8');
 
+  const manifestPath = path.join(SRC_ROOT, 'lib', 'rag-vector-manifest.ts');
+  const manifestSource = [
+    '/**',
+    ' * 自动生成的离线向量矩阵版本清单（由 scripts/build-rag-vectors.mjs 同步写入）',
+    ' * 浏览器端拉取 /rag/*.meta.json 与 *.f32.bin 时附加 ?v=<digest> 实现安全版本化强缓存与自动刷新。',
+    ' */',
+    `export const LOCAL_VECTOR_CORPUS_DIGEST = '${meta.corpusDigest}';`,
+    `export const LOCAL_VECTOR_DOC_COUNT = ${docCount};`,
+    '',
+  ].join('\n');
+  fs.writeFileSync(manifestPath, manifestSource, 'utf8');
+
   console.log(`\n✅ 已输出离线向量文件：`);
   console.log(`  - ${binPath} (${(rawBuf.length / 1024).toFixed(1)} KB)`);
   console.log(`  - ${metaPath} (${(fs.statSync(metaPath).size / 1024).toFixed(1)} KB)`);
+  console.log(`  - ${manifestPath}`);
   console.log(`  - corpusDigest: ${meta.corpusDigest}`);
 
   // 阈值校准评测

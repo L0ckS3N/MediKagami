@@ -22,8 +22,12 @@ import { buildMedicationIcs, cn, getRiskMeta, triggerFileDownload } from '@/lib/
 interface VerdictHeroCardProps {
   result: AnalysisResult;
   onOpenPoster: () => void;
+  portionMultiplier?: number;
   isStreamingAi?: boolean;
   isFromCache?: boolean;
+  isPendingImageUpload?: boolean;
+  imageErrorMessage?: string | null;
+  onRetryImageAnalysis?: () => void;
   onRefreshAi?: () => void;
   onRetakeCamera?: () => void;
   onReuploadImage?: () => void;
@@ -32,14 +36,19 @@ interface VerdictHeroCardProps {
 export function VerdictHeroCard({
   result,
   onOpenPoster,
+  portionMultiplier = 1,
   isStreamingAi = false,
   isFromCache = false,
+  isPendingImageUpload = false,
+  imageErrorMessage = null,
+  onRetryImageAnalysis,
   onRefreshAi,
   onRetakeCamera,
   onReuploadImage,
 }: VerdictHeroCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const meta = getRiskMeta(result.overallRisk);
+  const hasPortionScale = portionMultiplier !== 1;
 
   // 1. 急症 120 紧急硬拦截板（高对比纯红急救框）
   if (result.emergencyIntercept?.triggered) {
@@ -165,6 +174,97 @@ export function VerdictHeroCard({
     );
   }
 
+  // 2.5 实拍图片识别尚未完成 / 识别失败态（绝不展示虚假 60/100 安全指数）
+  if (imageErrorMessage && !isPendingImageUpload) {
+    return (
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: 'easeOut' }}
+        role="alert"
+        className="rounded-[4px] bg-[var(--bg-surface)] border border-risk-danger/60 overflow-hidden"
+      >
+        <div className="h-[3px] w-full bg-risk-danger" />
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-risk-danger bg-risk-dangerBg text-[12px] font-bold text-[#991B1B]">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>图片视觉识别未完成</span>
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <h2 className="font-serif text-[20px] font-bold text-[var(--ink-primary)] leading-[1.3]">
+              本次实拍图片未能完成成分识别
+            </h2>
+            <p className="text-[14px] text-[var(--ink-secondary)] leading-[1.6] prose-pretty">
+              {imageErrorMessage}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {onRetryImageAnalysis && (
+              <button
+                type="button"
+                onClick={onRetryImageAnalysis}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] bg-[#0B1210] text-[13px] font-medium text-[#F6F5F0] hover:bg-emeraldLab-700 transition-[background-color,transform] duration-150 enabled:active:scale-[0.96]"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                <span>重新识别此图</span>
+              </button>
+            )}
+            {onRetakeCamera && (
+              <button
+                type="button"
+                onClick={onRetakeCamera}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150 enabled:active:scale-[0.96]"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>重新拍照</span>
+              </button>
+            )}
+            {onReuploadImage && (
+              <button
+                type="button"
+                onClick={onReuploadImage}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150 enabled:active:scale-[0.96]"
+              >
+                <ImagePlus className="h-3.5 w-3.5 text-emeraldLab-700" />
+                <span>重新选择图片</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </motion.div>
+    );
+  }
+
+  if (isPendingImageUpload) {
+    return (
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: 'easeOut' }}
+        aria-live="polite"
+        className="rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-strong)] overflow-hidden"
+      >
+        <div className="h-[3px] w-full bg-emeraldLab-600" />
+        <div className="p-5 sm:p-6 space-y-3">
+          <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-emeraldLab-700">
+            <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+            <span>正在执行端侧压缩脱敏与多模态视觉结构化提取…</span>
+          </div>
+          <h2 className="font-serif text-[20px] sm:text-[22px] font-bold text-[var(--ink-primary)] leading-[1.3]">
+            {result.verdictTitle}
+          </h2>
+          <p className="text-[14px] text-[var(--ink-secondary)] leading-[1.6] prose-pretty">
+            {result.verdictSummary}
+          </p>
+        </div>
+      </motion.div>
+    );
+  }
+
   const handleExportIcs = () => {
     const ics = buildMedicationIcs({
       medTitle: result.itemTitle,
@@ -197,7 +297,7 @@ export function VerdictHeroCard({
 
   return (
     <motion.article
-      key={`${result.id}-${result.profileId}`}
+      key={`${result.mode}-${result.profileId}-${result.itemTitle}`}
       initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: 'easeOut' }}
@@ -229,6 +329,12 @@ export function VerdictHeroCard({
             <span className="px-2.5 py-1 rounded-[3px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[12px] font-medium text-[var(--ink-primary)]">
               适用人群：{result.profileSnapshotName}
             </span>
+
+            {hasPortionScale && (
+              <span className="px-2.5 py-1 rounded-[3px] bg-[#0B1210] font-mono text-[11px] font-semibold tabular-num text-[#F6F5F0]">
+                份量校准 {portionMultiplier}×
+              </span>
+            )}
 
             {result.deterministicOverrideApplied && isDanger && (
               <span className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border border-risk-danger bg-risk-dangerBg text-[11px] font-semibold text-[#991B1B]">
@@ -299,6 +405,8 @@ export function VerdictHeroCard({
             <span>
               {isStreamingAi
                 ? `鏡音正在为「${result.profileSnapshotName}」整理解读与平替建议…`
+                : hasPortionScale
+                ? `按 ${portionMultiplier}× 校准份量重算的「${result.profileSnapshotName}」专属建议`
                 : result.aiInsight
                 ? `鏡音为「${result.profileSnapshotName}」定制的解读与建议`
                 : `面向「${result.profileSnapshotName}」的规则核验建议与平替`}
@@ -306,22 +414,27 @@ export function VerdictHeroCard({
           </div>
 
           <div className="flex items-center gap-2">
-            {isFromCache && !isStreamingAi && result.aiInsight && (
+            {hasPortionScale && !isStreamingAi && (
+              <span className="px-2 py-0.5 rounded-[3px] border border-emeraldLab-600/30 bg-emeraldLab-50 font-mono text-[11px] tabular-num font-medium text-emeraldLab-900">
+                已按 {portionMultiplier}× 份量实时重算
+              </span>
+            )}
+            {!hasPortionScale && isFromCache && !isStreamingAi && result.aiInsight && (
               <span className="px-2 py-0.5 rounded-[3px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[11px] text-[var(--ink-secondary)]">
                 已缓存（未扣额度）
               </span>
             )}
-            {!isFromCache && result.runtimeMode === 'live-ai' && result.aiInsight && (
+            {!hasPortionScale && !isFromCache && result.runtimeMode === 'live-ai' && result.aiInsight && (
               <span className="px-2 py-0.5 rounded-[3px] border border-emeraldLab-600/30 bg-emeraldLab-50 text-[11px] font-medium text-emeraldLab-900">
                 实时推理
               </span>
             )}
-            {!result.aiInsight && !isStreamingAi && (
+            {!hasPortionScale && !result.aiInsight && !isStreamingAi && (
               <span className="px-2 py-0.5 rounded-[3px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[11px] text-[var(--ink-secondary)]">
                 规则引擎即时核验
               </span>
             )}
-            {onRefreshAi && !isStreamingAi && (
+            {!hasPortionScale && onRefreshAi && !isStreamingAi && (
               <button
                 type="button"
                 onClick={onRefreshAi}
@@ -335,9 +448,9 @@ export function VerdictHeroCard({
           </div>
         </div>
 
-        {result.aiInsight ? (
+        {result.aiInsight && !hasPortionScale ? (
           <RichText text={result.aiInsight} />
-        ) : isStreamingAi ? (
+        ) : isStreamingAi && !hasPortionScale ? (
           <p className="text-[13px] text-[var(--ink-secondary)] leading-[1.6]">
             正在结合当前人群健康档案、常备药箱与国标条款整合风险解读、应对建议及同类平替…
           </p>

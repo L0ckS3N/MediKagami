@@ -25,6 +25,7 @@ import {
   analyzeCustomTextInput,
   runDeterministicAnalysis,
 } from '@/lib/deterministic-engine';
+import { GUEST_OWNER_ID } from '@/lib/db';
 import { compressDataUrl, compressImageFile } from '@/lib/image-utils';
 import {
   getLocalDateKey,
@@ -44,8 +45,16 @@ import {
   triggerFileDownload,
 } from '@/lib/utils';
 import {
+  buildSanitizedChatRequestPayload,
+  buildStableUploadRecordId,
+  estimateDataUrlBytes,
+  MAX_CHAT_QUESTION_LENGTH,
+} from '@/lib/workbench-helpers';
+import {
+  subscribeAuthBoundaryChange,
   useMediLensStore,
   type CachedChatMessage,
+  type OwnerWriteGuard,
 } from '@/store/useMediLensStore';
 import type {
   AiRuntimeMode,
@@ -306,6 +315,7 @@ export function WorkbenchShell({
 
   // 工作台壳层交互状态
   const [urlHydrated, setUrlHydrated] = useState(false);
+  const [pendingUrlProfileId, setPendingUrlProfileId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false); // 默认折叠起来的记录区（含上传记录与内置示例两个分类）
@@ -345,6 +355,7 @@ export function WorkbenchShell({
   const [isStreamingAi, setIsStreamingAi] = useState(false);
   const [isFromCache, setIsFromCache] = useState(false);
   const [streamBanner, setStreamBanner] = useState<string | null>(null);
+  const [imageAnalysisError, setImageAnalysisError] = useState<string | null>(null);
   const [liveSteps, setLiveSteps] = useState<McpTraceStep[]>([]);
   const [serverResult, setServerResult] = useState<AnalysisResult | null>(null);
   const [streamedInsight, setStreamedInsight] = useState('');
@@ -352,33 +363,87 @@ export function WorkbenchShell({
     null
   );
 
-  // 多轮流式追问状态
+  // 多轮流式追问状态（按 chatScopeKey 局部隔离，切换报告/人群绝不误锁其他会话）
   const [followUpInput, setFollowUpInput] = useState('');
-  const [chatStreaming, setChatStreaming] = useState(false);
+  const [chatStreamingScopeKey, setChatStreamingScopeKey] = useState<string | null>(
+    null
+  );
+  const chatStreamingScopeRef = useRef<string | null>(null);
+  chatStreamingScopeRef.current = chatStreamingScopeKey;
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
-  // 退出登录或切换账号时清空上一用户的实拍图与报告内存态，杜绝跨账号隐私残留
+  // 订阅认证边界同步信号：退出登录或切号瞬间在 React 渲染前立即中止在途分析/追问流
+  useEffect(() => {
+    return subscribeAuthBoundaryChange(() => {
+      if (analyzeAbortRef.current) {
+        analyzeAbortRef.current.abort();
+        analyzeAbortRef.current = null;
+      }
+      if (chatAbortRef.current) {
+        chatAbortRef.current.abort();
+        chatAbortRef.current = null;
+      }
+      setIsAnalyzing(false);
+      setIsStreamingAi(false);
+      setChatStreamingScopeKey(null);
+      setImageAnalysisError(null);
+    });
+  }, []);
+
+  // 组件卸载时中止全部在途流
+  useEffect(() => {
+    return () => {
+      if (analyzeAbortRef.current) {
+        analyzeAbortRef.current.abort();
+        analyzeAbortRef.current = null;
+      }
+      if (chatAbortRef.current) {
+        chatAbortRef.current.abort();
+        chatAbortRef.current = null;
+      }
+    };
+  }, []);
+
+  // 退出登录或切换账号时清空上一用户的实拍图、输入框、弹窗与报告内存态，杜绝跨账号隐私残留
   useEffect(() => {
     const prevId = prevUserIdRef.current;
     const nextId = user?.id ?? null;
     prevUserIdRef.current = nextId;
     if (prevId && prevId !== nextId) {
-      analyzeAbortRef.current?.abort();
-      chatAbortRef.current?.abort();
+      if (analyzeAbortRef.current) {
+        analyzeAbortRef.current.abort();
+        analyzeAbortRef.current = null;
+      }
+      if (chatAbortRef.current) {
+        chatAbortRef.current.abort();
+        chatAbortRef.current = null;
+      }
       setStreamCacheKey('');
       setIsAnalyzing(false);
       setIsStreamingAi(false);
-      setChatStreaming(false);
+      setChatStreamingScopeKey(null);
       setServerResult(null);
       setStreamedInsight('');
       setLiveSteps([]);
       setStreamBanner(null);
+      setImageAnalysisError(null);
       setQualityRejection(null);
       setPendingUpload(null);
       setRedactionOpen(false);
+      setCustomInput('');
+      setFollowUpInput('');
+      setCameraOpen(false);
+      setPosterOpen(false);
+      setSelectedCitation(null);
+      setMobileSidebarOpen(false);
+      setDrawerOpen(false);
+      setUploadError(null);
+      setComposerError(null);
+      setConfirmClearChat(false);
+      setPortionMultiplier(1);
       setCurrentOrigin((prev) =>
         prev.type === 'sample'
           ? prev
@@ -387,6 +452,24 @@ export function WorkbenchShell({
       setViewStage('welcome');
     }
   }, [user?.id]);
+
+  // 屏幕宽度跨越桌面断点 (≥1024px) 时自动收起移动端抽屉，避免平板旋屏后焦点陷阱卡死键盘 Tab
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const handleViewportChange = (e: MediaQueryListEvent | MediaQueryList) => {
+      if (e.matches) {
+        setMobileSidebarOpen(false);
+      }
+    };
+    handleViewportChange(mql);
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleViewportChange);
+      return () => mql.removeEventListener('change', handleViewportChange);
+    }
+    mql.addListener(handleViewportChange);
+    return () => mql.removeListener(handleViewportChange);
+  }, []);
 
   const handleCloseMobileSidebar = useCallback(() => {
     setMobileSidebarOpen(false);
@@ -423,6 +506,7 @@ export function WorkbenchShell({
           appliedExplicitProfile = true;
         } else {
           pendingUrlProfileRef.current = profileParam;
+          setPendingUrlProfileId(profileParam);
         }
       }
 
@@ -454,9 +538,13 @@ export function WorkbenchShell({
     }
   }, [setActiveMode, setActiveProfileId]);
 
-  // 将工作台当前状态（示例/模式 + 适用人群）实时同步到 URL 查询参数，支持刷新复现与分享直达
+  // 将工作台当前状态（示例/模式 + 适用人群）实时同步到 URL 查询参数，支持刷新复现与分享直达；
+  // 若 URL 携带待水合的自定义 ?profile=，等待档案与鉴权水合完成前暂不覆盖 URL，防止冷启动退回默认人群
   useEffect(() => {
     if (typeof window === 'undefined' || !urlHydratedRef.current || !urlHydrated) {
+      return;
+    }
+    if (pendingUrlProfileId && (!initialized || !authChecked)) {
       return;
     }
     const nextParams = new URLSearchParams();
@@ -471,22 +559,35 @@ export function WorkbenchShell({
     if (window.location.search !== nextSearch) {
       window.history.replaceState(null, '', `${window.location.pathname}${nextSearch}`);
     }
-  }, [urlHydrated, viewStage, currentOrigin, activeMode, activeProfileId]);
+  }, [
+    urlHydrated,
+    pendingUrlProfileId,
+    initialized,
+    authChecked,
+    viewStage,
+    currentOrigin,
+    activeMode,
+    activeProfileId,
+  ]);
 
   // 输入内容、模式或视图切换时自动清除空提交校验提示
   useEffect(() => {
     setComposerError(null);
   }, [customInput, followUpInput, activeMode, bottomComposerMode, viewStage]);
 
-  // 若 URL 指定了自定义档案 ID，在本地/云端档案水合后自动应用
+  // 若 URL 指定了自定义档案 ID，在本地/云端档案水合后自动应用；若全部水合完毕仍不存在则释放等待态
   useEffect(() => {
     const pendingId = pendingUrlProfileRef.current;
     if (!pendingId) return;
     if (profiles.some((p) => p.id === pendingId)) {
       setActiveProfileId(pendingId);
       pendingUrlProfileRef.current = null;
+      setPendingUrlProfileId(null);
+    } else if (initialized && authChecked) {
+      pendingUrlProfileRef.current = null;
+      setPendingUrlProfileId(null);
     }
-  }, [profiles, setActiveProfileId]);
+  }, [profiles, initialized, authChecked, setActiveProfileId]);
 
   const localSampleSet = useMemo(
     () => new Set(availableLocalSamples),
@@ -535,13 +636,59 @@ export function WorkbenchShell({
   const updateFollowUpMessages = useCallback(
     (
       scopeKey: string,
-      updater: (prev: CachedChatMessage[]) => CachedChatMessage[]
+      updater: (prev: CachedChatMessage[]) => CachedChatMessage[],
+      guard?: OwnerWriteGuard
     ) => {
-      const current = useMediLensStore.getState().chatCache[scopeKey] ?? [];
-      setCachedChat(scopeKey, updater(current));
+      const store = useMediLensStore.getState();
+      if (
+        guard?.expectedAuthEpoch !== undefined &&
+        store.authEpoch !== guard.expectedAuthEpoch
+      ) {
+        return;
+      }
+      if (
+        guard?.expectedOwnerId !== undefined &&
+        (store.user?.id || GUEST_OWNER_ID) !== guard.expectedOwnerId
+      ) {
+        return;
+      }
+      const current = store.chatCache[scopeKey] ?? [];
+      setCachedChat(scopeKey, updater(current), guard);
     },
     [setCachedChat]
   );
+
+  // 切换报告或人群会话时，若旧会话仍在流式追问则立即中止并收口 streaming 标志，避免后台孤流或永久禁用持久化
+  useEffect(() => {
+    const prevScope = chatScopeKey;
+    const prevEpoch = useMediLensStore.getState().authEpoch;
+    const prevOwnerId = useMediLensStore.getState().user?.id || GUEST_OWNER_ID;
+    return () => {
+      if (chatStreamingScopeRef.current === prevScope && chatAbortRef.current) {
+        chatAbortRef.current.abort();
+        chatAbortRef.current = null;
+        setChatStreamingScopeKey(null);
+        updateFollowUpMessages(
+          prevScope,
+          (prev) =>
+            prev.some((m) => m.streaming)
+              ? prev.map((m) =>
+                  m.streaming
+                    ? {
+                        ...m,
+                        text:
+                          m.text ||
+                          '已切换检测视图，本次追问回复已停止。',
+                        streaming: false,
+                      }
+                    : m
+                )
+              : prev,
+          { expectedOwnerId: prevOwnerId, expectedAuthEpoch: prevEpoch }
+        );
+      }
+    };
+  }, [chatScopeKey, updateFollowUpMessages]);
 
   const attachExtractedToImageOrigin = useCallback(
     (targetOriginKey: string, result: AnalysisResult) => {
@@ -684,10 +831,27 @@ export function WorkbenchShell({
     ) => {
       if (analyzeAbortRef.current) {
         analyzeAbortRef.current.abort();
+        analyzeAbortRef.current = null;
       }
+
+      const startStore = useMediLensStore.getState();
+      const expectedOwnerId = startStore.user?.id || GUEST_OWNER_ID;
+      const expectedAuthEpoch = startStore.authEpoch;
+      const writeGuard: OwnerWriteGuard = {
+        expectedOwnerId,
+        expectedAuthEpoch,
+      };
+      const isAuthChanged = () => {
+        const cur = useMediLensStore.getState();
+        return (
+          cur.authEpoch !== expectedAuthEpoch ||
+          (cur.user?.id || GUEST_OWNER_ID) !== expectedOwnerId
+        );
+      };
 
       const requestOriginKey = buildOriginKey(origin);
       setStreamCacheKey(cacheKey);
+      setImageAnalysisError(null);
 
       if (origin.type === 'history') {
         const snap = origin.snapshot;
@@ -753,11 +917,17 @@ export function WorkbenchShell({
 
       const controller = new AbortController();
       analyzeAbortRef.current = controller;
+      const isRequestStale = () =>
+        controller.signal.aborted ||
+        analyzeAbortRef.current !== controller ||
+        isAuthChanged();
+      const isInitialImageUpload = origin.type === 'image' && !origin.extracted;
 
       setIsAnalyzing(true);
       setIsStreamingAi(false);
       setIsFromCache(false);
       setStreamBanner(null);
+      setImageAnalysisError(null);
       setLiveSteps([]);
       setServerResult(null);
       setStreamedInsight('');
@@ -786,9 +956,28 @@ export function WorkbenchShell({
               autoTriggerLoad,
             })
           : null;
+        if (isRequestStale()) return;
+
         const clientVectorHints =
           clientVecRes && clientVecRes.hints.length > 0
             ? clientVecRes.hints
+            : undefined;
+
+        const stableRecordId =
+          origin.type === 'custom'
+            ? buildStableUploadRecordId({
+                kind: 'custom',
+                mode: origin.mode,
+                rawText: origin.rawText,
+              })
+            : origin.type === 'image'
+            ? buildStableUploadRecordId({
+                kind: 'image',
+                mode: origin.mode,
+                imageDataUrl: origin.imagePreviewDataUrl,
+              })
+            : origin.type === 'history'
+            ? origin.recordId
             : undefined;
 
         let requestBody: Record<string, unknown>;
@@ -804,6 +993,7 @@ export function WorkbenchShell({
           requestBody = {
             inputType: 'text',
             mode: origin.mode,
+            recordId: stableRecordId,
             rawText: origin.rawText,
             profile: profileSnapshot,
             ...(clientVectorHints ? { clientVectorHints } : {}),
@@ -814,6 +1004,7 @@ export function WorkbenchShell({
             requestBody = {
               inputType: 'extracted',
               mode: origin.snapshot.mode,
+              recordId: stableRecordId,
               profile: profileSnapshot,
               extractedData,
               ...(clientVectorHints ? { clientVectorHints } : {}),
@@ -822,6 +1013,7 @@ export function WorkbenchShell({
             requestBody = {
               inputType: 'text',
               mode: origin.snapshot.mode,
+              recordId: stableRecordId,
               rawText:
                 origin.snapshot.ingredients.map((i) => i.name).join('、') ||
                 origin.snapshot.itemTitle,
@@ -833,6 +1025,7 @@ export function WorkbenchShell({
           requestBody = {
             inputType: 'extracted',
             mode: origin.extractedMode ?? origin.mode,
+            recordId: stableRecordId,
             profile: profileSnapshot,
             extractedData: origin.extracted,
             ...(clientVectorHints ? { clientVectorHints } : {}),
@@ -841,6 +1034,7 @@ export function WorkbenchShell({
           requestBody = {
             inputType: 'image',
             mode: origin.mode,
+            recordId: stableRecordId,
             rawText: origin.userHint || undefined,
             imageDataUrl: origin.imagePreviewDataUrl,
             profile: profileSnapshot,
@@ -856,22 +1050,42 @@ export function WorkbenchShell({
           signal: controller.signal,
         });
 
+        if (isRequestStale()) return;
+
         if (!res.ok) {
           const errJson = await res.json().catch(() => ({}));
+          if (isRequestStale()) return;
           if (res.status === 401 || errJson.code === 'AUTH_REQUIRED') {
+            if (isInitialImageUpload) {
+              setImageAnalysisError(
+                '当前登录会话已失效，请完成登录后点击“重新识别此图”继续解析。'
+              );
+            }
             openAuthModal(
               errJson.error ||
                 '登录后即可解锁真实拍照识图与自定义 AI 深度检测（支持评委演示号一键体验）。'
             );
             return;
           }
-          setStreamBanner(errJson.error || '服务端暂时繁忙，已使用本地确定性规则兜底展示');
+          const errMsg =
+            errJson.error ||
+            (isInitialImageUpload
+              ? '图片视觉识别服务暂时繁忙，请稍候点击“重新识别此图”重试。'
+              : '服务端暂时繁忙，已使用本地确定性规则兜底展示');
+          if (isInitialImageUpload) {
+            setImageAnalysisError(errMsg);
+          } else {
+            setStreamBanner(errMsg);
+          }
           return;
         }
 
         let accumulatedInsight = '';
+        let receivedStructuredResult = false;
+        let receivedErrorEvent = false;
+
         await consumeSseResponse(res, ({ event, data }) => {
-          if (controller.signal.aborted) return;
+          if (isRequestStale()) return;
 
           if (event === 'step') {
             const payload = data as { step?: McpTraceStep };
@@ -879,6 +1093,7 @@ export function WorkbenchShell({
               setLiveSteps((prev) => [...prev, payload.step!]);
             }
           } else if (event === 'quality_reject') {
+            receivedStructuredResult = true;
             const payload = data as {
               rejection: QualityRejection;
               trace?: McpTraceStep[];
@@ -887,14 +1102,16 @@ export function WorkbenchShell({
             if (payload.trace) setLiveSteps(payload.trace);
             setIsStreamingAi(false);
           } else if (event === 'deterministic') {
+            receivedStructuredResult = true;
             const payload = data as { result?: AnalysisResult };
             if (payload.result) {
               const enriched = enrichServerResultWithOrigin(payload.result, origin);
               setServerResult(enriched);
+              setImageAnalysisError(null);
               if (origin.type === 'image' && !origin.extracted) {
                 attachExtractedToImageOrigin(requestOriginKey, enriched);
               }
-              if (user) {
+              if (expectedOwnerId !== GUEST_OWNER_ID) {
                 setIsStreamingAi(true);
               }
             }
@@ -906,19 +1123,22 @@ export function WorkbenchShell({
               setStreamedInsight(accumulatedInsight);
             }
           } else if (event === 'final') {
+            receivedStructuredResult = true;
             const payload = data as {
               result?: AnalysisResult;
+              recordId?: string;
               runtimeMode?: AiRuntimeMode;
               runtimeNotice?: string;
               quota?: UserQuotaInfo | null;
             };
             setIsStreamingAi(false);
             if (payload.quota) {
-              setQuota(payload.quota);
+              setQuota(payload.quota, writeGuard);
             }
             if (payload.result) {
               const merged = enrichServerResultWithOrigin(payload.result, origin);
               setServerResult(merged);
+              setImageAnalysisError(null);
               if (origin.type === 'image' && !origin.extracted) {
                 attachExtractedToImageOrigin(requestOriginKey, merged);
               }
@@ -930,21 +1150,23 @@ export function WorkbenchShell({
               }
 
               if (!merged.emergencyIntercept?.triggered) {
-                setCachedReport(cacheKey, {
-                  result: merged,
-                  steps: merged.mcpTrace || [],
-                  cachedAt: Date.now(),
-                });
+                setCachedReport(
+                  cacheKey,
+                  {
+                    result: merged,
+                    steps: merged.mcpTrace || [],
+                    cachedAt: Date.now(),
+                  },
+                  writeGuard
+                );
 
                 if (origin.type === 'image' || origin.type === 'custom') {
-                  const stableRecordId =
-                    origin.type === 'custom'
-                      ? `custom-${origin.mode}-${origin.rawText.trim().slice(0, 40)}`
-                      : `image-${origin.mode}-${origin.imagePreviewDataUrl.length}-${origin.imagePreviewDataUrl.slice(-16)}`;
+                  const resolvedRecordId =
+                    payload.recordId || stableRecordId || merged.id;
                   const isPhotoOrigin = origin.type === 'image';
                   void recordHistory(
                     {
-                      id: stableRecordId,
+                      id: resolvedRecordId,
                       createdAt: merged.timestamp,
                       mode: merged.mode,
                       itemTitle: isPhotoOrigin
@@ -961,22 +1183,54 @@ export function WorkbenchShell({
                       reportSnapshot: merged,
                       summary: merged.verdictTitle,
                     },
-                    { skipCloudSync: Boolean(user) }
+                    {
+                      skipCloudSync: expectedOwnerId !== GUEST_OWNER_ID,
+                      expectedOwnerId,
+                      expectedAuthEpoch,
+                    }
                   );
                 }
               }
             }
           } else if (event === 'error') {
+            receivedErrorEvent = true;
             const payload = data as { error?: string };
-            setStreamBanner(payload.error || '分析流中断，已自动保留确定性核验结果');
+            const errMsg =
+              payload.error ||
+              (isInitialImageUpload && !receivedStructuredResult
+                ? '图片识别流意外中断，请点击“重新识别此图”重试。'
+                : '分析流中断，已自动保留确定性核验结果');
+            if (isInitialImageUpload && !receivedStructuredResult) {
+              setImageAnalysisError(errMsg);
+            } else {
+              setStreamBanner(errMsg);
+            }
             setIsStreamingAi(false);
           }
         });
+
+        if (
+          !isRequestStale() &&
+          isInitialImageUpload &&
+          !receivedStructuredResult &&
+          !receivedErrorEvent
+        ) {
+          setImageAnalysisError(
+            '图片识别连接提前中断，尚未获取到成分结果，请点击“重新识别此图”重试。'
+          );
+        }
       } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return;
-        setStreamBanner('网络波动，已无缝回退为本地国标与药典确定性核验');
+        if ((err as Error)?.name === 'AbortError' || isRequestStale()) return;
+        if (isInitialImageUpload) {
+          setImageAnalysisError(
+            '网络连接中断，未能完成图片视觉识别，请检查网络后点击“重新识别此图”。'
+          );
+        } else {
+          setStreamBanner('网络波动，已无缝回退为本地国标与药典确定性核验');
+        }
       } finally {
-        if (!controller.signal.aborted) {
+        if (analyzeAbortRef.current === controller) {
+          analyzeAbortRef.current = null;
           setIsAnalyzing(false);
           setIsStreamingAi(false);
         }
@@ -988,7 +1242,6 @@ export function WorkbenchShell({
       recordHistory,
       setCachedReport,
       setQuota,
-      user,
     ]
   );
 
@@ -1001,10 +1254,12 @@ export function WorkbenchShell({
     activeProfileRef.current = activeProfile;
   }, [currentOrigin, activeProfile]);
 
-  // 仅在报告视图激活时执行后端流式分析，欢迎首页零多余请求
+  // 仅在报告视图激活时执行后端流式分析，欢迎首页零多余请求；
+  // 若 URL 携带的自定义 ?profile= 仍在等待目标档案生效，则暂缓发请求，避免并发发出一次废弃的默认人群 /api/analyze
   useEffect(() => {
     if (viewStage !== 'report') return;
     if (!initialized || !authChecked) return;
+    if (pendingUrlProfileId) return;
 
     const latestOrigin = currentOriginRef.current;
     const latestProfile = activeProfileRef.current;
@@ -1017,7 +1272,14 @@ export function WorkbenchShell({
       !latestOrigin.summaryOnly &&
       latestOrigin.snapshot.profileId !== latestProfile.id
     ) {
+      if (analyzeAbortRef.current) {
+        analyzeAbortRef.current.abort();
+        analyzeAbortRef.current = null;
+      }
       setStreamCacheKey(analysisCacheKey);
+      setIsAnalyzing(false);
+      setIsStreamingAi(false);
+      setImageAnalysisError(null);
       setServerResult(null);
       setStreamedInsight('');
       setLiveSteps([]);
@@ -1029,12 +1291,14 @@ export function WorkbenchShell({
     return () => {
       if (analyzeAbortRef.current) {
         analyzeAbortRef.current.abort();
+        analyzeAbortRef.current = null;
       }
     };
   }, [
     viewStage,
     initialized,
     authChecked,
+    pendingUrlProfileId,
     analysisCacheKey,
     user,
     runServerAnalysis,
@@ -1057,8 +1321,18 @@ export function WorkbenchShell({
     user,
   ]);
 
+  const handleRetryImageAnalysis = useCallback(() => {
+    if (!user) {
+      openAuthModal('请先登录后重新识别当前图片。');
+      return;
+    }
+    setImageAnalysisError(null);
+    void runServerAnalysis(currentOrigin, activeProfile, analysisCacheKey, true);
+  }, [activeProfile, analysisCacheKey, currentOrigin, openAuthModal, runServerAnalysis, user]);
+
   const streamMatchesCurrent = streamCacheKey === analysisCacheKey;
   const activeQualityRejection = streamMatchesCurrent ? qualityRejection : null;
+  const activeImageAnalysisError = streamMatchesCurrent ? imageAnalysisError : null;
   const activeLiveSteps = useMemo(
     () => (streamMatchesCurrent ? liveSteps : []),
     [streamMatchesCurrent, liveSteps]
@@ -1068,6 +1342,13 @@ export function WorkbenchShell({
   const activeIsFromCache = streamMatchesCurrent ? isFromCache : false;
   const activeIsAnalyzing = streamMatchesCurrent ? isAnalyzing : false;
   const activeStreamBanner = streamMatchesCurrent ? streamBanner : null;
+  const activeChatStreaming = chatStreamingScopeKey === chatScopeKey;
+  const isPendingImageUpload =
+    currentOrigin.type === 'image' &&
+    !currentOrigin.extracted &&
+    activeIsAnalyzing &&
+    !activeQualityRejection &&
+    !activeImageAnalysisError;
 
   const unscaledDisplayResult: AnalysisResult = useMemo(() => {
     if (activeQualityRejection) {
@@ -1238,6 +1519,7 @@ export function WorkbenchShell({
 
     return {
       ...unscaledDisplayResult,
+      aiInsight: undefined,
       overallRisk: recalculated.overallRisk,
       riskScore: recalculated.riskScore,
       verdictTitle: recalculated.verdictTitle,
@@ -1285,7 +1567,16 @@ export function WorkbenchShell({
   const handleNewSession = () => {
     if (analyzeAbortRef.current) {
       analyzeAbortRef.current.abort();
+      analyzeAbortRef.current = null;
     }
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+      chatAbortRef.current = null;
+    }
+    setIsAnalyzing(false);
+    setIsStreamingAi(false);
+    setChatStreamingScopeKey(null);
+    setImageAnalysisError(null);
     setUploadError(null);
     setViewStage('welcome');
     setCustomInput('');
@@ -1524,6 +1815,7 @@ export function WorkbenchShell({
   );
 
   const handleTriggerUpload = () => {
+    setMobileSidebarOpen(false);
     if (
       !requireLoginForFeature(
         activeMode === 'meal'
@@ -1537,6 +1829,7 @@ export function WorkbenchShell({
   };
 
   const handleTriggerCamera = () => {
+    setMobileSidebarOpen(false);
     if (
       !requireLoginForFeature(
         activeMode === 'meal'
@@ -1588,21 +1881,33 @@ export function WorkbenchShell({
     }
   };
 
-  const finalizeUploadedImage = (finalDataUrl: string, wasRedacted: boolean) => {
+  const finalizeUploadedImage = (
+    finalDataUrl: string,
+    wasRedacted: boolean,
+    compressedBytesOverride?: number
+  ) => {
     setRedactionOpen(false);
+    const resolvedCompressedBytes =
+      compressedBytesOverride ??
+      (wasRedacted
+        ? estimateDataUrlBytes(finalDataUrl)
+        : pendingUpload?.compressedBytes ?? estimateDataUrlBytes(finalDataUrl));
     const stats = pendingUpload
       ? {
           originalBytes: pendingUpload.originalBytes,
-          compressedBytes: pendingUpload.compressedBytes,
+          compressedBytes: resolvedCompressedBytes,
           redacted: wasRedacted,
         }
       : undefined;
 
+    const hintSnapshot = customInput.trim();
+    setCustomInput('');
+    setImageAnalysisError(null);
     setCurrentOrigin({
       type: 'image',
       mode: activeMode,
       imagePreviewDataUrl: finalDataUrl,
-      userHint: customInput.trim(),
+      userHint: hintSnapshot,
       compressionStats: stats,
     });
     setPendingUpload(null);
@@ -1615,8 +1920,9 @@ export function WorkbenchShell({
 
   const handleFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (chatStreaming) return;
-    const q = followUpInput.trim();
+    const targetScopeKey = chatScopeKey;
+    if (chatStreamingScopeKey === targetScopeKey) return;
+    const q = followUpInput.trim().slice(0, MAX_CHAT_QUESTION_LENGTH);
     if (!q) {
       setComposerError('请先输入想追问的问题，例如“隔两小时能吃吗”');
       reportComposerInputRef.current?.focus();
@@ -1633,86 +1939,90 @@ export function WorkbenchShell({
       return;
     }
 
+    const startStore = useMediLensStore.getState();
+    const expectedOwnerId = startStore.user?.id || GUEST_OWNER_ID;
+    const expectedAuthEpoch = startStore.authEpoch;
+    const writeGuard: OwnerWriteGuard = {
+      expectedOwnerId,
+      expectedAuthEpoch,
+    };
+    const isAuthStale = () => {
+      const cur = useMediLensStore.getState();
+      return (
+        cur.authEpoch !== expectedAuthEpoch ||
+        (cur.user?.id || GUEST_OWNER_ID) !== expectedOwnerId
+      );
+    };
+
     setFollowUpInput('');
-    const targetScopeKey = chatScopeKey;
     const userMsgId = `msg-u-${Date.now()}`;
     const assistantMsgId = `msg-a-${Date.now() + 1}`;
-    const prevHistory = followUpMessages.map((m) => ({
-      role: m.role,
-      text: m.text,
-    }));
+    const prevMessagesSnapshot = [...followUpMessages];
 
-    updateFollowUpMessages(targetScopeKey, (prev) => [
-      ...prev,
-      { id: userMsgId, role: 'user', text: q },
-      { id: assistantMsgId, role: 'assistant', text: '', streaming: true },
-    ]);
-    setChatStreaming(true);
+    updateFollowUpMessages(
+      targetScopeKey,
+      (prev) => [
+        ...prev,
+        { id: userMsgId, role: 'user', text: q },
+        { id: assistantMsgId, role: 'assistant', text: '', streaming: true },
+      ],
+      writeGuard
+    );
 
     if (chatAbortRef.current) {
       chatAbortRef.current.abort();
+      chatAbortRef.current = null;
     }
     const controller = new AbortController();
     chatAbortRef.current = controller;
+    setChatStreamingScopeKey(targetScopeKey);
 
     try {
       const chatVecRes = await scoreQueryWithBrowserVector(
         `${displayResult.itemTitle} ${q}`,
         { timeoutMs: 700, onlyIfReady: true, autoTriggerLoad: 'download' }
       );
+      if (controller.signal.aborted || isAuthStale()) return;
+
       const clientVectorHints =
         chatVecRes && chatVecRes.hints.length > 0 ? chatVecRes.hints : undefined;
+
+      const requestPayload = {
+        ...buildSanitizedChatRequestPayload({
+          question: q,
+          history: prevMessagesSnapshot,
+          displayResult,
+          activeProfile,
+        }),
+        ...(clientVectorHints ? { clientVectorHints } : {}),
+      };
 
       const res = await fetch('/api/chat', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify({
-          question: q,
-          ...(clientVectorHints ? { clientVectorHints } : {}),
-          history: prevHistory,
-          reportContext: {
-            itemTitle: displayResult.itemTitle,
-            mode: displayResult.mode,
-            overallRisk: displayResult.overallRisk,
-            verdictTitle: displayResult.verdictTitle,
-            verdictSummary: displayResult.verdictSummary,
-            profileName: activeProfile.name,
-            profileAge: activeProfile.age,
-            conditions: activeProfile.conditions,
-            allergens: activeProfile.allergens,
-            medications: activeProfile.medications.map(
-              (m) => `${m.brandName}(${m.activeIngredients.join('/')})`
-            ),
-            dailySugarLimit: activeProfile.dailyLimits.sugarGrams,
-            dailySodiumLimit: activeProfile.dailyLimits.sodiumMg,
-            mealSummary: displayResult.mealAnalysis
-              ? `估算总热量 ${displayResult.mealAnalysis.totalCaloriesKcal} kcal（蛋白 ${displayResult.mealAnalysis.totalProteinG}g、碳水 ${displayResult.mealAnalysis.totalCarbG}g、脂肪 ${displayResult.mealAnalysis.totalFatG}g、钠 ${displayResult.mealAnalysis.totalSodiumMg}mg），包含：${displayResult.mealAnalysis.items
-                  .map((i) => `${i.name}(${i.portionLabel},${i.caloriesKcal}kcal)`)
-                  .join('、')}`
-              : undefined,
-            conflicts: displayResult.conflicts.map(
-              (c) => `[${c.severity}] ${c.headline}：${c.actionAdvice}`
-            ),
-            recommendations: displayResult.aiRecommendations,
-            saferAlternatives: displayResult.saferAlternatives,
-          },
-        }),
+        body: JSON.stringify(requestPayload),
       });
+
+      if (controller.signal.aborted || isAuthStale()) return;
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        updateFollowUpMessages(targetScopeKey, (prev) =>
-          prev.map((m) =>
-            m.id === assistantMsgId
-              ? {
-                  ...m,
-                  text: errJson.error || '追问请求未能完成，请稍后重试',
-                  streaming: false,
-                }
-              : m
-          )
+        if (controller.signal.aborted || isAuthStale()) return;
+        updateFollowUpMessages(
+          targetScopeKey,
+          (prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    text: errJson.error || '追问请求未能完成，请稍后重试',
+                    streaming: false,
+                  }
+                : m
+            ),
+          writeGuard
         );
         if (res.status === 401) {
           openAuthModal(errJson.error);
@@ -1722,21 +2032,28 @@ export function WorkbenchShell({
 
       let accText = '';
       let toolIcs: { filename: string; icsContent: string } | null = null;
+      let receivedTerminalEvent = false;
 
       await consumeSseResponse(res, ({ event, data }) => {
+        if (controller.signal.aborted || isAuthStale()) return;
+
         if (event === 'emergency') {
+          receivedTerminalEvent = true;
           const payload = data as { headline?: string; text?: string };
-          updateFollowUpMessages(targetScopeKey, (prev) =>
-            prev.map((m) =>
-              m.id === assistantMsgId
-                ? {
-                    ...m,
-                    text: `${payload.headline || '请立即拨打 120'}\n${payload.text || ''}`,
-                    emergency: true,
-                    streaming: false,
-                  }
-                : m
-            )
+          updateFollowUpMessages(
+            targetScopeKey,
+            (prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      text: `${payload.headline || '请立即拨打 120'}\n${payload.text || ''}`,
+                      emergency: true,
+                      streaming: false,
+                    }
+                  : m
+              ),
+            writeGuard
           );
         } else if (event === 'tool') {
           const payload = data as {
@@ -1744,69 +2061,110 @@ export function WorkbenchShell({
           };
           if (payload.ics) {
             toolIcs = payload.ics;
-            updateFollowUpMessages(targetScopeKey, (prev) =>
-              prev.map((m) =>
-                m.id === assistantMsgId ? { ...m, ics: toolIcs } : m
-              )
+            updateFollowUpMessages(
+              targetScopeKey,
+              (prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId ? { ...m, ics: toolIcs } : m
+                ),
+              writeGuard
             );
           }
         } else if (event === 'delta') {
           const payload = data as { delta?: string };
           if (payload.delta) {
             accText += payload.delta;
-            updateFollowUpMessages(targetScopeKey, (prev) =>
-              prev.map((m) =>
-                m.id === assistantMsgId ? { ...m, text: accText } : m
-              )
+            updateFollowUpMessages(
+              targetScopeKey,
+              (prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId ? { ...m, text: accText } : m
+                ),
+              writeGuard
             );
           }
         } else if (event === 'final') {
+          receivedTerminalEvent = true;
           const payload = data as {
             text?: string;
             citations?: Array<{ code: string; title: string }>;
             ics?: { filename: string; icsContent: string } | null;
             quota?: UserQuotaInfo | null;
           };
-          if (payload.quota) setQuota(payload.quota);
-          updateFollowUpMessages(targetScopeKey, (prev) =>
-            prev.map((m) =>
-              m.id === assistantMsgId
-                ? {
-                    ...m,
-                    text: payload.text || accText,
-                    citations: payload.citations,
-                    ics: payload.ics ?? toolIcs,
-                    streaming: false,
-                  }
-                : m
-            )
+          if (payload.quota) setQuota(payload.quota, writeGuard);
+          updateFollowUpMessages(
+            targetScopeKey,
+            (prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      text: payload.text || accText,
+                      citations: payload.citations,
+                      ics: payload.ics ?? toolIcs,
+                      streaming: false,
+                    }
+                  : m
+              ),
+            writeGuard
           );
         } else if (event === 'error') {
+          receivedTerminalEvent = true;
           const payload = data as { error?: string };
-          updateFollowUpMessages(targetScopeKey, (prev) =>
-            prev.map((m) =>
-              m.id === assistantMsgId
-                ? {
-                    ...m,
-                    text: payload.error || '回答生成失败，请重试',
-                    streaming: false,
-                  }
-                : m
-            )
+          updateFollowUpMessages(
+            targetScopeKey,
+            (prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      text: payload.error || '回答生成失败，请重试',
+                      streaming: false,
+                    }
+                  : m
+              ),
+            writeGuard
           );
         }
       });
+
+      // SSE 提前 EOF 未收到终结事件时强制落盘收口，杜绝 streaming: true 阻塞后续所有 IndexedDB 持久化
+      if (!receivedTerminalEvent && !controller.signal.aborted && !isAuthStale()) {
+        updateFollowUpMessages(
+          targetScopeKey,
+          (prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    text: accText
+                      ? `${accText}\n（连接提前中断，以上为已接收内容）`
+                      : '回答连接提前中断，请重新发送问题。',
+                    ics: toolIcs,
+                    streaming: false,
+                  }
+                : m
+            ),
+          writeGuard
+        );
+      }
     } catch (err) {
-      if ((err as Error)?.name === 'AbortError') return;
-      updateFollowUpMessages(targetScopeKey, (prev) =>
-        prev.map((m) =>
-          m.id === assistantMsgId
-            ? { ...m, text: '网络连接中断，请稍后重试', streaming: false }
-            : m
-        )
+      if ((err as Error)?.name === 'AbortError' || isAuthStale()) return;
+      updateFollowUpMessages(
+        targetScopeKey,
+        (prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, text: '网络连接中断，请稍后重试', streaming: false }
+              : m
+          ),
+        writeGuard
       );
     } finally {
-      setChatStreaming(false);
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+        setChatStreamingScopeKey(null);
+      }
     }
   };
 
@@ -1845,6 +2203,14 @@ export function WorkbenchShell({
     currentOrigin.type === 'sample' ? currentOrigin.sample : null;
   const activeHistoryId =
     currentOrigin.type === 'history' ? currentOrigin.recordId : null;
+  const isFollowUpUnavailable = Boolean(
+    displayResult.qualityRejection?.rejected ||
+      displayResult.emergencyIntercept?.triggered ||
+      activeImageAnalysisError ||
+      isPendingImageUpload
+  );
+  const effectiveBottomComposerMode: 'followup' | 'analyze' =
+    isFollowUpUnavailable ? 'analyze' : bottomComposerMode;
 
   return (
     <div className="relative flex h-full w-full overflow-hidden bg-[var(--bg-canvas)]">
@@ -1955,8 +2321,14 @@ export function WorkbenchShell({
               onSelectSample={handleSelectSample}
               user={user}
               quota={quota}
-              onOpenAuthModal={() => openAuthModal()}
-              onLogout={() => void logout()}
+              onOpenAuthModal={() => {
+                setMobileSidebarOpen(false);
+                openAuthModal();
+              }}
+              onLogout={() => {
+                setMobileSidebarOpen(false);
+                void logout();
+              }}
             />
           </aside>
         </div>
@@ -2142,7 +2514,7 @@ export function WorkbenchShell({
             onOpenMealTracker={handleOpenMealTracker}
             onTriggerUpload={handleTriggerUpload}
             onTriggerCamera={handleTriggerCamera}
-            isAnalyzing={isAnalyzing}
+            isAnalyzing={false}
             user={user}
             onOpenAuthModal={() => openAuthModal()}
             inputError={composerError}
@@ -2278,17 +2650,23 @@ export function WorkbenchShell({
                 {/* 1. 核心安全裁决书 */}
                 <VerdictHeroCard
                   result={displayResult}
+                  portionMultiplier={portionMultiplier}
                   isStreamingAi={activeIsStreamingAi}
                   isFromCache={activeIsFromCache}
+                  isPendingImageUpload={isPendingImageUpload}
+                  imageErrorMessage={activeImageAnalysisError}
+                  onRetryImageAnalysis={handleRetryImageAnalysis}
                   onRefreshAi={user ? handleForceRefreshAi : undefined}
                   onOpenPoster={() => setPosterOpen(true)}
                   onRetakeCamera={handleTriggerCamera}
                   onReuploadImage={handleTriggerUpload}
                 />
 
-                {/* 非拒答且非急症拦截时展示完整临床图谱 */}
+                {/* 非拒答、非急症拦截且非识图待完成/失败态时展示完整临床图谱 */}
                 {!displayResult.qualityRejection?.rejected &&
-                  !displayResult.emergencyIntercept?.triggered && (
+                  !displayResult.emergencyIntercept?.triggered &&
+                  !isPendingImageUpload &&
+                  !activeImageAnalysisError && (
                     <>
                       {displayResult.mealAnalysis &&
                         unscaledDisplayResult.mealAnalysis && (
@@ -2327,6 +2705,14 @@ export function WorkbenchShell({
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (
+                                      chatStreamingScopeRef.current === chatScopeKey &&
+                                      chatAbortRef.current
+                                    ) {
+                                      chatAbortRef.current.abort();
+                                      chatAbortRef.current = null;
+                                      setChatStreamingScopeKey(null);
+                                    }
                                     setCachedChat(chatScopeKey, []);
                                     setConfirmClearChat(false);
                                   }}
@@ -2470,7 +2856,7 @@ export function WorkbenchShell({
                 )}
                 <form
                   onSubmit={(e) => {
-                    if (bottomComposerMode === 'followup') {
+                    if (effectiveBottomComposerMode === 'followup') {
                       void handleFollowUp(e);
                     } else {
                       handleCustomSubmit(e);
@@ -2496,25 +2882,32 @@ export function WorkbenchShell({
                   {/* 移动端单按钮模式切换 */}
                   <button
                     type="button"
+                    disabled={isFollowUpUnavailable}
                     onClick={() =>
                       setBottomComposerMode((m) =>
                         m === 'followup' ? 'analyze' : 'followup'
                       )
                     }
-                    className="sm:hidden inline-flex items-center h-7 px-2 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-[11px] font-semibold text-[var(--ink-primary)] shrink-0"
+                    className="sm:hidden inline-flex items-center h-7 px-2 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-[11px] font-semibold text-[var(--ink-primary)] disabled:opacity-50 shrink-0"
                   >
-                    {bottomComposerMode === 'followup' ? '追问' : '新核验'}
+                    {effectiveBottomComposerMode === 'followup' ? '追问' : '新核验'}
                   </button>
 
                   {/* 追问当前报告 / 新核验 轻量切换 */}
                   <div className="hidden sm:inline-flex items-center rounded-full bg-[var(--bg-canvas)] border border-[var(--border-hairline)] p-0.5 shrink-0 text-[11px]">
                     <button
                       type="button"
-                      aria-pressed={bottomComposerMode === 'followup'}
+                      disabled={isFollowUpUnavailable}
+                      aria-pressed={effectiveBottomComposerMode === 'followup'}
+                      title={
+                        isFollowUpUnavailable
+                          ? '当前状态暂不支持追问，请直接输入新配料或重新上传'
+                          : '向鏡音追问当前报告'
+                      }
                       onClick={() => setBottomComposerMode('followup')}
                       className={cn(
-                        'focus-ring-inset focus-visible:z-10 px-2.5 py-1 rounded-full font-medium transition-colors duration-150',
-                        bottomComposerMode === 'followup'
+                        'focus-ring-inset focus-visible:z-10 px-2.5 py-1 rounded-full font-medium transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed',
+                        effectiveBottomComposerMode === 'followup'
                           ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                           : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                       )}
@@ -2523,11 +2916,11 @@ export function WorkbenchShell({
                     </button>
                     <button
                       type="button"
-                      aria-pressed={bottomComposerMode === 'analyze'}
+                      aria-pressed={effectiveBottomComposerMode === 'analyze'}
                       onClick={() => setBottomComposerMode('analyze')}
                       className={cn(
                         'focus-ring-inset focus-visible:z-10 px-2.5 py-1 rounded-full font-medium transition-colors duration-150',
-                        bottomComposerMode === 'analyze'
+                        effectiveBottomComposerMode === 'analyze'
                           ? 'bg-[#0B1210] text-[#F6F5F0] focus-ring-on-dark'
                           : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                       )}
@@ -2537,7 +2930,7 @@ export function WorkbenchShell({
                   </div>
 
                   <label htmlFor="report-bottom-composer" className="sr-only">
-                    {bottomComposerMode === 'followup'
+                    {effectiveBottomComposerMode === 'followup'
                       ? '向鏡音追问当前报告'
                       : '输入新配料、菜品或药名核验'}
                   </label>
@@ -2545,23 +2938,30 @@ export function WorkbenchShell({
                     ref={reportComposerInputRef}
                     id="report-bottom-composer"
                     type="text"
+                    maxLength={
+                      effectiveBottomComposerMode === 'followup'
+                        ? MAX_CHAT_QUESTION_LENGTH
+                        : 2500
+                    }
                     aria-invalid={Boolean(composerError)}
                     aria-describedby={
                       composerError ? 'report-composer-error' : undefined
                     }
                     value={
-                      bottomComposerMode === 'followup' ? followUpInput : customInput
+                      effectiveBottomComposerMode === 'followup'
+                        ? followUpInput
+                        : customInput
                     }
                     onChange={(e) => {
                       if (composerError) setComposerError(null);
-                      if (bottomComposerMode === 'followup') {
+                      if (effectiveBottomComposerMode === 'followup') {
                         setFollowUpInput(e.target.value);
                       } else {
                         setCustomInput(e.target.value);
                       }
                     }}
                     placeholder={
-                      bottomComposerMode === 'followup'
+                      effectiveBottomComposerMode === 'followup'
                         ? displayResult.mode === 'meal'
                           ? '追问鏡音：主食减半少多少大卡？'
                           : '追问鏡音：隔两小时能吃吗 / 生成日历'
@@ -2583,16 +2983,20 @@ export function WorkbenchShell({
                   <button
                     type="submit"
                     disabled={
-                      bottomComposerMode === 'followup' ? chatStreaming : isAnalyzing
+                      effectiveBottomComposerMode === 'followup'
+                        ? activeChatStreaming
+                        : activeIsAnalyzing
                     }
                     aria-label={
-                      bottomComposerMode === 'followup' ? '发送追问' : '开始新核验'
+                      effectiveBottomComposerMode === 'followup'
+                        ? '发送追问'
+                        : '开始新核验'
                     }
                     className="relative overflow-hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0B1210] text-[#F6F5F0] hover:bg-[#101C18] disabled:opacity-45 transition-[background-color,transform] duration-150 enabled:active:scale-[0.94]"
                   >
-                    {(
-                      bottomComposerMode === 'followup' ? chatStreaming : isAnalyzing
-                    ) ? (
+                    {(effectiveBottomComposerMode === 'followup'
+                      ? activeChatStreaming
+                      : activeIsAnalyzing) ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <ArrowUp className="h-4 w-4 text-[#FBBF24]" strokeWidth={2.2} />
@@ -2629,8 +3033,8 @@ export function WorkbenchShell({
             setPendingUpload(null);
           }}
           onSkipRedaction={() => finalizeUploadedImage(pendingUpload.dataUrl, false)}
-          onConfirm={(redactedUrl, wasRedacted) =>
-            finalizeUploadedImage(redactedUrl, wasRedacted)
+          onConfirm={(redactedUrl, wasRedacted, compressedBytes) =>
+            finalizeUploadedImage(redactedUrl, wasRedacted, compressedBytes)
           }
         />
       )}

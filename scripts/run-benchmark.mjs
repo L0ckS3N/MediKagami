@@ -190,11 +190,15 @@ async function main() {
 
   console.log(`\n✅ 评测报告已输出至：\n  - ${mdPath}\n  - ${jsonPath}\n`);
 
-  const mismatches = report.caseRows.filter((r) => !r.fullMatchedExpected);
+  const mismatches = report.caseRows.filter(
+    (r) => !r.fullMatchedExpected || !r.fullConflictMatched
+  );
   if (mismatches.length > 0) {
-    console.warn(`⚠️ 发现 ${mismatches.length} 条用例与预期不一致：`);
+    console.warn(`⚠️ 发现 ${mismatches.length} 条用例风险或冲突判定与预期不一致：`);
     for (const m of mismatches) {
-      console.warn(`  - ${m.id} (${m.title}): 预期=${m.expectedRisk}, 实际=${m.fullMcpRisk}`);
+      console.warn(
+        `  - ${m.id} (${m.title}): 预期=${m.expectedRisk}, 实际=${m.fullMcpRisk}, 冲突匹配=${m.fullConflictMatched}`
+      );
     }
     process.exitCode = 1;
   }

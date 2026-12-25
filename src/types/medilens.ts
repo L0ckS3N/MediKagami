@@ -131,7 +131,7 @@ export interface NutritionFacts {
 
 export interface ConflictLink {
   id: string;
-  type: 'drug-drug' | 'food-drug' | 'allergen-profile';
+  type: 'drug-drug' | 'food-drug' | 'allergen-profile' | 'population-contraindication';
   sourceNode: string;
   targetNode: string;
   sharedOrTriggerIngredient: string;

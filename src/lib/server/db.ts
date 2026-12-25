@@ -7,9 +7,36 @@ import { DEFAULT_FAMILY_PROFILES } from '@/data/knowledge-base';
 declare global {
   var __medikagamiSqliteDb: DatabaseSync | undefined;
   var __medikagamiSqlitePath: string | undefined;
+  var __medikagamiDemoSeedSignature: string | undefined;
 }
 
 const DEFAULT_DEMO_USER_ID = 'user-demo-judge';
+
+const LEGACY_SQLITE_PROFILE_RENAMES: Array<{
+  id: string;
+  oldName: string;
+  newName: string;
+  newRoleLabel: string;
+}> = [
+  {
+    id: 'profile-self',
+    oldName: '控糖减脂的我',
+    newName: '青年',
+    newRoleLabel: '青年 · 控糖减脂',
+  },
+  {
+    id: 'profile-grandpa',
+    oldName: '慢病爷爷',
+    newName: '老人',
+    newRoleLabel: '老人 · 慢病在服药',
+  },
+  {
+    id: 'profile-baby',
+    oldName: '花生过敏宝宝',
+    newName: '儿童',
+    newRoleLabel: '儿童 · 过敏防护',
+  },
+];
 
 export function getTodayDateKey(now: Date = new Date()): string {
   // 按 UTC+8（北京时间）自然日统计每日调用额度
@@ -208,9 +235,23 @@ function initializeSchema(db: DatabaseSync, isMemory: boolean): void {
       `);
       db.exec('COMMIT');
     } catch (err) {
-      db.exec('ROLLBACK');
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback failure if transaction already closed
+      }
       throw err;
     }
+  }
+
+  // 一次性幂等迁移旧版默认成员显示名（仅建库/重开连接时执行一次，避免每次 GET /api/profiles 触发写操作）
+  const renameStmt = db.prepare(`
+    UPDATE family_profiles
+    SET name = ?, role_label = ?
+    WHERE id = ? AND name = ?
+  `);
+  for (const item of LEGACY_SQLITE_PROFILE_RENAMES) {
+    renameStmt.run(item.newName, item.newRoleLabel, item.id, item.oldName);
   }
 }
 
@@ -272,8 +313,12 @@ export function seedStarterProfilesForUser(db: DatabaseSync, userId: string): vo
     });
     db.exec('RELEASE SAVEPOINT sp_seed_starter_profiles');
   } catch (err) {
-    db.exec('ROLLBACK TO SAVEPOINT sp_seed_starter_profiles');
-    db.exec('RELEASE SAVEPOINT sp_seed_starter_profiles');
+    try {
+      db.exec('ROLLBACK TO SAVEPOINT sp_seed_starter_profiles');
+      db.exec('RELEASE SAVEPOINT sp_seed_starter_profiles');
+    } catch {
+      // ignore savepoint cleanup failure if outer transaction aborted
+    }
     throw err;
   }
 }
@@ -287,6 +332,20 @@ export function ensureDemoUserSeeded(db: DatabaseSync): string {
     5,
     Number.parseInt(process.env.DEMO_DAILY_AI_LIMIT || '30', 10) || 30
   );
+  const signature = `${globalThis.__medikagamiSqlitePath ?? ''}::${demoLimit}::${crypto
+    .createHash('sha256')
+    .update(demoPassword)
+    .digest('hex')}`;
+
+  // 快速路径：演示账号已按当前环境配置同步过时，直接查主键返回，杜绝每次 /api/auth/demo 阻塞主线程跑 scryptSync
+  if (globalThis.__medikagamiDemoSeedSignature === signature) {
+    const cachedRow = db
+      .prepare('SELECT id FROM users WHERE username = ?')
+      .get('demo') as { id: string } | undefined;
+    if (cachedRow?.id) {
+      return cachedRow.id;
+    }
+  }
 
   const existing = db
     .prepare('SELECT id, password_hash, daily_ai_limit FROM users WHERE username = ?')
@@ -306,6 +365,7 @@ export function ensureDemoUserSeeded(db: DatabaseSync): string {
       ).run(nextHash, demoLimit, Date.now(), existing.id);
     }
     seedStarterProfilesForUser(db, existing.id);
+    globalThis.__medikagamiDemoSeedSignature = signature;
     return existing.id;
   }
 
@@ -328,6 +388,7 @@ export function ensureDemoUserSeeded(db: DatabaseSync): string {
   );
 
   seedStarterProfilesForUser(db, DEFAULT_DEMO_USER_ID);
+  globalThis.__medikagamiDemoSeedSignature = signature;
   return DEFAULT_DEMO_USER_ID;
 }
 
@@ -350,13 +411,21 @@ export function getDb(): DatabaseSync {
 
   const db = new DatabaseSync(targetPath);
   initializeSchema(db, isMemory);
+  globalThis.__medikagamiSqliteDb = db;
+  globalThis.__medikagamiSqlitePath = targetPath;
   if (process.env.ENABLE_DEMO_LOGIN !== 'false') {
     ensureDemoUserSeeded(db);
   }
-
-  globalThis.__medikagamiSqliteDb = db;
-  globalThis.__medikagamiSqlitePath = targetPath;
   return db;
+}
+
+/**
+ * 轻量数据库连接探活（仅执行 SELECT 1，避免 /api/health 每次全表 COUNT(*) 扫描）
+ */
+export function pingDb(): boolean {
+  const db = getDb();
+  const row = db.prepare('SELECT 1 as ok').get() as { ok: number } | undefined;
+  return row?.ok === 1;
 }
 
 export function getDbStats(): {
@@ -397,5 +466,6 @@ export function resetDatabaseForTests(customPath = ':memory:'): DatabaseSync {
   }
   globalThis.__medikagamiSqliteDb = undefined;
   globalThis.__medikagamiSqlitePath = customPath;
+  globalThis.__medikagamiDemoSeedSignature = undefined;
   return getDb();
 }

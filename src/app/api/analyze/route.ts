@@ -4,6 +4,7 @@ import {
   LOCAL_VECTOR_MAX_HINTS,
 } from '@/lib/rag-vector-shared';
 import { runAutonomousAgentAnalysis } from '@/lib/server/agent-orchestrator';
+import { resolveAiConfig } from '@/lib/server/ai-provider';
 import {
   getAuthenticatedUser,
   getUserQuotaInfo,
@@ -16,7 +17,12 @@ import {
   checkSlidingWindowRateLimit,
   getAnalyzeRateLimitPerMinute,
   getClientIp,
+  verifyMutationRequestOrigin,
 } from '@/lib/server/security-gateway';
+import {
+  isValidImageDataUrl,
+  MAX_IMAGE_DATA_URL_LENGTH,
+} from '@/lib/server/vision-extractor';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -77,14 +83,20 @@ const NutritionFactsSchema = z.object({
 });
 
 const ExtractedDataSchema = z.object({
-  itemTitle: z.string().min(1).max(120),
+  itemTitle: z.string().trim().min(1).max(120),
   itemSubtitle: z.string().max(160).optional(),
-  extractedItems: z.array(z.string().max(80)).max(48),
+  extractedItems: z
+    .array(z.string().max(80))
+    .max(48)
+    .transform((items) => items.map((s) => s.trim()).filter((s) => s.length > 0)),
   drugItems: z
     .array(
       z.object({
-        brandName: z.string().min(1).max(80),
-        activeIngredients: z.array(z.string().max(64)).max(12),
+        brandName: z.string().trim().min(1).max(80),
+        activeIngredients: z
+          .array(z.string().max(64))
+          .max(12)
+          .transform((arr) => arr.map((s) => s.trim()).filter((s) => s.length > 0)),
         singleDoseMg: z.number().finite().nonnegative().max(100000).optional(),
         dailyFreq: z.number().finite().nonnegative().max(100).optional(),
       })
@@ -98,9 +110,16 @@ const ExtractedDataSchema = z.object({
 const AnalyzeRequestSchema = z.object({
   inputType: z.enum(['sample', 'text', 'image', 'extracted']),
   mode: z.enum(['food', 'meal', 'drug']).default('food'),
+  recordId: z.string().min(1).max(80).optional(),
   sampleId: z.string().max(80).optional(),
   rawText: z.string().max(2500).optional(),
-  imageDataUrl: z.string().max(1_600_000).optional(),
+  imageDataUrl: z
+    .string()
+    .max(MAX_IMAGE_DATA_URL_LENGTH)
+    .refine(isValidImageDataUrl, {
+      message: '仅支持 JPEG、PNG 或 WebP 格式的 Base64 Data URL 图片',
+    })
+    .optional(),
   extractedData: ExtractedDataSchema.optional(),
   clientVectorHints: z
     .array(
@@ -112,20 +131,29 @@ const AnalyzeRequestSchema = z.object({
     .max(LOCAL_VECTOR_MAX_HINTS)
     .optional(),
   profile: z.object({
-    id: z.string().min(1).max(80),
-    name: z.string().min(1).max(60),
+    id: z.string().trim().min(1).max(80),
+    name: z.string().trim().min(1).max(60),
     roleLabel: z.string().max(60),
     age: z.number().finite().min(0).max(130),
     avatarEmoji: z.string().max(16),
     accentColor: z.string().max(32),
-    conditions: z.array(z.string().max(64)).max(16),
-    allergens: z.array(z.string().max(64)).max(16),
+    conditions: z
+      .array(z.string().max(64))
+      .max(16)
+      .transform((arr) => arr.map((s) => s.trim()).filter((s) => s.length > 0)),
+    allergens: z
+      .array(z.string().max(64))
+      .max(16)
+      .transform((arr) => arr.map((s) => s.trim()).filter((s) => s.length > 0)),
     medications: z
       .array(
         z.object({
           id: z.string().max(80),
-          brandName: z.string().max(80),
-          activeIngredients: z.array(z.string().max(64)).max(12),
+          brandName: z.string().trim().min(1).max(80),
+          activeIngredients: z
+            .array(z.string().max(64))
+            .max(12)
+            .transform((arr) => arr.map((s) => s.trim()).filter((s) => s.length > 0)),
           dosageNote: z.string().max(120),
           scheduleHint: z.string().max(120),
         })
@@ -148,6 +176,14 @@ function encodeSse(event: string, data: unknown): Uint8Array {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const originCheck = verifyMutationRequestOrigin(request, { requireJson: true });
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.error },
+      { status: originCheck.status }
+    );
+  }
+
   const ip = getClientIp(request);
 
   let body: unknown;
@@ -211,12 +247,13 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  // 登录用户的单日配额与全局硬熔断原子预占（SQLite BEGIN IMMEDIATE 防止并发 TOCTOU 超发）
+  // 登录用户的单日配额与全局硬熔断原子预占（仅在服务端已配置 AI Key 时预占，避免演示保护模式无意义的 SQLite 预占再释放）
+  const aiConfig = resolveAiConfig();
   let allowLiveAi = false;
   let quotaNotice: string | undefined;
   let reservationId: number | null = null;
 
-  if (user) {
+  if (user && aiConfig.configured) {
     const reservation = reserveAiQuotaSlot({
       userId: user.id,
       ipAddress: ip,
@@ -243,13 +280,15 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   let visionAiCalled = false;
+  let llmDispatched = false;
   let streamedAiDelta = false;
   let slotSettled = false;
 
   const settleQuotaSlot = (usedLiveAi: boolean) => {
     if (slotSettled || !user) return;
     slotSettled = true;
-    const consumed = usedLiveAi || visionAiCalled || streamedAiDelta;
+    const consumed =
+      usedLiveAi || visionAiCalled || llmDispatched || streamedAiDelta;
     if (reservationId !== null) {
       if (!consumed) {
         releaseAiQuotaSlot(reservationId, 'demo-protection');
@@ -292,6 +331,9 @@ export async function POST(request: Request): Promise<Response> {
           onVisionAiCalled: () => {
             visionAiCalled = true;
           },
+          onLlmDispatched: () => {
+            llmDispatched = true;
+          },
         })) {
           if (streamAbort.signal.aborted) break;
 
@@ -302,16 +344,23 @@ export async function POST(request: Request): Promise<Response> {
             // 结算预占配额：若未实际消耗云端视觉/语言模型则自动降级释放槽位
             settleQuotaSlot(evt.usedLiveAi);
 
-            // 云端数据库保存检测摘要（隐私分级：绝不保存原始实拍图片；内置预设浏览不写入用户个人云端记录）
-            if (
-              user &&
-              payload.inputType !== 'sample' &&
-              !evt.result.emergencyIntercept?.triggered
-            ) {
+            // 云端数据库保存检测摘要（隐私分级：绝不保存原始实拍图片；内置预设浏览与切人群复算 extracted 不重复写入云端孤儿记录）
+            const canonicalRecordId = payload.recordId || evt.result.id;
+            const shouldPersistCloudHistory =
+              Boolean(user) &&
+              (payload.inputType === 'text' || payload.inputType === 'image') &&
+              !evt.result.emergencyIntercept?.triggered;
+
+            if (user && shouldPersistCloudHistory) {
+              const cloudItemTitle =
+                payload.inputType === 'image' &&
+                !evt.result.itemTitle.startsWith('实拍检测：')
+                  ? `实拍检测：${evt.result.itemTitle}`
+                  : evt.result.itemTitle;
               saveUserScanHistory(user.id, {
-                id: evt.result.id,
+                id: canonicalRecordId,
                 mode: evt.result.mode,
-                itemTitle: evt.result.itemTitle,
+                itemTitle: cloudItemTitle,
                 profileName: evt.result.profileSnapshotName,
                 overallRisk: evt.result.overallRisk,
                 sampleId: payload.sampleId,
@@ -324,6 +373,7 @@ export async function POST(request: Request): Promise<Response> {
             safeEnqueue(
               encodeSse('final', {
                 result: evt.result,
+                recordId: canonicalRecordId,
                 runtimeMode: evt.runtimeMode,
                 runtimeNotice: evt.runtimeNotice,
                 quota: updatedQuota,
@@ -333,12 +383,11 @@ export async function POST(request: Request): Promise<Response> {
             safeEnqueue(encodeSse(evt.type, evt));
           }
         }
-      } catch (err) {
+      } catch {
         if (!streamAbort.signal.aborted) {
           safeEnqueue(
             encodeSse('error', {
-              error:
-                err instanceof Error ? err.message : '分析过程中发生意外，请稍后重试',
+              error: '分析过程中发生意外，请稍后重试',
             })
           );
         }

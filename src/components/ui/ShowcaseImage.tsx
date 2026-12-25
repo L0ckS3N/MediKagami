@@ -34,7 +34,14 @@ export function ShowcaseImage({
     });
 
   if (!activeSrc) {
-    return null;
+    return (
+      <div
+        role={alt ? 'img' : undefined}
+        aria-label={alt || undefined}
+        aria-hidden={!alt || undefined}
+        className={cn('bg-[#EAE6DC]', className)}
+      />
+    );
   }
 
   return (

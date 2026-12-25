@@ -10,10 +10,10 @@
 2. `grapefruit-soda.webp` — 鲜榨红西柚气泡饮
 3. `yolk-pie.webp` — 法式夹心蛋黄派（含脱氢乙酸钠/食用酒精/花生提示）
 4. `boba-tea.webp` — 网红黑糖波波乳茶
-5. `cold-meds.webp` — 999 感冒灵颗粒 + 泰诺（酚麻美敏片）药盒同框
-6. `cefixime-huoxiang.webp` — 头孢克肟分散片 + 传统藿香正气水药盒同框
+5. `cold-meds.webp` — 999 感冒灵胶囊 + 泰诺林（对乙酰氨基酚缓释片）药盒同框
+6. `cefixime-huoxiang.webp` — 头孢克肟胶囊 + 传统藿香正气水药盒同框
 7. `clean-oatmilk.webp` — 零添加有机纯燕麦奶
 8. `meal-braised-pork.webp` — 红烧肉盖饭配例汤
-9. `meal-fitness-bowl.webp` — 轻食煎鸡胸藜麦波奇碗
+9. `meal-fitness-bowl.webp` — 轻食煎鸡胸虾仁能量碗（含去壳大虾仁与半颗溏心蛋）
 
 > 注：对象存储仅用于以上公开展示图；用户实拍照片全程在浏览器端脱敏并留存本机 IndexedDB，永不上传至云端对象存储。

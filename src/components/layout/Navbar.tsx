@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { motion, useScroll, useSpring } from 'framer-motion';
 import {
-  ArrowLeft,
   ArrowUpRight,
   LogIn,
   LogOut,
@@ -16,10 +15,6 @@ import { KagamiSeal, MediKagamiMark } from '@/components/brand/MediKagamiMark';
 import { cn } from '@/lib/utils';
 import { useMediLensStore } from '@/store/useMediLensStore';
 
-interface NavbarProps {
-  variant?: 'landing' | 'workbench';
-}
-
 const LANDING_NAV_ITEMS = [
   { id: 'scenarios', code: '01', label: '人群分镜' },
   { id: 'collision', code: '02', label: '多药碰撞' },
@@ -28,7 +23,7 @@ const LANDING_NAV_ITEMS = [
 
 type LandingSectionId = (typeof LANDING_NAV_ITEMS)[number]['id'];
 
-export function Navbar({ variant = 'landing' }: NavbarProps) {
+export function Navbar() {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
     stiffness: 220,
@@ -36,13 +31,11 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
     restDelta: 0.001,
   });
 
-  const {
-    hydrate,
-    user,
-    quota,
-    openAuthModal,
-    logout,
-  } = useMediLensStore();
+  const hydrate = useMediLensStore((s) => s.hydrate);
+  const user = useMediLensStore((s) => s.user);
+  const quota = useMediLensStore((s) => s.quota);
+  const openAuthModal = useMediLensStore((s) => s.openAuthModal);
+  const logout = useMediLensStore((s) => s.logout);
 
   const [scrolled, setScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState<LandingSectionId | null>(null);
@@ -82,11 +75,6 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
       rafId = 0;
       setScrolled(window.scrollY > 12);
 
-      if (variant !== 'landing') {
-        setActiveSection(null);
-        return;
-      }
-
       const activationY = Math.max(120, Math.min(window.innerHeight * 0.34, 280));
       const nearBottom =
         window.scrollY > 120 &&
@@ -123,14 +111,14 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
       window.removeEventListener('scroll', onScrollOrResize);
       window.removeEventListener('resize', onScrollOrResize);
     };
-  }, [variant]);
+  }, []);
 
   return (
     <>
       <header
         className={cn(
           'fixed top-0 inset-x-0 z-50 border-b border-[var(--border-hairline)] transition-colors duration-200',
-          scrolled || variant === 'workbench' || mobileNavOpen
+          scrolled || mobileNavOpen
             ? 'bg-ivory/95 backdrop-blur-md'
             : 'bg-alabaster/92 backdrop-blur-sm',
           scrolled && 'shadow-[0_1px_0_rgba(15,25,22,0.06)]'
@@ -149,65 +137,54 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
               </span>
               <span
                 aria-hidden="true"
-                className={cn(
-                  'hidden h-3.5 w-px bg-[var(--border-strong)] shrink-0',
-                  variant === 'landing' ? 'lg:block' : 'md:block'
-                )}
+                className="hidden lg:block h-3.5 w-px bg-[var(--border-strong)] shrink-0"
               />
-              <MediKagamiMark
-                size="sm"
-                className={cn(
-                  'hidden',
-                  variant === 'landing' ? 'lg:inline-flex' : 'md:inline-flex'
-                )}
-              />
+              <MediKagamiMark size="sm" className="hidden lg:inline-flex" />
             </div>
           </Link>
 
-          {/* Center Editorial Index (Landing Only) */}
-          {variant === 'landing' && (
-            <nav
-              aria-label="页面导航"
-              className="hidden md:flex items-center gap-4 lg:gap-7 text-[13px] lg:text-[14px] text-[var(--ink-secondary)]"
-            >
-              {LANDING_NAV_ITEMS.map((item) => {
-                const isActive = activeSection === item.id;
-                return (
-                  <a
-                    key={item.id}
-                    href={`#${item.id}`}
-                    aria-current={isActive ? 'location' : undefined}
+          {/* Center Editorial Index */}
+          <nav
+            aria-label="页面导航"
+            className="hidden md:flex items-center gap-4 lg:gap-7 text-[13px] lg:text-[14px] text-[var(--ink-secondary)]"
+          >
+            {LANDING_NAV_ITEMS.map((item) => {
+              const isActive = activeSection === item.id;
+              return (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  aria-current={isActive ? 'location' : undefined}
+                  className={cn(
+                    'relative inline-flex items-baseline gap-1.5 py-1.5 transition-colors duration-150 whitespace-nowrap',
+                    isActive
+                      ? 'text-[var(--ink-primary)] font-medium'
+                      : 'hover:text-[var(--ink-primary)]'
+                  )}
+                >
+                  <span
                     className={cn(
-                      'relative inline-flex items-baseline gap-1.5 py-1.5 transition-colors duration-150 whitespace-nowrap',
+                      'font-mono text-[11px] tabular-num transition-colors duration-150',
                       isActive
-                        ? 'text-[var(--ink-primary)] font-medium'
-                        : 'hover:text-[var(--ink-primary)]'
+                        ? 'text-emeraldLab-700 font-semibold'
+                        : 'text-emeraldLab-600'
                     )}
                   >
-                    <span
-                      className={cn(
-                        'font-mono text-[11px] tabular-num transition-colors duration-150',
-                        isActive
-                          ? 'text-emeraldLab-700 font-semibold'
-                          : 'text-emeraldLab-600'
-                      )}
-                    >
-                      {item.code}
-                    </span>
-                    <span>{item.label}</span>
-                    {isActive && (
-                      <motion.span
-                        aria-hidden="true"
-                        layoutId="landing-nav-active-indicator"
-                        transition={{ type: 'spring', duration: 0.4, bounce: 0 }}
-                        className="pointer-events-none absolute inset-x-0 -bottom-0.5 h-[2px] rounded-full bg-emeraldLab-600"
-                      />
-                    )}
-                  </a>
-                );
-              })}
-            </nav>
-          )}
+                    {item.code}
+                  </span>
+                  <span>{item.label}</span>
+                  {isActive && (
+                    <motion.span
+                      aria-hidden="true"
+                      layoutId="landing-nav-active-indicator"
+                      transition={{ type: 'spring', duration: 0.4, bounce: 0 }}
+                      className="pointer-events-none absolute inset-x-0 -bottom-0.5 h-[2px] rounded-full bg-emeraldLab-600"
+                    />
+                  )}
+                </a>
+              );
+            })}
+          </nav>
 
           {/* Right Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -245,50 +222,37 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
               </button>
             )}
 
-            {variant === 'landing' ? (
-              <>
-                <Link
-                  href="/workbench"
-                  className="relative overflow-hidden inline-flex items-center gap-1 sm:gap-1.5 h-8 sm:h-9 px-2.5 sm:px-4 rounded-[4px] bg-[#0B1210] text-[#F6F5F0] text-[12px] sm:text-[13px] font-medium hover:bg-[#101C18] transition-[background-color,transform] duration-150 whitespace-nowrap active:scale-[0.96]"
-                >
-                  <span className="sm:hidden">工作台</span>
-                  <span className="hidden sm:inline">进入工作台</span>
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#FB923C]" strokeWidth={1.75} />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar-dark"
-                  />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setMobileNavOpen((prev) => !prev)}
-                  aria-expanded={mobileNavOpen}
-                  aria-controls="landing-mobile-nav"
-                  aria-label={mobileNavOpen ? '关闭页面导航' : '展开页面导航'}
-                  className="inline-flex md:hidden items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700 transition-[border-color,color,transform] duration-150 enabled:active:scale-[0.96]"
-                >
-                  {mobileNavOpen ? (
-                    <X className="h-4 w-4" strokeWidth={1.75} />
-                  ) : (
-                    <Menu className="h-4 w-4" strokeWidth={1.75} />
-                  )}
-                </button>
-              </>
-            ) : (
-              <Link
-                href="/"
-                className="inline-flex items-center gap-1 sm:gap-1.5 h-8 sm:h-9 px-2 sm:px-3 rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[12px] sm:text-[13px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-[border-color,transform] duration-150 whitespace-nowrap active:scale-[0.96]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                <span className="sm:hidden">首页</span>
-                <span className="hidden sm:inline">返回首页</span>
-              </Link>
-            )}
+            <Link
+              href="/workbench"
+              className="relative overflow-hidden inline-flex items-center gap-1 sm:gap-1.5 h-8 sm:h-9 px-2.5 sm:px-4 rounded-[4px] bg-[#0B1210] text-[#F6F5F0] text-[12px] sm:text-[13px] font-medium hover:bg-[#101C18] transition-[background-color,transform] duration-150 whitespace-nowrap active:scale-[0.96]"
+            >
+              <span className="sm:hidden">工作台</span>
+              <span className="hidden sm:inline">进入工作台</span>
+              <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#FB923C]" strokeWidth={1.75} />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-prism-bar-dark"
+              />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-expanded={mobileNavOpen}
+              aria-controls="landing-mobile-nav"
+              aria-label={mobileNavOpen ? '关闭页面导航' : '展开页面导航'}
+              className="inline-flex md:hidden items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-emeraldLab-600 hover:text-emeraldLab-700 transition-[border-color,color,transform] duration-150 enabled:active:scale-[0.96]"
+            >
+              {mobileNavOpen ? (
+                <X className="h-4 w-4" strokeWidth={1.75} />
+              ) : (
+                <Menu className="h-4 w-4" strokeWidth={1.75} />
+              )}
+            </button>
           </div>
         </div>
 
         {/* 窄屏下拉页面导航（<md，含移动端与 ~700px 窄窗） */}
-        {variant === 'landing' && mobileNavOpen && (
+        {mobileNavOpen && (
           <nav
             id="landing-mobile-nav"
             aria-label="移动端页面导航"
@@ -336,19 +300,12 @@ export function Navbar({ variant = 'landing' }: NavbarProps) {
           </nav>
         )}
 
-        {/* 底部 2px 绿→琥珀→橙光学棱镜标尺细线（首页随滚动推进，工作台常驻细折光线） */}
-        {variant === 'landing' ? (
-          <motion.div
-            aria-hidden="true"
-            className="h-[2.5px] bg-prism-bar origin-left"
-            style={{ scaleX }}
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="h-[2px] w-full bg-prism-bar opacity-85"
-          />
-        )}
+        {/* 底部 2.5px 绿→琥珀→橙光学棱镜标尺细线（随滚动推进） */}
+        <motion.div
+          aria-hidden="true"
+          className="h-[2.5px] bg-prism-bar origin-left"
+          style={{ scaleX }}
+        />
       </header>
 
       {/* 登录 / 注册弹窗 */}

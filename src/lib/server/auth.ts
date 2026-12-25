@@ -9,9 +9,19 @@ import {
   seedStarterProfilesForUser,
   verifyPasswordScrypt,
 } from './db';
+import { isTrustProxyEnabled } from './security-gateway';
 
 export const SESSION_COOKIE_NAME = 'medikagami_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 天有效会话
+const EPHEMERAL_DEMO_RETENTION_MS = 1000 * 60 * 60 * 48; // 独立演示访客账号 48 小时无活跃会话自动回收
+
+let cachedDummyScryptHash: string | null = null;
+function getDummyScryptHash(): string {
+  if (!cachedDummyScryptHash) {
+    cachedDummyScryptHash = hashPasswordScrypt('medikagami-dummy-timing-guard');
+  }
+  return cachedDummyScryptHash;
+}
 
 interface DbUserRow {
   id: string;
@@ -78,9 +88,11 @@ export function extractSessionTokenFromRequest(request: Request): string | null 
 export function shouldUseSecureCookie(request: Request): boolean {
   if (process.env.COOKIE_SECURE === 'true') return true;
   if (process.env.COOKIE_SECURE === 'false') return false;
-  const forwardedProto = request.headers.get('x-forwarded-proto');
-  if (forwardedProto) {
-    return forwardedProto.split(',')[0].trim() === 'https';
+  if (isTrustProxyEnabled()) {
+    const forwardedProto = request.headers.get('x-forwarded-proto');
+    if (forwardedProto) {
+      return forwardedProto.split(',')[0].trim().toLowerCase() === 'https';
+    }
   }
   return request.url.startsWith('https://');
 }
@@ -274,7 +286,14 @@ export function authenticateUserCredentials(input: {
     `)
     .get(account, account.toLowerCase()) as DbUserRow | undefined;
 
-  if (!row || !verifyPasswordScrypt(password, row.password_hash)) {
+  // 无论账号是否存在均执行等耗时 scrypt 校验，消除用户名存在性计时侧信道
+  const hashToVerify =
+    row && row.password_hash.startsWith('scrypt:')
+      ? row.password_hash
+      : getDummyScryptHash();
+  const passwordOk = verifyPasswordScrypt(password, hashToVerify);
+
+  if (!row || !row.password_hash.startsWith('scrypt:') || !passwordOk) {
     return { ok: false, error: '账号或密码错误，请核对后重试', status: 401 };
   }
 
@@ -297,6 +316,65 @@ export function loginOrGetDemoUser():
     .get(demoId) as unknown as DbUserRow;
 
   return { ok: true, user: mapUserRow(row) };
+}
+
+/**
+ * 为一键演示访客创建独立隔离的沙箱体验账号（零 scrypt 阻塞、互不干扰家庭档案与药箱，并自动回收过期无会话访客号）
+ */
+export function loginOrCreateIsolatedDemoUser():
+  | { ok: true; user: AuthUser }
+  | { ok: false; error: string; status: number } {
+  if (!isDemoLoginEnabled()) {
+    return { ok: false, error: '当前环境已关闭一键演示登录，请注册或使用自有账号登录', status: 403 };
+  }
+
+  const db = getDb();
+  const now = Date.now();
+  const demoLimit = Math.max(
+    5,
+    Number.parseInt(process.env.DEMO_DAILY_AI_LIMIT || '30', 10) || 30
+  );
+  const suffix = crypto.randomBytes(6).toString('hex');
+  const userId = `user-demo-${suffix}`;
+  const username = `demo_${suffix}`;
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // 清理过期会话与 48 小时前已无活跃会话的临时演示账号（外键 CASCADE 自动清理其档案/药箱/历史）
+    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
+    db.prepare(`
+      DELETE FROM users
+      WHERE role = 'demo'
+        AND id != 'user-demo-judge'
+        AND id LIKE 'user-demo-%'
+        AND created_at < ?
+        AND id NOT IN (SELECT DISTINCT user_id FROM sessions WHERE expires_at > ?)
+    `).run(now - EPHEMERAL_DEMO_RETENTION_MS, now);
+
+    db.prepare(`
+      INSERT INTO users (
+        id, username, email, display_name, password_hash, role, daily_ai_limit, created_at, updated_at
+      ) VALUES (?, ?, NULL, ?, 'disabled:ephemeral-demo', 'demo', ?, ?, ?)
+    `).run(userId, username, '评委体验账号', demoLimit, now, now);
+
+    seedStarterProfilesForUser(db, userId);
+
+    const created = db
+      .prepare(
+        'SELECT id, username, email, display_name, password_hash, role, daily_ai_limit, created_at FROM users WHERE id = ?'
+      )
+      .get(userId) as unknown as DbUserRow;
+
+    db.exec('COMMIT');
+    return { ok: true, user: mapUserRow(created) };
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore rollback error
+    }
+    throw err;
+  }
 }
 
 export function getUserQuotaInfo(user: AuthUser): UserQuotaInfo {

@@ -19,62 +19,163 @@ import {
 import { wrapUntrustedUserData } from './persona-guard';
 import { sanitizeUserPromptInput } from './security-gateway';
 
+export const MAX_IMAGE_DATA_URL_LENGTH = 1_600_000;
+export const MAX_DECODED_IMAGE_BYTES = 1_200_000;
+
+const IMAGE_DATA_URL_PREFIX_RE =
+  /^data:image\/(jpeg|jpg|png|webp);base64,/i;
+const STRICT_BASE64_BODY_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export type ParsedImageDataUrl =
+  | {
+      ok: true;
+      mediaType: 'image/jpeg' | 'image/png' | 'image/webp';
+      bytes: Uint8Array;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+/**
+ * 严格校验并解码图片 Data URL（仅放行 JPEG/PNG/WebP Base64，彻底阻断 http/https/file URL 触发 SDK 服务端下载 SSRF/OOM）
+ */
+export function parseImageDataUrl(raw: string): ParsedImageDataUrl {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return { ok: false, error: '未接收到有效图片数据，请重新选择图片。' };
+  }
+  if (raw.length > MAX_IMAGE_DATA_URL_LENGTH) {
+    return { ok: false, error: '图片体积超出安全上限，请压缩后重新上传。' };
+  }
+
+  const prefixMatch = IMAGE_DATA_URL_PREFIX_RE.exec(raw);
+  if (!prefixMatch) {
+    return {
+      ok: false,
+      error: '仅支持 JPEG、PNG 或 WebP 格式的本地 Base64 图片上传。',
+    };
+  }
+
+  const payload = raw.slice(prefixMatch[0].length);
+  if (
+    payload.length === 0 ||
+    payload.length % 4 === 1 ||
+    (payload.includes('=') && payload.length % 4 !== 0) ||
+    !STRICT_BASE64_BODY_RE.test(payload)
+  ) {
+    return {
+      ok: false,
+      error: '图片 Base64 编码格式无效，请重新选择或拍摄图片。',
+    };
+  }
+
+  const buf = Buffer.from(payload, 'base64');
+  if (buf.byteLength === 0 || buf.byteLength > MAX_DECODED_IMAGE_BYTES) {
+    return {
+      ok: false,
+      error: '解码后图片数据为空或超出体积限制，请重新上传。',
+    };
+  }
+
+  const subtype = prefixMatch[1].toLowerCase();
+  const mediaType: 'image/jpeg' | 'image/png' | 'image/webp' =
+    subtype === 'jpg' || subtype === 'jpeg'
+      ? 'image/jpeg'
+      : subtype === 'png'
+      ? 'image/png'
+      : 'image/webp';
+
+  return {
+    ok: true,
+    mediaType,
+    bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+  };
+}
+
+export function isValidImageDataUrl(raw: string): boolean {
+  return parseImageDataUrl(raw).ok;
+}
+
 export const VisionMealItemSchema = z.object({
-  name: z.string().min(1),
-  portionLabel: z.string().default('约 1 份'),
-  estimatedGrams: z.number().nonnegative().default(100),
-  cookingMethod: z.string().optional(),
-  caloriesKcal: z.number().nonnegative().default(0),
-  proteinG: z.number().nonnegative().default(0),
-  fatG: z.number().nonnegative().default(0),
-  carbG: z.number().nonnegative().default(0),
-  sugarG: z.number().nonnegative().default(0),
-  sodiumMg: z.number().nonnegative().default(0),
-  fiberG: z.number().nonnegative().optional(),
+  name: z.string().trim().min(1).max(80),
+  portionLabel: z.string().max(80).default('约 1 份'),
+  estimatedGrams: z.number().finite().nonnegative().max(10000).default(100),
+  cookingMethod: z.string().max(48).optional(),
+  caloriesKcal: z.number().finite().nonnegative().max(20000).default(0),
+  proteinG: z.number().finite().nonnegative().max(2000).default(0),
+  fatG: z.number().finite().nonnegative().max(2000).default(0),
+  carbG: z.number().finite().nonnegative().max(2000).default(0),
+  sugarG: z.number().finite().nonnegative().max(2000).default(0),
+  sodiumMg: z.number().finite().nonnegative().max(100000).default(0),
+  fiberG: z.number().finite().nonnegative().max(500).optional(),
   giLevel: z.enum(['low', 'medium', 'high']).optional(),
-  riskNote: z.string().optional(),
+  riskNote: z.string().max(200).optional(),
 });
 
 export const VisionExtractionSchema = z.object({
   isFoodOrDrug: z.boolean(),
   imageQuality: z.enum(['clear', 'blurry', 'glare', 'irrelevant', 'unreadable']),
-  confidence: z.number().min(0).max(1).default(0.8),
-  rejectionReason: z.string().optional(),
-  retakeTips: z.array(z.string()).optional(),
+  confidence: z.number().finite().min(0).max(1).default(0.8),
+  rejectionReason: z.string().max(300).optional(),
+  retakeTips: z.array(z.string().max(160)).max(6).optional(),
   detectedMode: z.enum(['food', 'meal', 'drug']).default('food'),
-  itemTitle: z.string().default('未命名检测样本'),
-  itemSubtitle: z.string().optional(),
-  extractedItems: z.array(z.string()).default([]),
+  itemTitle: z
+    .string()
+    .default('未命名检测样本')
+    .transform((v) => v.trim().slice(0, 120) || '未命名检测样本'),
+  itemSubtitle: z.string().max(160).optional(),
+  extractedItems: z
+    .array(z.string())
+    .default([])
+    .transform((items) =>
+      items
+        .map((s) => s.trim().slice(0, 80))
+        .filter((s) => s.length > 0)
+        .slice(0, 48)
+    ),
   drugItems: z
     .array(
       z.object({
         brandName: z.string(),
         activeIngredients: z.array(z.string()).default([]),
-        singleDoseMg: z.number().optional(),
-        dailyFreq: z.number().optional(),
+        singleDoseMg: z.number().finite().nonnegative().max(100000).optional(),
+        dailyFreq: z.number().finite().nonnegative().max(100).optional(),
       })
     )
-    .optional(),
+    .optional()
+    .transform((drugs) =>
+      drugs
+        ?.map((d) => ({
+          ...d,
+          brandName: d.brandName.trim().slice(0, 80),
+          activeIngredients: d.activeIngredients
+            .map((a) => a.trim().slice(0, 64))
+            .filter((a) => a.length > 0)
+            .slice(0, 12),
+        }))
+        .filter((d) => d.brandName.length > 0)
+        .slice(0, 24)
+    ),
   nutrition: z
     .object({
-      servingLabel: z.string().default('每 100g/100mL'),
-      energyKj: z.number().nonnegative().default(0),
-      proteinG: z.number().nonnegative().default(0),
-      fatG: z.number().nonnegative().default(0),
-      carbG: z.number().nonnegative().default(0),
-      sugarG: z.number().nonnegative().default(0),
-      sodiumMg: z.number().nonnegative().default(0),
+      servingLabel: z.string().max(60).default('每 100g/100mL'),
+      energyKj: z.number().finite().nonnegative().max(130000).default(0),
+      proteinG: z.number().finite().nonnegative().max(3000).default(0),
+      fatG: z.number().finite().nonnegative().max(3000).default(0),
+      carbG: z.number().finite().nonnegative().max(3000).default(0),
+      sugarG: z.number().finite().nonnegative().max(3000).default(0),
+      sodiumMg: z.number().finite().nonnegative().max(150000).default(0),
     })
     .nullable()
     .optional(),
   mealEstimate: z
     .object({
-      mealTitle: z.string().optional(),
+      mealTitle: z.string().max(120).optional(),
       mealSlotSuggested: z.enum(['breakfast', 'lunch', 'dinner', 'snack']).optional(),
-      items: z.array(VisionMealItemSchema).default([]),
-      healthHighlights: z.array(z.string()).default([]),
-      dietaryWarnings: z.array(z.string()).default([]),
-      estimationNote: z.string().optional(),
+      items: z.array(VisionMealItemSchema).max(24).default([]),
+      healthHighlights: z.array(z.string().max(160)).max(12).default([]),
+      dietaryWarnings: z.array(z.string().max(160)).max(12).default([]),
+      estimationNote: z.string().max(300).optional(),
     })
     .nullable()
     .optional(),
@@ -348,10 +449,25 @@ export async function extractPackagingFromImage(params: {
   abortSignal?: AbortSignal;
 }): Promise<VisionExtractionOutcome> {
   const t0 = Date.now();
+  const decodedImage = parseImageDataUrl(params.imageDataUrl);
+  if (!decodedImage.ok) {
+    return {
+      status: 'rejected',
+      rejection: {
+        rejected: true,
+        imageQuality: 'unreadable',
+        reason: decodedImage.error,
+        retakeTips: buildDefaultRetakeTips('unreadable', params.preferredMode),
+      },
+      durationMs: Date.now() - t0,
+    };
+  }
+
   const { visionModel } = createAiProviderFromConfig(params.aiConfig);
   const prompt = buildVisionPrompt(params.preferredMode, params.userHint);
 
-  let lastError = '视觉提取失败';
+  let lastError = '视觉提取暂不可用，请稍后重试';
+  let lastParseError = '格式解析失败';
   let retried = false;
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -380,11 +496,12 @@ export async function extractPackagingFromImage(params: {
                 text:
                   attempt === 0
                     ? prompt
-                    : `${prompt}\n\n上次输出未通过 JSON 校验（${lastError}），请严格仅返回合法 JSON 对象。`,
+                    : `${prompt}\n\n上次输出未通过 JSON 校验（${lastParseError}），请严格仅返回合法 JSON 对象。`,
               },
               {
-                type: 'image',
-                image: params.imageDataUrl,
+                type: 'file',
+                data: decodedImage.bytes,
+                mediaType: decodedImage.mediaType,
               },
             ],
           },
@@ -393,7 +510,8 @@ export async function extractPackagingFromImage(params: {
 
       const parsed = parseStructuredJson(text, VisionExtractionSchema);
       if (!parsed.ok) {
-        lastError = parsed.error;
+        lastParseError = parsed.error.slice(0, 120);
+        lastError = '视觉识别结果未能通过结构化校验，请换用更清晰的图片重试';
         continue;
       }
 
@@ -421,7 +539,12 @@ export async function extractPackagingFromImage(params: {
           durationMs: Date.now() - t0,
         };
       }
-      lastError = err instanceof Error ? err.message : '视觉模型调用异常';
+      const isTimeout =
+        err instanceof Error &&
+        (err.name === 'TimeoutError' || /timeout|timed out|abort/i.test(err.message));
+      lastError = isTimeout
+        ? '视觉模型响应超时，请稍后重试'
+        : '视觉模型服务暂时波动或不可用，请稍后重试';
     }
   }
 

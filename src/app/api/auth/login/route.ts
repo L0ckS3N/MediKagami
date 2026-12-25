@@ -4,6 +4,8 @@ import {
   attachSessionCookie,
   authenticateUserCredentials,
   createSessionForUser,
+  deleteSessionByToken,
+  extractSessionTokenFromRequest,
   getUserQuotaInfo,
 } from '@/lib/server/auth';
 import { listUserProfiles, listUserScanHistory } from '@/lib/server/profile-repo';
@@ -11,6 +13,7 @@ import {
   checkSlidingWindowRateLimit,
   getClientIp,
   getLoginRateLimitPerMinute,
+  verifyMutationRequestOrigin,
 } from '@/lib/server/security-gateway';
 
 export const runtime = 'nodejs';
@@ -22,6 +25,14 @@ const LoginSchema = z.object({
 });
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const originCheck = verifyMutationRequestOrigin(request, { requireJson: true });
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.error },
+      { status: originCheck.status }
+    );
+  }
+
   const ip = getClientIp(request);
   const rate = checkSlidingWindowRateLimit(
     `auth:login:${ip}`,
@@ -65,6 +76,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!outcome.ok) {
     return NextResponse.json({ error: outcome.error }, { status: outcome.status });
   }
+
+  // 销毁可能存在的旧会话，防止会话固定与旧令牌残存
+  deleteSessionByToken(extractSessionTokenFromRequest(request));
 
   const session = createSessionForUser(
     outcome.user.id,

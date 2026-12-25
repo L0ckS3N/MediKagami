@@ -1,7 +1,16 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedUser } from '@/lib/server/auth';
-import { listUserProfiles, upsertUserProfile } from '@/lib/server/profile-repo';
+import {
+  listUserProfiles,
+  MAX_USER_PROFILES,
+  ProfileLimitExceededError,
+  upsertUserProfile,
+} from '@/lib/server/profile-repo';
+import {
+  checkSlidingWindowRateLimit,
+  verifyMutationRequestOrigin,
+} from '@/lib/server/security-gateway';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,9 +51,25 @@ export async function GET(request: Request): Promise<NextResponse> {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const originCheck = verifyMutationRequestOrigin(request, { requireJson: true });
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.error },
+      { status: originCheck.status }
+    );
+  }
+
   const user = getAuthenticatedUser(request);
   if (!user) {
     return NextResponse.json({ error: '请先登录后保存人群档案' }, { status: 401 });
+  }
+
+  const rate = checkSlidingWindowRateLimit(`profiles:write:${user.id}`, 30, 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { code: 'RATE_LIMITED', error: `档案保存过于频繁，请 ${rate.retryAfterSec} 秒后再试` },
+      { status: 429, headers: { 'Retry-After': String(rate.retryAfterSec) } }
+    );
   }
 
   let body: unknown;
@@ -59,6 +84,19 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: '人群档案数据格式不完整' }, { status: 400 });
   }
 
-  const profiles = upsertUserProfile(user.id, parsed.data);
-  return NextResponse.json({ profiles });
+  try {
+    const profiles = upsertUserProfile(user.id, parsed.data);
+    return NextResponse.json({ profiles });
+  } catch (err) {
+    if (err instanceof ProfileLimitExceededError) {
+      return NextResponse.json(
+        {
+          code: 'PROFILE_LIMIT_EXCEEDED',
+          error: `每个账号最多支持保存 ${MAX_USER_PROFILES} 个健康档案，请先删除闲置档案后再新建`,
+        },
+        { status: 400 }
+      );
+    }
+    throw err;
+  }
 }
