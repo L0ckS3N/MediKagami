@@ -9,13 +9,13 @@
 
 1. **多人群数字孪生视角秒切（<50ms 重算 + 流式 AI 补齐）**：同一份食品配料表、餐盘或药品，一键切换「青年（控糖减脂）/ 老人（高血压+2型糖尿病·在服 3 药）/ 儿童（花生与酒精过敏防护）」或自定义人群档案，确定性红绿灯裁决、营养 NRV% 标尺与禁忌提醒瞬时动态重算，AI 个性化深度解读同步流式补齐。
 2. **「食药联动」+「家庭小药箱」增量扫雷**：登录用户的人群档案、在服药箱与每日饮食热量打卡持久化于 SQLite 实现多端同步；扫描西柚饮品、含醇糕点或高钠餐食时自动联动在服药物触发**食药跨界冲突红灯**；新购 OTC 药品自动与常备药箱交叉碰撞。
-3. **确定性 MCP + 权威混合 RAG + 安全硬锁防幻觉**：395 条国标/药典与群体用药禁忌规则 + 170+ 条别名归一化词典 + 5 个标准 MCP 工具 + 离线本地 `bge-small-zh-v1.5 (q8)` 语义向量检索 + 急症 120 硬拦截 + 图像质量门控拒答；MCP 判定 `FATAL / HIGH` 冲突强制锁定红灯，大模型无法弱化覆盖。
+3. **确定性 MCP + 权威混合 RAG（含浏览器端侧 WASM 向量）+ 安全硬锁防幻觉**：395 条国标/药典与群体用药禁忌规则 + 170+ 条别名归一化词典 + 5 个标准 MCP 工具 + 浏览器端侧 `bge-small-zh-v1.5 (q8)` WASM 向量检索 + 急症 120 硬拦截 + 图像质量门控拒答；MCP 判定 `FATAL / HIGH` 冲突强制锁定红灯，大模型无法弱化覆盖。
 4. **端云分层隐私与防刷配额体系**：采用 `scrypt` 加盐密码与 `HttpOnly` 数据库会话认证，模型密钥由服务端 `.env` 统一托管（绝不经浏览器透传）；未登录访客可零门槛体验 8 组内置示例（0 消耗 API 额度），登录后（含评委一键演示通道）解锁拍照识图、文本解析、每日餐食打卡与多轮 AI 追问；**用户实拍原图仅在浏览器 Canvas 压缩与涂抹脱敏，按账号隔离留存本机 IndexedDB，绝不落盘服务器数据库**。
 
 ## 技术架构
 
 - **全栈框架与字体自托管**：Next.js 15 (App Router, `standalone`) + TypeScript (Strict Mode) + `next/font/google`（Noto Sans SC / Noto Serif SC / JetBrains Mono 构建期自托管，零外链阻塞）
-- **AI 与协议层**：Vercel AI SDK (`ai` + `@ai-sdk/openai-compatible`，服务端 `.env` 统一托管多模态与对话模型) + `Zod` + `jsonrepair` + `@modelcontextprotocol/sdk` (MCP) + `@huggingface/transformers`（离线本地语义向量 `bge-small-zh-v1.5 q8`，零外网依赖）
+- **AI 与协议层**：Vercel AI SDK (`ai` + `@ai-sdk/openai-compatible`，服务端 `.env` 统一托管多模态与对话模型) + `Zod` + `jsonrepair` + `@modelcontextprotocol/sdk` (MCP) + `@huggingface/transformers`（浏览器端侧 WASM 向量检索 `bge-small-zh-v1.5 q8`，零外网依赖 + 双层缓存与语料指纹自校准）
 - **数据与端侧隐私**：Node 原生 `node:sqlite`（7 张规范关系表：用户、会话、人群档案、常备药箱、摘要历史、每日配额审计、每日饮食打卡）+ 浏览器 `Dexie.js v4 (IndexedDB)`（按 `ownerId` 复合主键实现多账号与访客端侧隐私隔离）
 - **交互与可视化**：Tailwind CSS + Framer Motion + 定制 SVG / CSS 确定性交互图谱（营养标尺、多药/食药冲突警戒连线）+ html-to-image（家庭群防坑长图）
 - **测试与部署**：Vitest 自动化单测 + Docker / Docker Compose 一键部署（支持 `TRUST_PROXY` 反代可信 IP 识别与滑动窗口限流）
@@ -50,7 +50,7 @@ npm install
 npm run dev
 
 # 4. 离线向量模型下载与矩阵构建（仓库已内置预构建产物，仅在更新知识库或重拉模型时需执行）
-# npm run download:rag-model   # 下载自托管 Xenova/bge-small-zh-v1.5 (q8) 离线模型权重
+# npm run download:rag-model   # 下载自托管 Xenova/bge-small-zh-v1.5 (q8) 与 ONNX Runtime WASM
 # npm run build:rag-vectors    # 重建 public/rag/bge-small-zh-v1.5.{f32.bin,meta.json} 与版本清单
 
 # 5. 代码规范检查、类型检查、自动化单测、35 组量化评测与生产构建
@@ -85,7 +85,7 @@ curl http://127.0.0.1:3000/api/health
 - **5 大确定性 Tools**：`query_gb2760_additive`、`check_drug_interaction`、`check_food_drug_interaction`、`calc_nutrition_nrv`、`export_med_schedule_ics`
 - **3 个权威 Resources**：`medikagami://standards/gb2760-2024`、`medikagami://pharmacopoeia/drug-conflicts`、`medikagami://clinical/food-drug-interactions`
 - **1 个标准 Prompt**：`family-safety-audit`
-- **混合 RAG 引擎与离线语义向量**：395 条权威结构化规则（含 25 条群体用药禁忌）+ 170+ 条别名归一化词典 + 中文 2-gram BM25 + 本地 `Xenova/bge-small-zh-v1.5 (q8)` 离线语义向量（亦可配置 `AI_EMBEDDING_MODEL` 服务端向量，1800ms 超时自动降级词法通道）+ 低置信度阈值拒引
+- **混合 RAG 引擎与端侧 WASM 向量**：395 条权威结构化规则（含 25 条群体用药禁忌）+ 170+ 条别名归一化词典 + 中文 2-gram BM25 + 浏览器端侧 `Xenova/bge-small-zh-v1.5 (q8)` WASM 离线语义向量（按需懒加载 + `Cache API / HTTP` 双层缓存 + `corpusDigest` 版本自动校验，服务端校验过滤后低权协同重排；亦可配置 `AI_EMBEDDING_MODEL` 服务端向量，1800ms 超时自动降级词法通道）+ 低置信度阈值拒引
 - **MCP Inspector 直连核验**：启动服务后运行 `npx @modelcontextprotocol/inspector`，传输类型选 `Streamable HTTP`，填入 `http://localhost:3000/api/mcp` 即可可视化调测全部 Tools / Resources / Prompts。
 
 > **免责声明**：本应用基于《GB 2760-2024 食品添加剂使用标准》《GB 28050》及公开 OTC 药品说明书提供辅助信息核验，不构成执业医师医疗诊断或处方建议。如遇急性中毒或危重症状，请立即拨打 120 急救电话。

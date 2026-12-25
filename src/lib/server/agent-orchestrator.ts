@@ -1038,7 +1038,10 @@ export async function* runAutonomousAgentAnalysis(
   // Stage 4: 混合 RAG 权威条款检索（优先浏览器端侧 WASM 向量 hints，降级可选 API 向量 / BM25）
   // -------------------------------------------------------------------------
   const ragEngine = getHybridRagEngine();
-  const browserHintScorer = createVectorScorerFromHints(req.clientVectorHints);
+  const browserHintScorer = createVectorScorerFromHints(req.clientVectorHints, {
+    validDocIds: ragEngine.getDocumentIdSet(),
+    minThreshold: LOCAL_VECTOR_MIN_THRESHOLD,
+  });
   const vectorSource: 'browser-onnx' | 'api' | undefined = browserHintScorer
     ? 'browser-onnx'
     : req.allowLiveAi && aiConfig.configured && aiConfig.embeddingModel

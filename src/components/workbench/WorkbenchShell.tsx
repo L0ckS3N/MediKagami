@@ -35,6 +35,7 @@ import {
 } from '@/lib/meal-engine';
 import {
   scoreQueryWithBrowserVector,
+  triggerBrowserVectorWarmup,
 } from '@/lib/browser/local-vector-rag';
 import { consumeSseResponse } from '@/lib/sse-client';
 import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
@@ -934,7 +935,7 @@ export function WorkbenchShell({
       setQualityRejection(null);
 
       try {
-        // 端侧 WASM 向量检索（已就绪时本地编码 query 并匹配 334 条预生成向量，未就绪则 0ms 跳过不阻塞）
+        // 端侧 WASM 向量检索（已就绪时本地编码 query 并匹配离线预生成向量，未就绪则 0ms 跳过不阻塞）
         const vectorQueryText =
           origin.type === 'sample'
             ? `${origin.sample.title} ${origin.sample.extractedItems.slice(0, 6).join(' ')}`
@@ -956,6 +957,10 @@ export function WorkbenchShell({
               autoTriggerLoad,
             })
           : null;
+        // 首次拍图上传尚未提取配料文本时，主动按需触发后台模型预热
+        if (!vectorQueryText.trim() && autoTriggerLoad === 'download') {
+          triggerBrowserVectorWarmup('download');
+        }
         if (isRequestStale()) return;
 
         const clientVectorHints =

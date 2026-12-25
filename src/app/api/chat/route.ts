@@ -45,7 +45,7 @@ const ChatRequestSchema = z.object({
   clientVectorHints: z
     .array(
       z.object({
-        id: z.string().min(1).max(120),
+        id: z.string().trim().min(1).max(120),
         score: z.number().finite().min(-1).max(1),
       })
     )
@@ -297,9 +297,12 @@ export async function POST(request: Request): Promise<Response> {
 
         if (streamAbort.signal.aborted) return;
 
-        // 3. 混合 RAG 针对追问检索权威依据（优先复用浏览器端侧 WASM 向量 hints）
+        // 3. 混合 RAG 针对追问检索权威依据（优先复用经服务端校验过滤的浏览器端侧 WASM 向量 hints）
         const ragEngine = getHybridRagEngine();
-        const browserHintScorer = createVectorScorerFromHints(clientVectorHints);
+        const browserHintScorer = createVectorScorerFromHints(clientVectorHints, {
+          validDocIds: ragEngine.getDocumentIdSet(),
+          minThreshold: LOCAL_VECTOR_MIN_THRESHOLD,
+        });
         const vectorSource: 'browser-onnx' | 'api' | undefined = browserHintScorer
           ? 'browser-onnx'
           : allowLiveAi && aiConfig.configured && aiConfig.embeddingModel
@@ -410,9 +413,14 @@ export async function POST(request: Request): Promise<Response> {
               })
               .filter(Boolean);
 
+            const ragSourceLabel =
+              ragRes.vectorUsed && ragRes.vectorSource === 'browser-onnx'
+                ? '本次追问命中权威 RAG（服务端词法校验 + 端侧辅助重排，仅作参考）：'
+                : '本次追问命中权威 RAG（服务端检索）：';
+
             const trustedServerContext = [
               citations.length > 0
-                ? `本次追问命中权威 RAG（服务端可信检索）：\n${citations
+                ? `${ragSourceLabel}\n${citations
                     .map((c) => `[${c.code}] ${c.title}：${c.excerpt.slice(0, 90)}`)
                     .join('\n')}`
                 : '',

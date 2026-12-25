@@ -7,6 +7,7 @@ import {
   clearBrowserVectorCache,
   getBrowserVectorState,
   preloadBrowserVectorModel,
+  safeSessionStorageRemove,
   SKIP_VECTOR_AUTOWARM_KEY,
   subscribeBrowserVectorState,
 } from '@/lib/browser/local-vector-rag';
@@ -26,9 +27,7 @@ export function LocalVectorBadge() {
   }, []);
 
   const handleManualLoad = () => {
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(SKIP_VECTOR_AUTOWARM_KEY);
-    }
+    safeSessionStorageRemove(SKIP_VECTOR_AUTOWARM_KEY);
     void preloadBrowserVectorModel();
   };
 
