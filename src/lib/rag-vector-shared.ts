@@ -1,4 +1,10 @@
 import type { RagDocument, RagVectorScorer } from './rag-engine';
+import {
+  LOCAL_VECTOR_CORPUS_DIGEST,
+  LOCAL_VECTOR_DOC_COUNT,
+} from './rag-vector-manifest';
+
+export { LOCAL_VECTOR_CORPUS_DIGEST, LOCAL_VECTOR_DOC_COUNT };
 
 /**
  * 端侧 / 本地小向量模型共享配置（浏览器 WASM 与 Node 本地推理共用同一套离线预生成语料矩阵）
@@ -24,6 +30,16 @@ export const LOCAL_VECTOR_ORT_MJS_PATH = '/models/ort/ort-wasm-simd-threaded.mjs
 export const LOCAL_VECTOR_ORT_WASM_PATH = '/models/ort/ort-wasm-simd-threaded.wasm';
 export const LOCAL_VECTOR_META_PATH = `/rag/${LOCAL_VECTOR_MODEL_ID}.meta.json`;
 export const LOCAL_VECTOR_BIN_PATH = `/rag/${LOCAL_VECTOR_MODEL_ID}.f32.bin`;
+
+export function buildVersionedRagAssetUrl(
+  assetPath: string,
+  corpusDigest: string = LOCAL_VECTOR_CORPUS_DIGEST
+): string {
+  const safeDigest = corpusDigest.trim();
+  if (!safeDigest) return assetPath;
+  const separator = assetPath.includes('?') ? '&' : '?';
+  return `${assetPath}${separator}v=${encodeURIComponent(safeDigest)}`;
+}
 
 export interface RagVectorMatrixMeta {
   modelId: string;
@@ -127,17 +143,28 @@ export function extractTopVectorHints(
 
 /**
  * 在服务端根据客户端传入的已校验 hints 构建零延迟向量打分器
- * 安全边界：仅对服务端真实语料候选集内存在的 doc.id 映射有限得分，无法伪造新条款
+ * 安全边界：
+ * 1) 先按 minThreshold 与服务端真实语料 docId 集合过滤，剔除不存在或低置信的伪造/无效提示；
+ * 2) 若过滤后为空则返回 null，绝不阻断服务端 AI_EMBEDDING_MODEL 回退，也绝不误标 vectorUsed=true。
  */
 export function createVectorScorerFromHints(
-  hints?: readonly ClientVectorHint[] | null
+  hints?: readonly ClientVectorHint[] | null,
+  options?: {
+    validDocIds?: ReadonlySet<string>;
+    minThreshold?: number;
+  }
 ): RagVectorScorer | null {
   if (!hints || hints.length === 0) return null;
 
+  const minThreshold = options?.minThreshold ?? LOCAL_VECTOR_MIN_THRESHOLD;
+  const validDocIds = options?.validDocIds;
   const lookup = new Map<string, number>();
+
   for (const h of hints) {
     if (!h.id || !Number.isFinite(h.score)) continue;
+    if (validDocIds && !validDocIds.has(h.id)) continue;
     const clamped = Math.max(-1, Math.min(1, h.score));
+    if (clamped < minThreshold) continue;
     const prev = lookup.get(h.id);
     if (prev === undefined || clamped > prev) {
       lookup.set(h.id, clamped);

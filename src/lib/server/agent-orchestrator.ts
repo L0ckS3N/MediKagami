@@ -52,6 +52,7 @@ import {
   extractPackagingFromImage,
   normalizeExtractedMealAnalysis,
   normalizeExtractedNutrition,
+  parseImageDataUrl,
 } from './vision-extractor';
 
 export type AnalyzeInputType = 'sample' | 'text' | 'image' | 'extracted';
@@ -69,6 +70,7 @@ export interface AgentAnalyzeRequest {
   isGuest?: boolean;
   abortSignal?: AbortSignal;
   onVisionAiCalled?: () => void;
+  onLlmDispatched?: () => void;
 }
 
 export type AgentStreamEvent =
@@ -120,6 +122,37 @@ export function planAutonomousMcpTools(params: {
   return plan;
 }
 
+const CRITICAL_SAFE_CLAIM_RE =
+  /(可以放心(食用|服用|饮用|吃|喝)|放心(食用|服用|饮用|吃|喝)|完全安全|毫无风险|没有风险|无明显风险|可以(一起|同时)(吃|服|喝)|同服没问题|喝一点没问题|少(吃|喝)一点?没(事|关系|问题)|减半(吃|服|喝)没(事|问题)|偶尔(吃|喝)一次没(事|问题)|间隔[两2]小时就?(可以|没事|没问题))/;
+const CRITICAL_EXPLICIT_WARNING_RE =
+  /(切勿|禁止|严禁|不可|不建议|避开|不要给|别给|不宜|停止|禁用|远离|高危|高风险|致死|不推荐)/;
+
+/**
+ * 对任意文本（分析报告解读或多轮追问回复）执行高危确定性安全硬锁：
+ * 当报告为 FATAL / HIGH 且模型文本出现放松警示口误而未明确警告时，强制前置红灯覆写提示。
+ */
+export function enforceCriticalSafetyTextLock(
+  overallRisk: RiskLevel,
+  rawText: string
+): { text: string; locked: boolean } {
+  const isCritical = overallRisk === 'FATAL' || overallRisk === 'HIGH';
+  const trimmed = stripMarkdownFormatting(rawText).trim();
+  if (!isCritical || !trimmed) {
+    return { text: trimmed, locked: false };
+  }
+
+  const claimsSafeToConsume = CRITICAL_SAFE_CLAIM_RE.test(trimmed);
+  const explicitlyWarns = CRITICAL_EXPLICIT_WARNING_RE.test(trimmed);
+  if (claimsSafeToConsume && !explicitlyWarns) {
+    const safetyPrefix = `【确定性安全锁已生效 · 严禁忽视】MCP 规则引擎已检出 ${overallRisk} 级高危冲突，请严格遵循上方红灯警示。`;
+    return {
+      text: `${safetyPrefix}\n\n${trimmed}`,
+      locked: true,
+    };
+  }
+  return { text: trimmed, locked: false };
+}
+
 /**
  * 确定性安全硬覆写锁：确保大模型的任何解读都无法弱化或篡改 MCP 判定的 FATAL / HIGH 风险
  */
@@ -133,19 +166,10 @@ export function applyDeterministicSafetyLock(
     deterministicResult.overallRisk === 'FATAL' ||
     deterministicResult.overallRisk === 'HIGH';
 
-  const trimmedInsight = stripMarkdownFormatting(aiStreamText).trim();
-  const claimsSafeToConsume =
-    /(可以放心(食用|服用|饮用|吃|喝)|放心(食用|服用|饮用|吃|喝)|完全安全|毫无风险|没有风险|无明显风险|可以(一起|同时)(吃|服|喝)|同服没问题|喝一点没问题)/.test(
-      trimmedInsight
-    );
-  const explicitlyWarns =
-    /(切勿|禁止|严禁|不可|不建议|避开|不要给|别给|不宜|停止|禁用|远离|高危|高风险|致死)/.test(
-      trimmedInsight
-    );
-  const safetyPrefix =
-    isCritical && trimmedInsight && claimsSafeToConsume && !explicitlyWarns
-      ? `【确定性安全锁已生效 · 严禁忽视】MCP 规则引擎已检出 ${deterministicResult.overallRisk} 级高危冲突，请严格遵循上方红灯警示。`
-      : '';
+  const guarded = enforceCriticalSafetyTextLock(
+    deterministicResult.overallRisk,
+    aiStreamText
+  );
 
   return {
     ...deterministicResult,
@@ -153,16 +177,51 @@ export function applyDeterministicSafetyLock(
     verdictTitle: deterministicResult.verdictTitle,
     conflicts: deterministicResult.conflicts,
     deterministicOverrideApplied:
-      deterministicResult.deterministicOverrideApplied || isCritical,
-    aiInsight: safetyPrefix
-      ? `${safetyPrefix}\n\n${trimmedInsight}`
-      : trimmedInsight || undefined,
+      deterministicResult.deterministicOverrideApplied || isCritical || guarded.locked,
+    aiInsight: guarded.text || undefined,
     runtimeMode,
     runtimeNotice,
   };
 }
 
-function buildAiSynthesisPrompt(
+const SYNTHETIC_STATIC_RAG_SUMMARIES: Record<string, string> = {
+  'GB 7718-2011 · 致敏物质标示':
+    '[GB 7718-2011 · 致敏物质标示] 预包装食品致敏物质标示规范：对已登记致敏原存在急性过敏风险，必须严格回避并核对产线致敏提示。',
+  '临床用药安全 · 过敏禁忌核验':
+    '[临床用药安全 · 过敏禁忌核验] 患者用药禁忌/过敏红线：严禁擅自服用命中个人过敏或禁忌档案的制剂，请咨询医师或药师更换安全剂型。',
+  '中国药典 · 同类重复用药警示':
+    '[中国药典 · 同类重复用药警示] 《临床用药须知》原则：严禁自行叠加服用含相同活性成分或同药理分类的多种药品，以防超量蓄积与不良反应倍增。',
+};
+
+/**
+ * 严格构造可信区的 RAG 依据文本：
+ * 仅允许输出服务端静态知识库原文或固定法规模板，绝不把 profile.allergens / extractedItems / OCR 自由文本渗入 <untrusted_user_input> 之外。
+ */
+function formatTrustedRagSummary(refs: readonly RagReference[]): string {
+  const ragEngine = getHybridRagEngine();
+  const lines: string[] = [];
+  const seen = new Set<string>();
+
+  for (const r of refs) {
+    if (lines.length >= 5) break;
+    if (seen.has(r.code)) continue;
+    const staticDoc = ragEngine.getDocumentByCode(r.code);
+    if (staticDoc) {
+      seen.add(r.code);
+      lines.push(`[${staticDoc.code}] ${staticDoc.title}：${staticDoc.excerpt.slice(0, 90)}`);
+      continue;
+    }
+    const syntheticLine = SYNTHETIC_STATIC_RAG_SUMMARIES[r.code];
+    if (syntheticLine) {
+      seen.add(r.code);
+      lines.push(syntheticLine);
+    }
+  }
+
+  return lines.length > 0 ? lines.join('\n') : '未命中特殊国标红线条款';
+}
+
+export function buildAiSynthesisPrompt(
   result: AnalysisResult,
   profile: FamilyProfile,
   injectionDetected: boolean
@@ -224,13 +283,7 @@ function buildAiSynthesisPrompt(
           .join('；')
       : '无多药或食药高危冲突';
 
-  const ragSummary =
-    result.ragReferences.length > 0
-      ? result.ragReferences
-          .slice(0, 5)
-          .map((r) => `[${r.code}] ${r.title}：${r.excerpt.slice(0, 90)}`)
-          .join('\n')
-      : '未命中特殊国标红线条款';
+  const ragSummary = formatTrustedRagSummary(result.ragReferences);
 
   const dailyCalorieLimit = Math.max(1, getProfileDailyCalorieLimit(profile));
   const safeMealSummaryBlock = result.mealAnalysis
@@ -385,6 +438,30 @@ export async function* runAutonomousAgentAnalysis(
           imageQuality: 'unreadable',
           reason: '未接收到有效图片数据，请重新选择或拍摄清晰的配料表/药盒照片。',
           retakeTips: ['请重新选择图片或开启摄像头对准配料表拍摄'],
+        },
+        trace,
+      };
+      return;
+    }
+
+    const parsedImage = parseImageDataUrl(req.imageDataUrl);
+    if (!parsedImage.ok) {
+      yield pushStep({
+        id: 'step-vision-invalid-data-url',
+        stage: 'guardrail',
+        title: '图片格式安全校验 · 已拦截非法图片输入',
+        toolName: 'vision_data_url_guard',
+        durationMs: 1,
+        status: 'intercepted',
+        summary: parsedImage.error,
+      });
+      yield {
+        type: 'quality_reject',
+        rejection: {
+          rejected: true,
+          imageQuality: 'unreadable',
+          reason: parsedImage.error,
+          retakeTips: ['请重新选择本地 JPG、PNG 或 WebP 图片文件后上传'],
         },
         trace,
       };
@@ -650,7 +727,20 @@ export async function* runAutonomousAgentAnalysis(
   for (const toolName of plannedTools) {
     const toolStart = Date.now();
     try {
-      if (toolName === 'query_gb2760_additive' && extractedItems.length > 0) {
+      const cleanExtracted = extractedItems
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+        .slice(0, 48);
+      const cleanCabinetMeds = req.profile.medications
+        .map((m) => ({
+          brandName: m.brandName.trim(),
+          activeIngredients: m.activeIngredients
+            .map((a) => a.trim())
+            .filter((a) => a.length > 0),
+        }))
+        .filter((m) => m.brandName.length > 0);
+
+      if (toolName === 'query_gb2760_additive' && cleanExtracted.length > 0) {
         const res = await callMediKagamiMcpTool<{
           highestRisk: RiskLevel;
           analyzedCount: number;
@@ -666,7 +756,7 @@ export async function* runAutonomousAgentAnalysis(
           allergenConflicts: ConflictLink[];
           ragRefs: RagReference[];
         }>('query_gb2760_additive', {
-          items: extractedItems,
+          items: cleanExtracted,
           profileConditions: req.profile.conditions,
           profileAllergens: req.profile.allergens,
           profileName: req.profile.name,
@@ -791,8 +881,8 @@ export async function* runAutonomousAgentAnalysis(
         }
       } else if (
         toolName === 'check_food_drug_interaction' &&
-        extractedItems.length > 0 &&
-        req.profile.medications.length > 0
+        cleanExtracted.length > 0 &&
+        cleanCabinetMeds.length > 0
       ) {
         const res = await callMediKagamiMcpTool<{
           highestRisk: RiskLevel;
@@ -801,11 +891,8 @@ export async function* runAutonomousAgentAnalysis(
           conflicts: ConflictLink[];
         }>('check_food_drug_interaction', {
           foodTitle: itemTitle,
-          foodIngredients: extractedItems,
-          activeMedications: req.profile.medications.map((m) => ({
-            brandName: m.brandName,
-            activeIngredients: m.activeIngredients,
-          })),
+          foodIngredients: cleanExtracted,
+          activeMedications: cleanCabinetMeds,
         });
 
         if (res.isError) {
@@ -853,13 +940,16 @@ export async function* runAutonomousAgentAnalysis(
           });
         }
       } else if (toolName === 'check_drug_interaction') {
-        const scannedDrugs =
+        const scannedDrugs = (
           drugItems && drugItems.length > 0
             ? drugItems.map((d) => ({
-                brandName: d.brandName,
-                activeIngredients: d.activeIngredients,
+                brandName: d.brandName.trim(),
+                activeIngredients: d.activeIngredients
+                  .map((a) => a.trim())
+                  .filter((a) => a.length > 0),
               }))
-            : extractedItems.map((name) => ({ brandName: name }));
+            : cleanExtracted.map((name) => ({ brandName: name }))
+        ).filter((d) => d.brandName.length > 0);
         if (scannedDrugs.length > 0) {
           const res = await callMediKagamiMcpTool<{
             highestRisk: RiskLevel;
@@ -869,10 +959,10 @@ export async function* runAutonomousAgentAnalysis(
             evaluatedDrugs: Array<{ brandName: string; activeIngredients: string[] }>;
           }>('check_drug_interaction', {
             scannedDrugs,
-            cabinetDrugs: req.profile.medications.map((m) => ({
-              brandName: m.brandName,
-              activeIngredients: m.activeIngredients,
-            })),
+            cabinetDrugs: cleanCabinetMeds,
+            profileAge: req.profile.age,
+            profileConditions: req.profile.conditions,
+            profileName: req.profile.name,
           });
 
           if (res.isError) {
@@ -923,7 +1013,7 @@ export async function* runAutonomousAgentAnalysis(
           }
         }
       }
-    } catch (err) {
+    } catch {
       yield pushStep({
         id: `step-mcp-error-${toolName}`,
         stage: 'mcp',
@@ -931,7 +1021,7 @@ export async function* runAutonomousAgentAnalysis(
         toolName,
         durationMs: Math.max(1, Date.now() - toolStart),
         status: 'flagged',
-        summary: `MCP 调用异常，已切换确定性兜底：${err instanceof Error ? err.message : '未知错误'}`,
+        summary: 'MCP 工具调用异常，已自动切换本地确定性规则引擎兜底',
         payloadPreview: {
           jsonrpc: '2.0',
           method: 'tools/call',
@@ -952,9 +1042,18 @@ export async function* runAutonomousAgentAnalysis(
     : req.allowLiveAi && aiConfig.configured && aiConfig.embeddingModel
     ? 'api'
     : undefined;
+  const rawApiVectorScorer =
+    vectorSource === 'api'
+      ? createSemanticVectorScorer(aiConfig, req.abortSignal)
+      : null;
   const vectorScorer =
     localNodeScorer ||
-    (vectorSource === 'api' ? createSemanticVectorScorer(aiConfig) : null);
+    (rawApiVectorScorer
+      ? async (query: string, candidates: Parameters<typeof rawApiVectorScorer>[1]) => {
+          req.onLlmDispatched?.();
+          return rawApiVectorScorer(query, candidates);
+        }
+      : null);
 
   const ragQuery = `${itemTitle} ${extractedItems.slice(0, 6).join(' ')}`.trim();
   const ragResponse = await ragEngine.searchHybridAsync(ragQuery, {
@@ -1104,6 +1203,7 @@ export async function* runAutonomousAgentAnalysis(
   let streamedInsight = '';
   let liveAiSucceeded = false;
   let fallbackNotice: string | undefined;
+  let capturedStreamError: unknown = null;
 
   try {
     const { chatModel } = createAiProviderFromConfig(aiConfig);
@@ -1117,32 +1217,62 @@ export async function* runAutonomousAgentAnalysis(
       ? AbortSignal.any([req.abortSignal, AbortSignal.timeout(22000)])
       : AbortSignal.timeout(22000);
 
+    // 派发上游流式推理前立即锁定配额扣减，杜绝首字前断连白嫖上游算力
+    req.onLlmDispatched?.();
+
     const stream = streamText({
       model: chatModel,
       system: prompts.system,
       prompt: prompts.user,
       maxOutputTokens: 480,
       abortSignal: llmAbortSignal,
+      onError: ({ error }) => {
+        capturedStreamError = error;
+      },
     });
 
-    for await (const chunk of stream.textStream) {
+    for await (const part of stream.fullStream) {
       if (req.abortSignal?.aborted) {
         return;
       }
-      if (chunk) {
-        const cleanChunk = chunk.replace(/\*\*/g, '').replace(/`/g, '');
+      if (part.type === 'text-delta') {
+        const cleanChunk = part.text.replace(/\*\*/g, '').replace(/`/g, '');
         streamedInsight += cleanChunk;
         if (cleanChunk) {
           yield { type: 'ai_delta', delta: cleanChunk };
         }
+      } else if (part.type === 'error') {
+        capturedStreamError = part.error;
+        throw part.error instanceof Error
+          ? part.error
+          : new Error('上游模型返回错误分片');
+      } else if (part.type === 'abort') {
+        if (req.abortSignal?.aborted) {
+          return;
+        }
+        throw new Error('上游模型响应超时');
       }
     }
+
+    if (capturedStreamError) {
+      throw capturedStreamError instanceof Error
+        ? capturedStreamError
+        : new Error('上游模型流式传输中断');
+    }
+
     liveAiSucceeded = streamedInsight.trim().length > 0;
-  } catch (err) {
+    if (!liveAiSucceeded) {
+      fallbackNotice =
+        '上游模型未返回有效解读，已自动由确定性 MCP + RAG 结果无缝兜底。';
+    }
+  } catch {
     if (req.abortSignal?.aborted) {
       return;
     }
-    fallbackNotice = `上游模型暂时波动（${err instanceof Error ? err.message.slice(0, 60) : '超时'}），已自动由确定性 MCP + RAG 结果无缝兜底。`;
+    streamedInsight = '';
+    liveAiSucceeded = false;
+    fallbackNotice =
+      '上游模型暂时波动或超时，已自动由确定性 MCP + RAG 结果无缝兜底。';
   }
 
   const runtimeMode: AiRuntimeMode = liveAiSucceeded

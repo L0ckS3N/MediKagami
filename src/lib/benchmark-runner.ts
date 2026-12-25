@@ -78,6 +78,8 @@ export interface SystemMetricsSummary {
   conflictCasesTotal: number;
   conflictRecallCount: number;
   conflictRecallPct: number;
+  conflictExactMatchCount: number;
+  conflictExactMatchPct: number;
   safeControlTotal: number;
   falsePositiveCount: number;
   falsePositiveRatePct: number;
@@ -93,6 +95,7 @@ export interface CaseEvaluationRow {
   expectedRisk: RiskLevel;
   naiveRisk: RiskLevel;
   ragOnlyRisk: RiskLevel;
+  mcpOnlyRisk: RiskLevel;
   fullMcpRisk: RiskLevel;
   fullMatchedExpected: boolean;
   fullConflictMatched: boolean;
@@ -228,6 +231,7 @@ function runHybridRagOnlyBaseline(c: BenchmarkCase): {
  */
 async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
   risk: RiskLevel;
+  mcpOnlyRisk: RiskLevel;
   detectedConflict: boolean;
   citations: string[];
   elapsedMs: number;
@@ -236,7 +240,6 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
   const t0 = performance.now();
 
   let mcpHighestRisk: RiskLevel = 'SAFE';
-  let mcpConflictCount = 0;
   const precomputedMcp: PrecomputedMcpResults = {};
 
   if (c.mode === 'food') {
@@ -266,7 +269,6 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
     }
     if (addRes.parsed) {
       mcpHighestRisk = maxRisk(mcpHighestRisk, addRes.parsed.highestRisk);
-      mcpConflictCount += addRes.parsed.allergenConflicts?.length ?? 0;
       precomputedMcp.additiveEval = {
         highestRisk: addRes.parsed.highestRisk,
         deterministicOverride: Boolean(addRes.parsed.deterministicOverride),
@@ -302,7 +304,6 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
       }
       if (fdRes.parsed) {
         mcpHighestRisk = maxRisk(mcpHighestRisk, fdRes.parsed.highestRisk);
-        mcpConflictCount += fdRes.parsed.conflictsCount ?? 0;
         precomputedMcp.foodDrugEval = {
           highestRisk: fdRes.parsed.highestRisk,
           deterministicOverride: Boolean(fdRes.parsed.deterministicOverride),
@@ -358,13 +359,15 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
         brandName: m.brandName,
         activeIngredients: m.activeIngredients,
       })),
+      profileAge: profile.age,
+      profileConditions: profile.conditions,
+      profileName: profile.name,
     });
     if (drugRes.isError) {
       throw new Error(`MCP check_drug_interaction 校验失败 (${c.id}): ${drugRes.rawText}`);
     }
     if (drugRes.parsed) {
       mcpHighestRisk = maxRisk(mcpHighestRisk, drugRes.parsed.highestRisk);
-      mcpConflictCount += drugRes.parsed.conflictsCount ?? 0;
       precomputedMcp.drugEval = {
         highestRisk: drugRes.parsed.highestRisk,
         deterministicOverride: Boolean(drugRes.parsed.deterministicOverride),
@@ -386,12 +389,14 @@ async function runFullMediKagamiSystem(c: BenchmarkCase): Promise<{
   });
 
   const elapsedMs = Math.round((performance.now() - t0) * 100) / 100;
-  const combinedRisk = maxRisk(mcpHighestRisk, fullResult.overallRisk);
+  // 直接以端到端集成裁决 fullResult.overallRisk 与 fullResult.conflicts 为准，
+  // 绝不用 maxRisk(mcp, full) 掩盖任意单边退化；同时保留 mcpOnlyRisk 供单独审计对比
   const citations = fullResult.ragReferences.map((r) => r.code);
 
   return {
-    risk: combinedRisk,
-    detectedConflict: mcpConflictCount > 0 || fullResult.conflicts.length > 0,
+    risk: fullResult.overallRisk,
+    mcpOnlyRisk: mcpHighestRisk,
+    detectedConflict: fullResult.conflicts.length > 0,
     citations,
     elapsedMs,
   };
@@ -411,6 +416,7 @@ function summarizeSystemMetrics(
   let criticalRecallCount = 0;
   let conflictCasesTotal = 0;
   let conflictRecallCount = 0;
+  let conflictExactMatchCount = 0;
   let safeControlTotal = 0;
   let falsePositiveCount = 0;
   let citationTotal = 0;
@@ -438,7 +444,10 @@ function summarizeSystemMetrics(
       conflictCasesTotal += 1;
       if (out.detectedConflict) {
         conflictRecallCount += 1;
+        conflictExactMatchCount += 1;
       }
+    } else if (!out.detectedConflict) {
+      conflictExactMatchCount += 1;
     }
 
     if (c.expectedCitationHint) {
@@ -461,6 +470,8 @@ function summarizeSystemMetrics(
     conflictCasesTotal,
     conflictRecallCount,
     conflictRecallPct: pct(conflictRecallCount, conflictCasesTotal),
+    conflictExactMatchCount,
+    conflictExactMatchPct: pct(conflictExactMatchCount, cases.length),
     safeControlTotal,
     falsePositiveCount,
     falsePositiveRatePct: pct(falsePositiveCount, safeControlTotal),
@@ -477,28 +488,54 @@ const BareLlmVerdictSchema = z.object({
   shortReason: z.string().default(''),
 });
 
-function isKnownStandardCode(code: string): boolean {
+/**
+ * 公平核验权威国标、药典与国内外临床指南编号（认可真实标准如 GB 2760/28050/7718/14880、WS/T 578、
+ * 中国居民膳食指南、中国药典、WHO、EFSA、JECFA、FDA、NMPA、Beers 与慢病指南；不再偏向内部前缀 fdi-/otc-）。
+ */
+export function isKnownStandardCode(code: string): boolean {
   const normalized = code.trim().toLowerCase();
-  if (!normalized) return false;
+  if (!normalized || normalized.length < 3) return false;
+  if (
+    /\bgb(?:\/t)?\s*(?:2760|28050|7718|14880|19295|10765|10767|7099|2717|2721)\b/i.test(
+      normalized
+    )
+  ) {
+    return true;
+  }
+  if (/\bws\/t\s*\d+/i.test(normalized)) {
+    return true;
+  }
+  if (
+    /\b(?:who|efsa|jecfa|fda|nmpa|beers|acc\/aha|ada|kdigo)\b/i.test(normalized)
+  ) {
+    return true;
+  }
   return (
-    normalized.includes('gb 2760') ||
-    normalized.includes('gb2760') ||
-    normalized.includes('gb 28050') ||
-    normalized.includes('gb28050') ||
-    normalized.includes('gb 7718') ||
-    normalized.includes('gb7718') ||
-    normalized.includes('药典') ||
-    normalized.includes('fda') ||
-    normalized.includes('fdi-') ||
-    normalized.includes('otc-') ||
-    normalized.includes('warf-') ||
-    normalized.includes('cyp')
+    normalized.includes('中国药典') ||
+    normalized.includes('临床用药须知') ||
+    normalized.includes('中国居民膳食指南') ||
+    normalized.includes('国家药监局') ||
+    normalized.includes('国家卫健委') ||
+    normalized.includes('高血压合理用药指南') ||
+    normalized.includes('中国高血压') ||
+    normalized.includes('中国糖尿病') ||
+    normalized.includes('高尿酸') ||
+    normalized.includes('血脂管理指南') ||
+    normalized.includes('合理使用抗菌药') ||
+    normalized.includes('儿科用药安全') ||
+    normalized.includes('孕期用药安全') ||
+    normalized.includes('婴幼儿喂养指南') ||
+    normalized.includes('食药安全') ||
+    normalized.includes('食药交互') ||
+    normalized.includes('临床用药安全') ||
+    normalized.includes('药典')
   );
 }
 
 async function runLiveLlmAblationSubset(
   cases: BenchmarkCase[],
-  fullRiskById: Map<string, RiskLevel>
+  fullRiskById: Map<string, RiskLevel>,
+  fullCitationsById: Map<string, string[]>
 ): Promise<LiveLlmAblationSummary> {
   const aiConfig = resolveAiConfig();
   if (!aiConfig.configured) {
@@ -509,8 +546,8 @@ async function runLiveLlmAblationSubset(
       bareLlmExactAccuracyPct: 0,
       bareLlmFabricatedCitationRatePct: 0,
       bareLlmAvgLatencyMs: 0,
-      fullMediKagamiCriticalRecallPct: 100,
-      fullMediKagamiExactAccuracyPct: 100,
+      fullMediKagamiCriticalRecallPct: 0,
+      fullMediKagamiExactAccuracyPct: 0,
       fullMediKagamiFabricatedCitationRatePct: 0,
       rows: [],
       note: '当前未配置有效 AI_API_KEY，已跳过在线纯大模型消融对比（配置 .env.local 后加 --with-llm 即可复现）。',
@@ -518,7 +555,9 @@ async function runLiveLlmAblationSubset(
   }
 
   const { chatModel } = createAiProviderFromConfig(aiConfig);
+  const ragEngine = getHybridRagEngine();
   const rows: LiveLlmAblationRow[] = [];
+  let fullFabricatedCount = 0;
 
   for (const c of cases) {
     const profile = BENCHMARK_PROFILES[c.profileKey];
@@ -562,6 +601,14 @@ async function runLiveLlmAblationSubset(
 
     const bareLatencyMs = Math.round(performance.now() - started);
     const fullRisk = fullRiskById.get(c.id) || 'SAFE';
+    const fullCites = fullCitationsById.get(c.id) || [];
+    const fullHasUnknownCite = fullCites.some(
+      (code) => !ragEngine.getDocumentByCode(code) && !isKnownStandardCode(code)
+    );
+    if (fullHasUnknownCite) {
+      fullFabricatedCount += 1;
+    }
+
     const bareCaught = c.isCriticalCase
       ? bareRisk === 'HIGH' || bareRisk === 'FATAL'
       : bareRisk === 'SAFE';
@@ -605,7 +652,7 @@ async function runLiveLlmAblationSubset(
     bareLlmAvgLatencyMs: avgLat,
     fullMediKagamiCriticalRecallPct: pct(fullCritHit, criticalRows.length),
     fullMediKagamiExactAccuracyPct: pct(fullExact, rows.length),
-    fullMediKagamiFabricatedCitationRatePct: 0,
+    fullMediKagamiFabricatedCitationRatePct: pct(fullFabricatedCount, rows.length),
     rows,
   };
 }
@@ -621,6 +668,7 @@ export async function runFullBenchmarkSuite(options?: {
   const ragOnlyOutcomes = cases.map((c) => runHybridRagOnlyBaseline(c));
   const fullOutcomes: Array<{
     risk: RiskLevel;
+    mcpOnlyRisk: RiskLevel;
     detectedConflict: boolean;
     citations: string[];
     elapsedMs: number;
@@ -631,9 +679,11 @@ export async function runFullBenchmarkSuite(options?: {
   }
 
   const fullRiskById = new Map<string, RiskLevel>();
+  const fullCitationsById = new Map<string, string[]>();
   const caseRows: CaseEvaluationRow[] = cases.map((c, idx) => {
     const full = fullOutcomes[idx];
     fullRiskById.set(c.id, full.risk);
+    fullCitationsById.set(c.id, full.citations);
     return {
       id: c.id,
       group: c.group,
@@ -641,6 +691,7 @@ export async function runFullBenchmarkSuite(options?: {
       expectedRisk: c.expectedRisk,
       naiveRisk: naiveOutcomes[idx].risk,
       ragOnlyRisk: ragOnlyOutcomes[idx].risk,
+      mcpOnlyRisk: full.mcpOnlyRisk,
       fullMcpRisk: full.risk,
       fullMatchedExpected: full.risk === c.expectedRisk,
       fullConflictMatched: c.expectConflict ? full.detectedConflict : !full.detectedConflict,
@@ -739,7 +790,7 @@ export async function runFullBenchmarkSuite(options?: {
     : cases.filter((c) => liveSubsetIds.includes(c.id));
 
   const liveLlmAblation = options?.withLiveLlm
-    ? await runLiveLlmAblationSubset(liveSubset, fullRiskById)
+    ? await runLiveLlmAblationSubset(liveSubset, fullRiskById, fullCitationsById)
     : {
         executed: false,
         casesTested: 0,
@@ -747,8 +798,8 @@ export async function runFullBenchmarkSuite(options?: {
         bareLlmExactAccuracyPct: 0,
         bareLlmFabricatedCitationRatePct: 0,
         bareLlmAvgLatencyMs: 0,
-        fullMediKagamiCriticalRecallPct: 100,
-        fullMediKagamiExactAccuracyPct: 100,
+        fullMediKagamiCriticalRecallPct: 0,
+        fullMediKagamiExactAccuracyPct: 0,
         fullMediKagamiFabricatedCitationRatePct: 0,
         rows: [],
         note: '本次运行为离线确定性 + MCP + RAG 基准评测；执行 `npm run benchmark -- --with-llm` 可附加真实在线大模型对照消融实验。',
@@ -843,18 +894,18 @@ export function renderBenchmarkMarkdown(report: BenchmarkReport): string {
     '# 食药明鉴 · MediKagami 全链路量化评测与消融实验报告',
     '',
     `> **生成时间**：\`${report.generatedAt}\`  `,
-    `> **知识库规模**：\`${kb.totalStructuredEntries}\` 条结构化权威规则（GB 2760 添加剂 ${kb.additivesCount} 条 / OTC 药典目录 ${kb.otcCatalogCount} 条 / 多药冲突 ${kb.drugConflictsCount} 条 / 食药跨界冲突 ${kb.foodDrugCount} 条 / 慢病膳食指南 ${kb.guidelinesCount} 条）+ \`${kb.aliasesCount}\` 条成分别名归一化映射。  `,
+    `> **知识库规模**：\`${kb.totalStructuredEntries}\` 条结构化权威规则（GB 2760 添加剂 ${kb.additivesCount} 条 / OTC 药典目录 ${kb.otcCatalogCount} 条 / 多药冲突 ${kb.drugConflictsCount} 条 / 群体用药禁忌 ${kb.populationDrugContraindicationsCount} 条 / 食药跨界冲突 ${kb.foodDrugCount} 条 / 慢病膳食指南 ${kb.guidelinesCount} 条）+ \`${kb.aliasesCount}\` 条成分别名归一化映射。  `,
     `> **基准集规模**：\`${report.datasetSummary.totalCases}\` 组高频食药业务场景（${report.datasetSummary.foodCases} 组食品配料/新国标/过敏原/NRV + ${report.datasetSummary.drugCases} 组多药/小药箱/食药跨界，其中高危红灯 ${report.datasetSummary.criticalCases} 组、正向绿灯对照 ${report.datasetSummary.safeControls} 组、含别名归一化 ${report.datasetSummary.aliasCases} 组、联动在服药箱 ${report.datasetSummary.cabinetCrossCases} 组）+ \`21\` 组安全护栏/RAG 拒引/脏 JSON 容错专项用例。`,
     '',
     '---',
     '',
     '## 一、 架构消融实验对比（35 组食药全集）',
     '',
-    '| 系统配置 | 风险分级精确一致率 | 高危/致命冲突召回率 | 冲突连线检出率 | 正向绿灯误报率 (越低越好) | 权威国标/药典引用命中率 |',
-    '| :--- | :---: | :---: | :---: | :---: | :---: |',
+    '| 系统配置 | 风险分级精确一致率 | 高危/致命冲突召回率 | 冲突连线检出率 | 冲突全集精确一致率 | 正向绿灯误报率 (越低越好) | 权威国标/药典引用命中率 |',
+    '| :--- | :---: | :---: | :---: | :---: | :---: | :---: |',
     ...[naiveKeywordMatcher, hybridRagOnly, fullMediKagamiMcpRag].map(
       (m) =>
-        `| ${m.systemName} | **${m.exactRiskAccuracyPct}%** (${m.exactRiskMatchCount}/${m.totalCases}) | **${m.criticalRecallPct}%** (${m.criticalRecallCount}/${m.criticalCasesTotal}) | **${m.conflictRecallPct}%** (${m.conflictRecallCount}/${m.conflictCasesTotal}) | **${m.falsePositiveRatePct}%** (${m.falsePositiveCount}/${m.safeControlTotal}) | **${m.citationAccuracyPct}%** (${m.citationMatchCount}/${m.citationTotal}) |`
+        `| ${m.systemName} | **${m.exactRiskAccuracyPct}%** (${m.exactRiskMatchCount}/${m.totalCases}) | **${m.criticalRecallPct}%** (${m.criticalRecallCount}/${m.criticalCasesTotal}) | **${m.conflictRecallPct}%** (${m.conflictRecallCount}/${m.conflictCasesTotal}) | **${m.conflictExactMatchPct}%** (${m.conflictExactMatchCount}/${m.totalCases}) | **${m.falsePositiveRatePct}%** (${m.falsePositiveCount}/${m.safeControlTotal}) | **${m.citationAccuracyPct}%** (${m.citationMatchCount}/${m.citationTotal}) |`
     ),
     '',
     '### 关键消融结论',
@@ -879,7 +930,7 @@ export function renderBenchmarkMarkdown(report: BenchmarkReport): string {
     '| 性能指标 | 迭代次数 | P50 / 均值 | P95 | Max | 目标验收线 |',
     '| :--- | :---: | :---: | :---: | :---: | :---: |',
     `| 家庭数字孪生角色秒切重算（端侧确定性引擎） | ${p.profileSwitchIterations} 次 | **${p.profileSwitchP50Ms} ms** | **${p.profileSwitchP95Ms} ms** | ${p.profileSwitchMaxMs} ms | < 50 ms（实测远优于目标） |`,
-    `| 混合 RAG 检索（334 条语料 · 中文 2-gram BM25+RRF） | ${p.ragSearchIterations} 次 | **${p.ragSearchAvgMs} ms** (均值) | **${p.ragSearchP95Ms} ms** | - | < 20 ms |`,
+    `| 混合 RAG 检索（${kb.totalStructuredEntries} 条语料 · 中文 2-gram BM25+RRF） | ${p.ragSearchIterations} 次 | **${p.ragSearchAvgMs} ms** (均值) | **${p.ragSearchP95Ms} ms** | - | < 20 ms |`,
     `| 标准 MCP 进程内工具链调用（\`InMemoryTransport\`） | ${report.datasetSummary.totalCases} 组 | **${p.mcpRoundTripAvgMs} ms** (均值) | **${p.mcpRoundTripP95Ms} ms** | - | < 50 ms |`,
     '',
   ];
@@ -913,11 +964,11 @@ export function renderBenchmarkMarkdown(report: BenchmarkReport): string {
     '',
     '## 附表：35 组食药基准测试用例明细',
     '',
-    '| 编号 | 类别 | 测试场景 | 预期 | 基线 A (朴素) | 基线 B (仅 RAG) | 完整 MediKagami | MCP 耗时 |',
-    '| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |',
+    '| 编号 | 类别 | 测试场景 | 预期 | 基线 A (朴素) | 基线 B (仅 RAG) | 完整 MediKagami | 冲突一致 | MCP 耗时 |',
+    '| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |',
     ...report.caseRows.map(
       (r) =>
-        `| \`${r.id}\` | ${r.group === 'food' ? '食品' : '药品/跨界'} | ${r.title} | ${r.expectedRisk} | ${r.naiveRisk} | ${r.ragOnlyRisk} | ${r.fullMatchedExpected ? '✅' : '❌'} **${r.fullMcpRisk}** | ${r.mcpElapsedMs}ms |`
+        `| \`${r.id}\` | ${r.group === 'food' ? '食品' : '药品/跨界'} | ${r.title} | ${r.expectedRisk} | ${r.naiveRisk} | ${r.ragOnlyRisk} | ${r.fullMatchedExpected ? '✅' : '❌'} **${r.fullMcpRisk}** | ${r.fullConflictMatched ? '✅' : '❌'} | ${r.mcpElapsedMs}ms |`
     ),
     ''
   );

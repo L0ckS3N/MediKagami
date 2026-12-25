@@ -166,20 +166,30 @@ export function HorizontalModeSlider({
     }
   };
 
+  const lastDragEndAtRef = useRef(0);
+
   const finishPointer = (e: React.PointerEvent<HTMLDivElement>) => {
     const state = dragStateRef.current;
     if (!state.active) return;
 
     const wasDragged = state.moved;
-    if (
-      state.pointerId !== null &&
-      e.currentTarget.hasPointerCapture(state.pointerId)
-    ) {
-      e.currentTarget.releasePointerCapture(state.pointerId);
+    try {
+      if (
+        state.pointerId !== null &&
+        e.currentTarget.hasPointerCapture(state.pointerId)
+      ) {
+        e.currentTarget.releasePointerCapture(state.pointerId);
+      }
+    } catch {
+      // pointer capture may already be released on pointercancel
     }
 
     dragStateRef.current.active = false;
     dragStateRef.current.pointerId = null;
+    dragStateRef.current.moved = false;
+    if (wasDragged) {
+      lastDragEndAtRef.current = performance.now();
+    }
     setDragging(false);
     setPreviewIdx(null);
 
@@ -277,9 +287,12 @@ export function HorizontalModeSlider({
               aria-selected={mode.id === value}
               tabIndex={mode.id === value ? 0 : -1}
               onKeyDown={(e) => handleKeyDown(e, idx)}
-              onClick={() => {
-                // 键盘激活或非拖动点击兜底
-                if (!dragStateRef.current.moved && mode.id !== value) {
+              onClick={(e) => {
+                // 仅过滤刚结束的鼠标拖动尾随点击；键盘 Enter/Space 触发的点击（detail === 0）始终放行
+                const isTrailingDragClick =
+                  e.detail !== 0 &&
+                  performance.now() - lastDragEndAtRef.current < 120;
+                if (!isTrailingDragClick && mode.id !== value) {
                   onChange(mode.id);
                 }
               }}

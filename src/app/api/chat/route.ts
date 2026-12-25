@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getHybridRagEngine } from '@/lib/rag-engine';
 import { LOCAL_VECTOR_MIN_THRESHOLD } from '@/lib/rag-vector-shared';
+import { enforceCriticalSafetyTextLock } from '@/lib/server/agent-orchestrator';
 import {
   createAiProviderFromConfig,
   resolveAiConfig,
@@ -29,6 +30,7 @@ import {
   getClientIp,
   isEmergencyCrisisText,
   sanitizeUserPromptInput,
+  verifyMutationRequestOrigin,
 } from '@/lib/server/security-gateway';
 import { callMediKagamiMcpTool } from '@/mcp/client';
 
@@ -36,7 +38,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const ChatRequestSchema = z.object({
-  question: z.string().min(1).max(800),
+  question: z.string().trim().min(1).max(800),
   history: z
     .array(
       z.object({
@@ -47,16 +49,16 @@ const ChatRequestSchema = z.object({
     .max(12)
     .default([]),
   reportContext: z.object({
-    itemTitle: z.string().max(120),
+    itemTitle: z.string().trim().min(1).max(120),
     mode: z.enum(['food', 'meal', 'drug']),
     overallRisk: z.enum(['SAFE', 'CAUTION', 'HIGH', 'FATAL']),
     verdictTitle: z.string().max(160),
     verdictSummary: z.string().max(400),
-    profileName: z.string().max(60),
+    profileName: z.string().trim().min(1).max(60),
     profileAge: z.number().finite().min(0).max(130),
     conditions: z.array(z.string().max(200)).max(16),
     allergens: z.array(z.string().max(200)).max(16),
-    medications: z.array(z.string().max(200)).max(16),
+    medications: z.array(z.string().max(200)).max(20),
     dailySugarLimit: z.number().finite().positive().max(100000),
     dailySodiumLimit: z.number().finite().positive().max(100000),
     mealSummary: z.string().max(600).optional(),
@@ -77,6 +79,14 @@ function asksForMedicationSchedule(question: string): boolean {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const originCheck = verifyMutationRequestOrigin(request, { requireJson: true });
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.error },
+      { status: originCheck.status }
+    );
+  }
+
   const user = getAuthenticatedUser(request);
   if (!user) {
     return NextResponse.json(
@@ -90,7 +100,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const ip = getClientIp(request);
   const rate = checkSlidingWindowRateLimit(
-    `chat:${user.id}:${ip}`,
+    `chat:${user.id}`,
     getChatRateLimitPerMinute(),
     60 * 1000
   );
@@ -177,14 +187,18 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const aiConfig = resolveAiConfig();
-  const reservation = reserveAiQuotaSlot({
-    userId: user.id,
-    ipAddress: ip,
-    endpoint: '/api/chat',
-    user,
-  });
-  const allowLiveAi = reservation.allowed;
-  const reservationId = reservation.allowed ? reservation.reservationId : null;
+  let allowLiveAi = false;
+  let reservationId: number | null = null;
+  if (aiConfig.configured) {
+    const reservation = reserveAiQuotaSlot({
+      userId: user.id,
+      ipAddress: ip,
+      endpoint: '/api/chat',
+      user,
+    });
+    allowLiveAi = reservation.allowed;
+    reservationId = reservation.allowed ? reservation.reservationId : null;
+  }
 
   const streamAbort = new AbortController();
   const onRequestAbort = () => {
@@ -196,13 +210,14 @@ export async function POST(request: Request): Promise<Response> {
     request.signal.addEventListener('abort', onRequestAbort, { once: true });
   }
 
+  let llmDispatched = false;
   let streamedAiDelta = false;
   let slotSettled = false;
 
   const settleQuotaSlot = (usedLiveAi: boolean) => {
     if (slotSettled) return;
     slotSettled = true;
-    const consumed = usedLiveAi || streamedAiDelta;
+    const consumed = usedLiveAi || llmDispatched || streamedAiDelta;
     if (reservationId !== null) {
       if (!consumed) {
         releaseAiQuotaSlot(reservationId, 'demo-protection');
@@ -278,9 +293,21 @@ export async function POST(request: Request): Promise<Response> {
           : allowLiveAi && aiConfig.configured && aiConfig.embeddingModel
           ? 'api'
           : undefined;
+        const rawApiVectorScorer =
+          vectorSource === 'api'
+            ? createSemanticVectorScorer(aiConfig, streamAbort.signal)
+            : null;
         const vectorScorer =
           localNodeScorer ||
-          (vectorSource === 'api' ? createSemanticVectorScorer(aiConfig) : null);
+          (rawApiVectorScorer
+            ? async (
+                query: string,
+                candidates: Parameters<typeof rawApiVectorScorer>[1]
+              ) => {
+                llmDispatched = true;
+                return rawApiVectorScorer(query, candidates);
+              }
+            : null);
         const ragRes = await ragEngine.searchHybridAsync(
           `${reportContext.itemTitle} ${sanitized.sanitizedText}`,
           {
@@ -410,6 +437,10 @@ export async function POST(request: Request): Promise<Response> {
               },
             ];
 
+            // 派发上游流式对话前立即锁定配额扣减，杜绝首字前断连白嫖上游模型调用
+            llmDispatched = true;
+            let capturedStreamError: unknown = null;
+
             const result = streamText({
               model: chatModel,
               system: systemPrompt,
@@ -419,24 +450,50 @@ export async function POST(request: Request): Promise<Response> {
                 streamAbort.signal,
                 AbortSignal.timeout(20000),
               ]),
+              onError: ({ error }) => {
+                capturedStreamError = error;
+              },
             });
 
-            for await (const chunk of result.textStream) {
+            for await (const part of result.fullStream) {
               if (streamAbort.signal.aborted) break;
-              if (chunk) {
-                const cleanChunk = chunk.replace(/\*\*/g, '').replace(/`/g, '');
+              if (part.type === 'text-delta') {
+                const cleanChunk = part.text.replace(/\*\*/g, '').replace(/`/g, '');
                 replyText += cleanChunk;
                 if (cleanChunk) {
                   streamedAiDelta = true;
                   safeEnqueue(encodeSse('delta', { delta: cleanChunk }));
                 }
+              } else if (part.type === 'error') {
+                capturedStreamError = part.error;
+                throw part.error instanceof Error
+                  ? part.error
+                  : new Error('上游模型返回错误分片');
+              } else if (part.type === 'abort') {
+                if (streamAbort.signal.aborted) break;
+                throw new Error('上游模型响应超时');
               }
             }
-            replyText = stripMarkdownFormatting(replyText).trim();
+
+            if (capturedStreamError) {
+              throw capturedStreamError instanceof Error
+                ? capturedStreamError
+                : new Error('上游模型流式传输中断');
+            }
+
+            const stripped = stripMarkdownFormatting(replyText).trim();
+            // P2-5: 对 FATAL / HIGH 报告强制执行确定性安全硬锁，拦截模型追问口误放松警示
+            const lockedReply = enforceCriticalSafetyTextLock(
+              reportContext.overallRisk,
+              stripped
+            );
+            replyText = lockedReply.text;
             usedLiveAi = replyText.length > 0;
           } catch {
             if (streamAbort.signal.aborted) return;
-            // 降级到下方确定性兜底回答，保证永不 500
+            // 清除半截截断文本，降级到下方完整确定性兜底回答，且 runtimeMode 诚实标记为 demo-protection
+            replyText = '';
+            usedLiveAi = false;
           }
         }
 
@@ -479,11 +536,11 @@ export async function POST(request: Request): Promise<Response> {
             quota: getUserQuotaInfo(user),
           })
         );
-      } catch (err) {
+      } catch {
         if (!streamAbort.signal.aborted) {
           safeEnqueue(
             encodeSse('error', {
-              error: err instanceof Error ? err.message : '追问处理失败，请重试',
+              error: '追问处理失败，请稍后重试',
             })
           );
         }

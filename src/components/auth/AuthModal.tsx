@@ -13,13 +13,11 @@ import { useMediLensStore } from '@/store/useMediLensStore';
 import { cn } from '@/lib/utils';
 
 export function AuthModal() {
-  const {
-    authModalOpen,
-    authModalReason,
-    demoLoginEnabled,
-    closeAuthModal,
-    applyAuthSuccess,
-  } = useMediLensStore();
+  const authModalOpen = useMediLensStore((s) => s.authModalOpen);
+  const authModalReason = useMediLensStore((s) => s.authModalReason);
+  const demoLoginEnabled = useMediLensStore((s) => s.demoLoginEnabled);
+  const closeAuthModal = useMediLensStore((s) => s.closeAuthModal);
+  const applyAuthSuccess = useMediLensStore((s) => s.applyAuthSuccess);
 
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [account, setAccount] = useState('');
@@ -46,8 +44,18 @@ export function AuthModal() {
   });
 
   useEffect(() => {
-    if (!authModalOpen) return;
+    if (!authModalOpen) {
+      setPassword('');
+      setError('');
+      return;
+    }
     setError('');
+    if (typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
   }, [authModalOpen]);
 
   const handleTabKeyDown = (
@@ -99,13 +107,26 @@ export function AuthModal() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => null)) as
+        | { error?: string; user?: unknown }
+        | null;
       if (!res.ok) {
-        setError(data.error || '操作失败，请检查填写内容');
+        setError(
+          data?.error ||
+            (res.status >= 500
+              ? '服务暂时不可用，请稍后重试'
+              : '操作失败，请检查填写内容')
+        );
+        return;
+      }
+      if (!data || !data.user) {
+        setError('服务器返回格式异常，请稍后重试');
         return;
       }
 
-      applyAuthSuccess(data);
+      applyAuthSuccess(
+        data as Parameters<typeof applyAuthSuccess>[0]
+      );
       setPassword('');
     } catch {
       setError('网络连接异常，请稍后重试');
@@ -122,12 +143,24 @@ export function AuthModal() {
         method: 'POST',
         credentials: 'same-origin',
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => null)) as
+        | { error?: string; user?: unknown }
+        | null;
       if (!res.ok) {
-        setError(data.error || '演示账号暂不可用');
+        setError(
+          data?.error ||
+            (res.status >= 500 ? '演示服务暂时不可用，请稍后重试' : '演示账号暂不可用')
+        );
         return;
       }
-      applyAuthSuccess(data);
+      if (!data || !data.user) {
+        setError('服务器返回格式异常，请稍后重试');
+        return;
+      }
+      applyAuthSuccess(
+        data as Parameters<typeof applyAuthSuccess>[0]
+      );
+      setPassword('');
     } catch {
       setError('网络连接异常，请稍后重试');
     } finally {
@@ -272,6 +305,7 @@ export function AuthModal() {
                   name="account"
                   type="text"
                   required
+                  maxLength={100}
                   autoComplete="username"
                   value={account}
                   onChange={(e) => setAccount(e.target.value)}
@@ -293,6 +327,8 @@ export function AuthModal() {
                     name="username"
                     type="text"
                     required
+                    minLength={2}
+                    maxLength={20}
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
@@ -312,6 +348,7 @@ export function AuthModal() {
                       id="auth-displayname"
                       name="displayName"
                       type="text"
+                      maxLength={24}
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="如：林同学"
@@ -329,6 +366,7 @@ export function AuthModal() {
                       id="auth-email"
                       name="email"
                       type="email"
+                      maxLength={100}
                       autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -345,14 +383,15 @@ export function AuthModal() {
                 htmlFor="auth-password"
                 className="block text-[13px] font-medium text-[var(--ink-primary)] mb-1.5"
               >
-                密码{tab === 'register' ? '（至少 6 位）' : ''}
+                密码{tab === 'register' ? '（6–64 位）' : ''}
               </label>
               <input
                 id="auth-password"
                 name="password"
                 type="password"
                 required
-                minLength={6}
+                minLength={tab === 'register' ? 6 : 1}
+                maxLength={64}
                 autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

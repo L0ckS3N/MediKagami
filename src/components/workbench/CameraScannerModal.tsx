@@ -78,15 +78,51 @@ export function CameraScannerModal({
       await videoEl.play();
 
       if (cancelledRef.current || reqId !== requestIdRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        if (streamRef.current === stream) {
-          streamRef.current = null;
-        }
+        stopActiveStream();
         return;
       }
 
-      setReady(true);
+      if (videoEl.readyState < 2 || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            videoEl.removeEventListener('loadeddata', onFrameReady);
+            videoEl.removeEventListener('playing', onFrameReady);
+            videoEl.removeEventListener('resize', onFrameReady);
+            window.clearTimeout(fallbackTimer);
+            resolve();
+          };
+          const onFrameReady = () => {
+            if (
+              cancelledRef.current ||
+              reqId !== requestIdRef.current ||
+              (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0)
+            ) {
+              finish();
+            }
+          };
+          const fallbackTimer = window.setTimeout(finish, 2500);
+          videoEl.addEventListener('loadeddata', onFrameReady);
+          videoEl.addEventListener('playing', onFrameReady);
+          videoEl.addEventListener('resize', onFrameReady);
+        });
+      }
+
+      if (cancelledRef.current || reqId !== requestIdRef.current) {
+        stopActiveStream();
+        return;
+      }
+
+      if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        setReady(true);
+      } else {
+        stopActiveStream();
+        setErrorMsg('摄像头画面未能成功初始化，请点击重试或直接使用“上传图片”功能。');
+      }
     } catch {
+      stopActiveStream();
       if (!cancelledRef.current && reqId === requestIdRef.current) {
         setErrorMsg('未检测到可用摄像头或未授予权限。您可以授予权限，或关闭后直接上传图片、选择预置标本。');
       }
@@ -105,10 +141,18 @@ export function CameraScannerModal({
 
   const handleSnap = () => {
     const video = videoRef.current;
-    if (!video || !ready) return;
+    if (
+      !video ||
+      !ready ||
+      video.readyState < 2 ||
+      video.videoWidth <= 0 ||
+      video.videoHeight <= 0
+    ) {
+      return;
+    }
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1024;
-    canvas.height = video.videoHeight || 768;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);

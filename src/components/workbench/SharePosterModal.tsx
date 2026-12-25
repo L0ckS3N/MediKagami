@@ -5,7 +5,9 @@ import { toPng } from 'html-to-image';
 import { CheckCircle2, Download, ShieldAlert, X } from 'lucide-react';
 import type { AnalysisResult } from '@/types/medilens';
 import { KagamiSeal, MediKagamiMark } from '@/components/brand/MediKagamiMark';
+import { RichText } from '@/components/ui/RichText';
 import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
+import { sanitizeDownloadFilename } from '@/lib/workbench-helpers';
 import { cn, getRiskMeta } from '@/lib/utils';
 
 interface SharePosterModalProps {
@@ -46,16 +48,24 @@ export function SharePosterModal({
     setExporting(true);
     setExportError(null);
     try {
+      // 禁掉 cacheBust 与全页字体内嵌，避免 html-to-image 对 200+ Noto CJK unicode-range 字体分片发起无缓存请求风暴
       const dataUrl = await toPng(posterRef.current, {
-        cacheBust: true,
+        skipFonts: true,
         pixelRatio: 2,
         backgroundColor: '#FCFBF8',
       });
+      const portionSuffix = hasPortionScale ? `-${portionMultiplier}x` : '';
+      const safeBase = sanitizeDownloadFilename(
+        `食药明鉴安全提示-${result.profileSnapshotName}-${result.itemTitle}${portionSuffix}`,
+        'medikagami-safety-poster'
+      );
       const a = document.createElement('a');
       a.href = dataUrl;
-      const portionSuffix = hasPortionScale ? `-${portionMultiplier}x` : '';
-      a.download = `食药明鉴安全提示-${result.profileSnapshotName}-${result.itemTitle}${portionSuffix}.png`;
+      a.download = `${safeBase}.png`;
+      a.style.display = 'none';
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       setExported(true);
     } catch {
       setExportError('长图生成失败，请重试或直接使用系统截屏保存');
@@ -260,9 +270,10 @@ export function SharePosterModal({
                   )}
                 </div>
                 {result.aiInsight && !hasPortionScale ? (
-                  <p className="text-[12px] text-[#4A5954] leading-[1.6] whitespace-pre-line">
-                    {result.aiInsight}
-                  </p>
+                  <RichText
+                    text={result.aiInsight}
+                    className="text-[12px] sm:text-[12px] text-[#4A5954] leading-[1.6]"
+                  />
                 ) : result.aiRecommendations.length > 0 ? (
                   result.aiRecommendations.slice(0, 3).map((rec, idx) => (
                     <p key={`${rec}-${idx}`} className="text-[12px] text-[#4A5954] leading-[1.6]">
@@ -270,9 +281,10 @@ export function SharePosterModal({
                     </p>
                   ))
                 ) : result.aiInsight ? (
-                  <p className="text-[12px] text-[#4A5954] leading-[1.6] whitespace-pre-line">
-                    {result.aiInsight}
-                  </p>
+                  <RichText
+                    text={result.aiInsight}
+                    className="text-[12px] sm:text-[12px] text-[#4A5954] leading-[1.6]"
+                  />
                 ) : null}
               </div>
 

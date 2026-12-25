@@ -61,7 +61,8 @@ export function buildDocVectorCacheKey(
  * 若未配置 AI_EMBEDDING_MODEL 则返回 null，引擎零开销走精确+BM25 混合通道。
  */
 export function createSemanticVectorScorer(
-  config: ResolvedAiConfig
+  config: ResolvedAiConfig,
+  abortSignal?: AbortSignal
 ): RagVectorScorer | null {
   if (!config.configured || !config.embeddingModel) {
     return null;
@@ -70,17 +71,24 @@ export function createSemanticVectorScorer(
   const { embeddingModel } = createAiProviderFromConfig(config);
   if (!embeddingModel) return null;
 
+  const combineSignal = (timeoutMs: number): AbortSignal =>
+    abortSignal
+      ? AbortSignal.any([abortSignal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs);
+
   return async (query: string, candidates: RagDocument[]) => {
     const scores = new Map<string, number>();
-    if (candidates.length === 0) return scores;
+    if (candidates.length === 0 || abortSignal?.aborted) return scores;
 
     const cache = getDocVectorCache();
 
     const queryResult = await embed({
       model: embeddingModel,
       value: query.slice(0, 256),
-      abortSignal: AbortSignal.timeout(1500),
+      abortSignal: combineSignal(1500),
     });
+
+    if (abortSignal?.aborted) return scores;
 
     const missingDocs = candidates.filter(
       (doc) => !cache.has(buildDocVectorCacheKey(config, doc.id))
@@ -89,12 +97,13 @@ export function createSemanticVectorScorer(
     if (missingDocs.length > 0) {
       const toEmbed = missingDocs.slice(0, MAX_EMBED_DOCS_PER_CALL);
       for (let offset = 0; offset < toEmbed.length; offset += EMBED_BATCH_SIZE) {
+        if (abortSignal?.aborted) break;
         const chunk = toEmbed.slice(offset, offset + EMBED_BATCH_SIZE);
         try {
           const batchResult = await embedMany({
             model: embeddingModel,
             values: chunk.map((d) => `${d.title} ${d.excerpt}`.slice(0, 280)),
-            abortSignal: AbortSignal.timeout(1600),
+            abortSignal: combineSignal(1600),
           });
           chunk.forEach((doc, idx) => {
             const vec = batchResult.embeddings[idx];
@@ -103,6 +112,7 @@ export function createSemanticVectorScorer(
             }
           });
         } catch (err) {
+          if (abortSignal?.aborted) break;
           // 若尚无任何可用缓存向量且首个批次失败则向上抛出；否则保留已缓存向量继续打分
           if (offset === 0 && missingDocs.length === candidates.length) {
             throw err;

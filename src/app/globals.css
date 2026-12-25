@@ -10,27 +10,13 @@
   /* Locked Project Color Palette + Emerald-to-Orange Optical Prism Spectrum */
   --bg-canvas: #F6F5F0;
   --bg-surface: #FCFBF8;
-  --bg-obsidian: #0B1210;
-  --bg-pine: #101C18;
 
   --ink-primary: #0F1916;
   --ink-secondary: #4A5954;
-  --ink-on-dark: #F6F5F0;
-  --ink-on-dark-muted: rgba(246, 245, 240, 0.78);
 
-  --accent-emerald-50: #ECFDF5;
-  --accent-emerald-100: #D1FAE5;
-  --accent-emerald-400: #34D399;
   --accent-emerald-500: #10B981;
   --accent-emerald: #0D7A5A;
-  --accent-emerald-700: #0A5E45;
   --accent-emerald-900: #063B2C;
-
-  --accent-amber-400: #FBBF24;
-  --accent-amber: #F59E0B;
-  --accent-orange-400: #FB923C;
-  --accent-orange: #EA6A12;
-  --accent-orange-text: #B8530A;
 
   --prism-gradient-h: linear-gradient(90deg, #0A6248 0%, #10B981 36%, #F5A61A 68%, #EA5E0C 100%);
   --prism-gradient-h-dark: linear-gradient(90deg, #10B981 0%, #34D399 34%, #FBBF24 68%, #FB923C 100%);
@@ -40,17 +26,8 @@
   --prism-gradient-text-dark: linear-gradient(96deg, #34D399 0%, #6EE7B7 32%, #FBBF24 68%, #FB923C 100%);
   --prism-gradient-cta: linear-gradient(95deg, #34D399 0%, #10B981 26%, #FBBF24 70%, #FB923C 100%);
 
-  --risk-safe: #0B7A53;
-  --risk-safe-bg: #E7F7F0;
-  --risk-caution: #945200;
-  --risk-caution-bg: #FEF6E4;
-  --risk-danger: #D92D20;
-  --risk-danger-bg: #FEECEB;
-
   --border-hairline: rgba(15, 25, 22, 0.12);
   --border-strong: rgba(15, 25, 22, 0.24);
-  --border-dark-hairline: rgba(246, 245, 240, 0.14);
-  --border-width: 1px;
   --focus-ring: #0D7A5A;
 }
 
@@ -119,21 +96,6 @@ body {
   color: #FFFFFF;
 }
 
-/* 建筑感细线容器 */
-.folio-surface {
-  background-color: var(--bg-surface);
-  border: var(--border-width) solid var(--border-hairline);
-}
-
-.folio-canvas {
-  background-color: var(--bg-canvas);
-  border: var(--border-width) solid var(--border-hairline);
-}
-
-.folio-rule {
-  border-color: var(--border-hairline);
-}
-
 /* 绿 → 琥珀 → 橙光学折光光谱工具类 */
 .bg-prism-bar {
   background-image: var(--prism-gradient-h);
@@ -141,10 +103,6 @@ body {
 
 .bg-prism-bar-dark {
   background-image: var(--prism-gradient-h-dark);
-}
-
-.bg-prism-beam {
-  background-image: var(--prism-gradient-v);
 }
 
 .bg-prism-beam-dark {

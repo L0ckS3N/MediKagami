@@ -4,7 +4,12 @@ import { getUserQuotaInfo } from './auth';
 
 interface SlidingWindowEntry {
   timestamps: number[];
+  windowMs: number;
+  expiresAt: number;
 }
+
+const SOFT_CLEANUP_BUCKET_THRESHOLD = 2000;
+export const MAX_RATE_LIMIT_BUCKETS = 10000;
 
 declare global {
   var __medikagamiRateLimitStore: Map<string, SlidingWindowEntry> | undefined;
@@ -29,16 +34,23 @@ function sanitizeIpToken(raw: string | null | undefined): string | null {
   return trimmed;
 }
 
+export function isTrustProxyEnabled(): boolean {
+  return process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
+}
+
 export function getClientIp(request: Request): string {
-  const trustProxy =
-    process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
-  if (!trustProxy) {
+  if (!isTrustProxyEnabled()) {
     return 'direct';
   }
 
-  const realIp = sanitizeIpToken(request.headers.get('x-real-ip'));
-  if (realIp) return realIp;
+  // 允许运维显式指定可信代理头（如 cf-connecting-ip / x-real-ip）
+  const configuredHeader = process.env.TRUST_PROXY_HEADER?.trim().toLowerCase();
+  if (configuredHeader && configuredHeader !== 'x-forwarded-for') {
+    const explicitIp = sanitizeIpToken(request.headers.get(configuredHeader));
+    if (explicitIp) return explicitIp;
+  }
 
+  // 默认优先取 X-Forwarded-For 最右侧可信跳，防止在仅维护 XFF 的反代后伪造 X-Real-IP 绕过限流
   const xff = request.headers.get('x-forwarded-for');
   if (xff) {
     const parts = xff
@@ -50,7 +62,115 @@ export function getClientIp(request: Request): string {
     if (rightmost) return rightmost;
   }
 
+  const realIp = sanitizeIpToken(request.headers.get('x-real-ip'));
+  if (realIp) return realIp;
+
   return 'direct';
+}
+
+function collectAllowedOriginsForRequest(request: Request): Set<string> {
+  const allowed = new Set<string>();
+  let urlProto = 'http:';
+  try {
+    const parsed = new URL(request.url);
+    allowed.add(parsed.origin);
+    urlProto = parsed.protocol;
+  } catch {
+    // ignore malformed request.url
+  }
+
+  const host = request.headers.get('host')?.trim();
+  if (host && !/[\s/\\@]/.test(host)) {
+    allowed.add(`${urlProto}//${host}`);
+  }
+
+  if (isTrustProxyEnabled()) {
+    const rawProto = request.headers
+      .get('x-forwarded-proto')
+      ?.split(',')[0]
+      ?.trim()
+      .toLowerCase();
+    const proto = rawProto === 'https' || rawProto === 'http' ? `${rawProto}:` : urlProto;
+    const rawForwardedHost = request.headers
+      .get('x-forwarded-host')
+      ?.split(',')[0]
+      ?.trim();
+    if (rawForwardedHost && !/[\s/\\@]/.test(rawForwardedHost)) {
+      allowed.add(`${proto}//${rawForwardedHost}`);
+    }
+    if (host && !/[\s/\\@]/.test(host)) {
+      allowed.add(`${proto}//${host}`);
+    }
+  }
+
+  return allowed;
+}
+
+export type MutationOriginCheckResult =
+  | { ok: true }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 变更接口 CSRF / 同源来源与 Content-Type 防护校验：
+ * 1) 拦截浏览器跨站 Sec-Fetch-Site（cross-site / same-site 均拒绝，仅放行 same-origin / none）；
+ * 2) 携带 Origin 时必须与本站同源（拒绝 Origin: null 或外站源）；
+ * 3) 对 JSON 写入接口强制校验 Content-Type: application/json（阻断表单简单请求 CSRF）。
+ */
+export function verifyMutationRequestOrigin(
+  request: Request,
+  options?: { requireJson?: boolean }
+): MutationOriginCheckResult {
+  const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    return {
+      ok: false,
+      status: 403,
+      error: '跨站请求已被安全策略拦截',
+    };
+  }
+
+  const originHeader = request.headers.get('origin')?.trim();
+  if (originHeader) {
+    if (originHeader.toLowerCase() === 'null') {
+      return {
+        ok: false,
+        status: 403,
+        error: '缺少合法请求来源，已被安全策略拦截',
+      };
+    }
+    let normalizedOrigin: string;
+    try {
+      normalizedOrigin = new URL(originHeader).origin;
+    } catch {
+      return {
+        ok: false,
+        status: 403,
+        error: '请求来源格式无效，已被安全策略拦截',
+      };
+    }
+    const allowedOrigins = collectAllowedOriginsForRequest(request);
+    if (!allowedOrigins.has(normalizedOrigin)) {
+      return {
+        ok: false,
+        status: 403,
+        error: '请求来源与当前站点不一致，已被安全策略拦截',
+      };
+    }
+  }
+
+  if (options?.requireJson) {
+    const contentType = request.headers.get('content-type')?.trim().toLowerCase() ?? '';
+    const mediaType = contentType.split(';')[0]?.trim();
+    if (mediaType !== 'application/json') {
+      return {
+        ok: false,
+        status: 415,
+        error: '仅接受 application/json 请求体',
+      };
+    }
+  }
+
+  return { ok: true };
 }
 
 export interface RateLimitResult {
@@ -68,13 +188,18 @@ export function checkSlidingWindowRateLimit(
 ): RateLimitResult {
   const store = getRateLimitStore();
   const cutoff = now - windowMs;
-  const entry = store.get(bucketKey) ?? { timestamps: [] };
-  const active = entry.timestamps.filter((t) => t > cutoff);
+  const entry = store.get(bucketKey);
+  const active = entry ? entry.timestamps.filter((t) => t > cutoff) : [];
 
   if (active.length >= limit) {
     const oldest = active[0] ?? now;
+    const newest = active[active.length - 1] ?? now;
     const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
-    store.set(bucketKey, { timestamps: active });
+    store.set(bucketKey, {
+      timestamps: active,
+      windowMs,
+      expiresAt: newest + windowMs,
+    });
     return {
       allowed: false,
       limit,
@@ -84,14 +209,30 @@ export function checkSlidingWindowRateLimit(
   }
 
   active.push(now);
-  store.set(bucketKey, { timestamps: active });
+  store.set(bucketKey, {
+    timestamps: active,
+    windowMs,
+    expiresAt: now + windowMs,
+  });
 
-  // 轻量防内存泄漏：当桶数超过 2000 时顺手清理过期桶
-  if (store.size > 2000) {
+  // 按各桶自身 expiresAt 清理过期条目，绝不用当前短窗口误杀 5 分钟/10 分钟登录与注册锁
+  if (store.size > SOFT_CLEANUP_BUCKET_THRESHOLD) {
     for (const [k, v] of store.entries()) {
-      if (v.timestamps.every((t) => t <= cutoff)) {
+      if (v.expiresAt <= now) {
         store.delete(k);
       }
+    }
+  }
+
+  // 硬容量上限保护：遭遇随机桶洪泛时分批淘汰最早过期的 10% 短窗口桶（均摊 O(1) 防 CPU 放大），保住长周期安全锁与进程内存
+  if (store.size > MAX_RATE_LIMIT_BUCKETS) {
+    const targetSize = Math.floor(MAX_RATE_LIMIT_BUCKETS * 0.9);
+    const toEvict = store.size - targetSize;
+    const sortedByExpiry = Array.from(store.entries())
+      .filter(([k]) => k !== bucketKey)
+      .sort((a, b) => a[1].expiresAt - b[1].expiresAt);
+    for (let i = 0; i < toEvict && i < sortedByExpiry.length; i++) {
+      store.delete(sortedByExpiry[i][0]);
     }
   }
 

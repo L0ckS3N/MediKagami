@@ -10,6 +10,16 @@ import {
   resolveMedicationActives,
 } from '@/lib/deterministic-engine';
 import { useDialogFocusTrap } from '@/lib/use-dialog-focus';
+import {
+  MAX_MED_ACTIVE_COUNT,
+  MAX_MED_ACTIVE_LENGTH,
+  MAX_MED_BRAND_LENGTH,
+  MAX_PROFILE_MEDICATIONS,
+  MAX_PROFILE_NAME_LENGTH,
+  MAX_PROFILE_TAG_COUNT,
+  MAX_PROFILE_TAG_LENGTH,
+  MAX_PROFILES_PER_ACCOUNT,
+} from '@/lib/workbench-helpers';
 import { useMediLensStore } from '@/store/useMediLensStore';
 import { cn } from '@/lib/utils';
 
@@ -142,27 +152,58 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
     return evaluated.conflicts;
   }, [activeProfile]);
 
+  const getLatestActiveProfile = (): FamilyProfile | undefined => {
+    const state = useMediLensStore.getState();
+    return (
+      state.profiles.find((p) => p.id === (activeProfile?.id ?? state.activeProfileId)) ||
+      state.profiles[0]
+    );
+  };
+
   const toggleCondition = async (cond: string) => {
-    if (!activeProfile) return;
-    const exists = activeProfile.conditions.includes(cond);
+    const latest = getLatestActiveProfile();
+    if (!latest) return;
+    const exists = latest.conditions.includes(cond);
+    if (!exists && latest.conditions.length >= MAX_PROFILE_TAG_COUNT) {
+      setConditionFormError(
+        `最多支持保留 ${MAX_PROFILE_TAG_COUNT} 项健康状况标签，请先移除旧标签后再添加`
+      );
+      return;
+    }
+    setConditionFormError('');
     const nextConditions = exists
-      ? activeProfile.conditions.filter((c) => c !== cond)
-      : [...activeProfile.conditions, cond];
-    await upsertProfile({ ...activeProfile, conditions: nextConditions });
+      ? latest.conditions.filter((c) => c !== cond)
+      : [...latest.conditions, cond];
+    await upsertProfile({ ...latest, conditions: nextConditions });
   };
 
   const toggleAllergen = async (allergen: string) => {
-    if (!activeProfile) return;
-    const exists = activeProfile.allergens.includes(allergen);
+    const latest = getLatestActiveProfile();
+    if (!latest) return;
+    const exists = latest.allergens.includes(allergen);
+    if (!exists && latest.allergens.length >= MAX_PROFILE_TAG_COUNT) {
+      setAllergenFormError(
+        `最多支持保留 ${MAX_PROFILE_TAG_COUNT} 项过敏原标签，请先移除旧标签后再添加`
+      );
+      return;
+    }
+    setAllergenFormError('');
     const nextAllergens = exists
-      ? activeProfile.allergens.filter((a) => a !== allergen)
-      : [...activeProfile.allergens, allergen];
-    await upsertProfile({ ...activeProfile, allergens: nextAllergens });
+      ? latest.allergens.filter((a) => a !== allergen)
+      : [...latest.allergens, allergen];
+    await upsertProfile({ ...latest, allergens: nextAllergens });
   };
 
   const handleAddCustomCondition = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProfile) return;
+    const latest = getLatestActiveProfile();
+    if (!latest) return;
+    if (latest.conditions.length >= MAX_PROFILE_TAG_COUNT) {
+      setConditionFormError(
+        `最多支持保留 ${MAX_PROFILE_TAG_COUNT} 项健康状况标签，请先移除旧标签后再添加`
+      );
+      return;
+    }
     if (!customConditionInput.trim()) {
       setConditionFormError('请输入自定义健康状况后再添加');
       customConditionRef.current?.focus();
@@ -170,7 +211,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
     }
     const incoming = customConditionInput
       .split(/[、,，\n]+/)
-      .map((s) => s.trim().slice(0, 32))
+      .map((s) => s.trim().slice(0, MAX_PROFILE_TAG_LENGTH))
       .filter(Boolean);
     if (incoming.length === 0) {
       setConditionFormError('请输入自定义健康状况后再添加');
@@ -178,17 +219,24 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
       return;
     }
     setConditionFormError('');
-    const merged = Array.from(new Set([...activeProfile.conditions, ...incoming])).slice(
+    const merged = Array.from(new Set([...latest.conditions, ...incoming])).slice(
       0,
-      12
+      MAX_PROFILE_TAG_COUNT
     );
-    await upsertProfile({ ...activeProfile, conditions: merged });
+    await upsertProfile({ ...latest, conditions: merged });
     setCustomConditionInput('');
   };
 
   const handleAddCustomAllergen = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProfile) return;
+    const latest = getLatestActiveProfile();
+    if (!latest) return;
+    if (latest.allergens.length >= MAX_PROFILE_TAG_COUNT) {
+      setAllergenFormError(
+        `最多支持保留 ${MAX_PROFILE_TAG_COUNT} 项过敏原标签，请先移除旧标签后再添加`
+      );
+      return;
+    }
     if (!customAllergenInput.trim()) {
       setAllergenFormError('请输入自定义过敏原名称后再添加');
       customAllergenRef.current?.focus();
@@ -196,7 +244,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
     }
     const incoming = customAllergenInput
       .split(/[、,，\n]+/)
-      .map((s) => s.trim().slice(0, 32))
+      .map((s) => s.trim().slice(0, MAX_PROFILE_TAG_LENGTH))
       .filter(Boolean);
     if (incoming.length === 0) {
       setAllergenFormError('请输入自定义过敏原名称后再添加');
@@ -204,20 +252,28 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
       return;
     }
     setAllergenFormError('');
-    const merged = Array.from(new Set([...activeProfile.allergens, ...incoming])).slice(
+    const merged = Array.from(new Set([...latest.allergens, ...incoming])).slice(
       0,
-      12
+      MAX_PROFILE_TAG_COUNT
     );
-    await upsertProfile({ ...activeProfile, allergens: merged });
+    await upsertProfile({ ...latest, allergens: merged });
     setCustomAllergenInput('');
   };
 
   const handleQuickAddMed = async (preset: Omit<ActiveMedication, 'id'>) => {
-    if (!activeProfile) return;
-    if (activeProfile.medications.some((m) => m.brandName === preset.brandName)) {
+    const latest = getLatestActiveProfile();
+    if (!latest) return;
+    if (latest.medications.some((m) => m.brandName === preset.brandName)) {
       return;
     }
-    await addMedicationToProfile(activeProfile.id, {
+    if (latest.medications.length >= MAX_PROFILE_MEDICATIONS) {
+      setMedFormError(
+        `单个档案最多支持保存 ${MAX_PROFILE_MEDICATIONS} 种常备药，请先移出闲置药品后再添加`
+      );
+      return;
+    }
+    setMedFormError('');
+    await addMedicationToProfile(latest.id, {
       ...preset,
       id: `med-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     });
@@ -225,25 +281,47 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
 
   const handleAddCustomMed = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProfile) return;
-    if (!customMedName.trim()) {
+    const latest = getLatestActiveProfile();
+    if (!latest) return;
+    if (latest.medications.length >= MAX_PROFILE_MEDICATIONS) {
+      setMedFormError(
+        `单个档案最多支持保存 ${MAX_PROFILE_MEDICATIONS} 种常备药，请先移出闲置药品后再添加`
+      );
+      return;
+    }
+    const trimmedName = customMedName.trim();
+    if (!trimmedName) {
       setMedFormError('请输入药品名称后再添加');
       customMedNameRef.current?.focus();
       return;
     }
+    if (trimmedName.length > MAX_MED_BRAND_LENGTH) {
+      setMedFormError(`药品名称最多 ${MAX_MED_BRAND_LENGTH} 个字符`);
+      customMedNameRef.current?.focus();
+      return;
+    }
     setMedFormError('');
-    const trimmedName = customMedName.trim();
     const rawActiveText = customMedActive.trim();
-    const actives = rawActiveText
+    const rawActives = rawActiveText
       ? resolveMedicationActives(
           trimmedName,
           rawActiveText.split(/[、,，\s]+/).filter(Boolean)
         )
       : expandDrugBrandToActives(trimmedName).activeIngredients;
-    await addMedicationToProfile(activeProfile.id, {
+    const actives = Array.from(
+      new Set(
+        rawActives
+          .map((item) => item.trim().slice(0, MAX_MED_ACTIVE_LENGTH))
+          .filter(Boolean)
+      )
+    ).slice(0, MAX_MED_ACTIVE_COUNT);
+    await addMedicationToProfile(latest.id, {
       id: `med-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      brandName: trimmedName,
-      activeIngredients: actives.length > 0 ? actives : [trimmedName],
+      brandName: trimmedName.slice(0, MAX_MED_BRAND_LENGTH),
+      activeIngredients:
+        actives.length > 0
+          ? actives
+          : [trimmedName.slice(0, MAX_MED_ACTIVE_LENGTH)],
       dosageNote: '按说明书服用',
       scheduleHint: '已加入常备药箱自动核对',
     });
@@ -253,8 +331,21 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
 
   const handleCreateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) {
+    const currentProfiles = useMediLensStore.getState().profiles;
+    if (currentProfiles.length >= MAX_PROFILES_PER_ACCOUNT) {
+      setProfileFormError(
+        `最多支持保存 ${MAX_PROFILES_PER_ACCOUNT} 个健康档案，请先删除闲置档案后再创建`
+      );
+      return;
+    }
+    const trimmedName = newName.trim();
+    if (!trimmedName) {
       setProfileFormError('请输入人群称呼后再创建档案');
+      newNameRef.current?.focus();
+      return;
+    }
+    if (trimmedName.length > MAX_PROFILE_NAME_LENGTH) {
+      setProfileFormError(`档案称呼最多 ${MAX_PROFILE_NAME_LENGTH} 个字符`);
       newNameRef.current?.focus();
       return;
     }
@@ -262,7 +353,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
     const ageNum = Math.max(1, Math.min(110, Number(newAge) || 30));
     const created: FamilyProfile = {
       id: `profile-${Date.now()}`,
-      name: newName.trim(),
+      name: trimmedName.slice(0, MAX_PROFILE_NAME_LENGTH),
       roleLabel: ageNum >= 60 ? '老人档案' : ageNum <= 12 ? '儿童档案' : '青年档案',
       age: ageNum,
       avatarEmoji: ageNum >= 60 ? '👵' : ageNum <= 12 ? '🧒' : '🧑',
@@ -271,10 +362,10 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
       allergens: [],
       medications: [],
       dailyLimits: {
-        sugarGrams: ageNum <= 12 ? 15 : 25,
-        sodiumMg: ageNum >= 60 ? 1500 : 2000,
-        fatGrams: 50,
-        energyKj: 7500,
+        sugarGrams: ageNum <= 12 ? 15 : ageNum >= 60 ? 18 : 25,
+        sodiumMg: ageNum <= 12 ? 1200 : ageNum >= 60 ? 1500 : 2000,
+        fatGrams: ageNum <= 12 ? 40 : ageNum >= 60 ? 45 : 55,
+        energyKj: ageNum <= 12 ? 5600 : ageNum >= 60 ? 7200 : 7500,
       },
       summaryNote: '人群健康档案',
     };
@@ -715,16 +806,25 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
 
                   {/* 常用药快速添加 */}
                   <div>
-                    <p className="text-[12px] font-medium text-[#6B4510] mb-1.5">
-                      常用药一键录入
-                    </p>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <p className="text-[12px] font-medium text-[#6B4510]">
+                        常用药一键录入
+                      </p>
+                      <span className="font-mono text-[10.5px] tabular-num text-[#6B4510]">
+                        {activeProfile.medications.length}/{MAX_PROFILE_MEDICATIONS}
+                      </span>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_MED_PRESETS.map((preset) => (
                         <button
                           key={preset.brandName}
                           type="button"
+                          disabled={
+                            activeProfile.medications.length >=
+                            MAX_PROFILE_MEDICATIONS
+                          }
                           onClick={() => void handleQuickAddMed(preset)}
-                          className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--bg-surface)] border border-risk-caution/45 px-2.5 py-1 text-[12px] font-medium text-[#6B4510] hover:bg-risk-cautionBg transition-colors duration-150"
+                          className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--bg-surface)] border border-risk-caution/45 px-2.5 py-1 text-[12px] font-medium text-[#6B4510] hover:bg-risk-cautionBg disabled:opacity-45 transition-colors duration-150"
                         >
                           <Plus className="h-3 w-3 shrink-0" />
                           <span>{preset.brandName.split('（')[0]}</span>
@@ -746,6 +846,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                         ref={customMedNameRef}
                         id="custom-med-name"
                         type="text"
+                        maxLength={MAX_MED_BRAND_LENGTH}
                         aria-invalid={Boolean(medFormError)}
                         aria-describedby={medFormError ? 'custom-med-error' : undefined}
                         placeholder="药品名称（如：布洛芬）"
@@ -767,6 +868,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                       <input
                         id="custom-med-active"
                         type="text"
+                        maxLength={120}
                         placeholder="有效成分（可选）"
                         value={customMedActive}
                         onChange={(e) => setCustomMedActive(e.target.value)}
@@ -774,7 +876,11 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                       />
                       <button
                         type="submit"
-                        className="sm:col-span-2 h-9 rounded-[4px] bg-[#0B1210] text-[#F6F5F0] text-[13px] font-medium hover:bg-emeraldLab-700 transition-colors duration-150 enabled:active:scale-[0.96]"
+                        disabled={
+                          activeProfile.medications.length >=
+                          MAX_PROFILE_MEDICATIONS
+                        }
+                        className="sm:col-span-2 h-9 rounded-[4px] bg-[#0B1210] text-[#F6F5F0] text-[13px] font-medium hover:bg-emeraldLab-700 disabled:opacity-45 transition-colors duration-150 enabled:active:scale-[0.96]"
                       >
                         添加
                       </button>
@@ -811,6 +917,7 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                     ref={newNameRef}
                     id="new-member-name"
                     type="text"
+                    maxLength={MAX_PROFILE_NAME_LENGTH}
                     aria-invalid={Boolean(profileFormError)}
                     aria-describedby={
                       profileFormError ? 'new-member-name-error' : undefined
@@ -843,7 +950,8 @@ export function FamilyDrawer({ open, onClose }: FamilyDrawerProps) {
                   />
                   <button
                     type="submit"
-                    className="sm:col-span-3 h-9 rounded-[4px] bg-emeraldLab-700 text-white text-[13px] font-medium hover:bg-emeraldLab-600 transition-colors duration-150 enabled:active:scale-[0.96]"
+                    disabled={profiles.length >= MAX_PROFILES_PER_ACCOUNT}
+                    className="sm:col-span-3 h-9 rounded-[4px] bg-emeraldLab-700 text-white text-[13px] font-medium hover:bg-emeraldLab-600 disabled:opacity-45 transition-colors duration-150 enabled:active:scale-[0.96]"
                   >
                     创建
                   </button>

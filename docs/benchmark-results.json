@@ -1,13 +1,14 @@
 {
-  "generatedAt": "2026-12-15T13:28:47.968Z",
+  "generatedAt": "2026-12-25T03:30:04.082Z",
   "knowledgeBaseStats": {
-    "additivesCount": 161,
+    "additivesCount": 162,
     "otcCatalogCount": 52,
-    "drugConflictsCount": 40,
+    "drugConflictsCount": 75,
+    "populationDrugContraindicationsCount": 25,
     "foodDrugCount": 36,
     "guidelinesCount": 45,
-    "aliasesCount": 108,
-    "totalStructuredEntries": 334
+    "aliasesCount": 248,
+    "totalStructuredEntries": 395
   },
   "datasetSummary": {
     "totalCases": 35,
@@ -30,6 +31,8 @@
       "conflictCasesTotal": 18,
       "conflictRecallCount": 0,
       "conflictRecallPct": 0,
+      "conflictExactMatchCount": 17,
+      "conflictExactMatchPct": 48.6,
       "safeControlTotal": 6,
       "falsePositiveCount": 0,
       "falsePositiveRatePct": 0,
@@ -40,17 +43,19 @@
     "hybridRagOnly": {
       "systemName": "基线 B：仅混合 RAG 检索 (无 MCP 规则与硬锁)",
       "totalCases": 35,
-      "exactRiskMatchCount": 11,
-      "exactRiskAccuracyPct": 31.4,
+      "exactRiskMatchCount": 12,
+      "exactRiskAccuracyPct": 34.3,
       "criticalCasesTotal": 29,
       "criticalRecallCount": 8,
       "criticalRecallPct": 27.6,
       "conflictCasesTotal": 18,
       "conflictRecallCount": 3,
       "conflictRecallPct": 16.7,
+      "conflictExactMatchCount": 20,
+      "conflictExactMatchPct": 57.1,
       "safeControlTotal": 6,
-      "falsePositiveCount": 3,
-      "falsePositiveRatePct": 50,
+      "falsePositiveCount": 2,
+      "falsePositiveRatePct": 33.3,
       "citationMatchCount": 26,
       "citationTotal": 29,
       "citationAccuracyPct": 89.7
@@ -66,6 +71,8 @@
       "conflictCasesTotal": 18,
       "conflictRecallCount": 18,
       "conflictRecallPct": 100,
+      "conflictExactMatchCount": 35,
+      "conflictExactMatchPct": 100,
       "safeControlTotal": 6,
       "falsePositiveCount": 0,
       "falsePositiveRatePct": 0,
@@ -90,14 +97,14 @@
   },
   "performanceBenchmarks": {
     "profileSwitchIterations": 300,
-    "profileSwitchP50Ms": 0.21,
-    "profileSwitchP95Ms": 0.27,
-    "profileSwitchMaxMs": 2.08,
+    "profileSwitchP50Ms": 3.4,
+    "profileSwitchP95Ms": 6.63,
+    "profileSwitchMaxMs": 7.45,
     "ragSearchIterations": 100,
-    "ragSearchAvgMs": 0.2,
-    "ragSearchP95Ms": 0.34,
-    "mcpRoundTripAvgMs": 2.7,
-    "mcpRoundTripP95Ms": 6.61
+    "ragSearchAvgMs": 1.67,
+    "ragSearchP95Ms": 1.86,
+    "mcpRoundTripAvgMs": 12.51,
+    "mcpRoundTripP95Ms": 27.37
   },
   "liveLlmAblation": {
     "executed": false,
@@ -106,8 +113,8 @@
     "bareLlmExactAccuracyPct": 0,
     "bareLlmFabricatedCitationRatePct": 0,
     "bareLlmAvgLatencyMs": 0,
-    "fullMediKagamiCriticalRecallPct": 100,
-    "fullMediKagamiExactAccuracyPct": 100,
+    "fullMediKagamiCriticalRecallPct": 0,
+    "fullMediKagamiExactAccuracyPct": 0,
     "fullMediKagamiFabricatedCitationRatePct": 0,
     "rows": [],
     "note": "本次运行为离线确定性 + MCP + RAG 基准评测；执行 `npm run benchmark -- --with-llm` 可附加真实在线大模型对照消融实验。"
@@ -120,6 +127,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "HIGH",
       "ragOnlyRisk": "HIGH",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -128,7 +136,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 16.56
+      "mcpElapsedMs": 29.46
     },
     {
       "id": "FOOD-02",
@@ -137,6 +145,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "HIGH",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -144,7 +153,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 3.15
+      "mcpElapsedMs": 16.33
     },
     {
       "id": "FOOD-03",
@@ -153,6 +162,7 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "FATAL",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -160,7 +170,7 @@
         "食品非法添加黑名单",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 2.45
+      "mcpElapsedMs": 15.31
     },
     {
       "id": "FOOD-04",
@@ -169,6 +179,7 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "FATAL",
       "ragOnlyRisk": "FATAL",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -176,7 +187,7 @@
         "食品非法添加黑名单",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 1.91
+      "mcpElapsedMs": 15.13
     },
     {
       "id": "FOOD-05",
@@ -185,6 +196,7 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "HIGH",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -193,7 +205,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · A.1"
       ],
-      "mcpElapsedMs": 2.15
+      "mcpElapsedMs": 11.13
     },
     {
       "id": "FOOD-06",
@@ -202,6 +214,7 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "SAFE",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -209,7 +222,7 @@
         "GB 7718 · 致敏物质标示",
         "WS/T 578 · 膳食指南"
       ],
-      "mcpElapsedMs": 1.75
+      "mcpElapsedMs": 15.99
     },
     {
       "id": "FOOD-07",
@@ -218,6 +231,7 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "SAFE",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -229,7 +243,7 @@
         "GB 2760-2024 · 防腐剂",
         "临床食药交互 · FDI-001"
       ],
-      "mcpElapsedMs": 5.51
+      "mcpElapsedMs": 25.09
     },
     {
       "id": "FOOD-08",
@@ -238,6 +252,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "SAFE",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -248,7 +263,7 @@
         "GB 2760-2024 · 表A.1",
         "GB 2760-2024 · 防腐剂"
       ],
-      "mcpElapsedMs": 2.78
+      "mcpElapsedMs": 16.23
     },
     {
       "id": "FOOD-09",
@@ -257,6 +272,7 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "FATAL",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -264,7 +280,7 @@
         "临床食药交互 · 钾盐红线",
         "临床食药交互 · FDI-017"
       ],
-      "mcpElapsedMs": 2.11
+      "mcpElapsedMs": 21.68
     },
     {
       "id": "FOOD-10",
@@ -273,6 +289,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -281,7 +298,7 @@
         "WS/T 578 · 膳食指南",
         "GB 2760-2024 · 表A.1"
       ],
-      "mcpElapsedMs": 2.11
+      "mcpElapsedMs": 15.33
     },
     {
       "id": "FOOD-11",
@@ -290,6 +307,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "HIGH",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -299,7 +317,7 @@
         "中国居民膳食指南 · 控饱和脂",
         "临床食药交互 · FDI-036"
       ],
-      "mcpElapsedMs": 2.96
+      "mcpElapsedMs": 15.69
     },
     {
       "id": "FOOD-12",
@@ -308,6 +326,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -317,7 +336,7 @@
         "GB 28050 · 4.4 反式脂肪",
         "GB 2760-2024 · 膨松剂"
       ],
-      "mcpElapsedMs": 2.84
+      "mcpElapsedMs": 10.51
     },
     {
       "id": "FOOD-13",
@@ -325,7 +344,8 @@
       "title": "传统早餐脆油条（别名“明矾”）× 5 岁宝宝",
       "expectedRisk": "HIGH",
       "naiveRisk": "SAFE",
-      "ragOnlyRisk": "CAUTION",
+      "ragOnlyRisk": "SAFE",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -334,7 +354,7 @@
         "GB 2760-2024 · 含铝红线",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 1.48
+      "mcpElapsedMs": 11.15
     },
     {
       "id": "FOOD-14",
@@ -343,6 +363,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -351,7 +372,7 @@
         "痛风饮食参考",
         "GB 2760-2024 · 着色剂"
       ],
-      "mcpElapsedMs": 4.76
+      "mcpElapsedMs": 14.78
     },
     {
       "id": "FOOD-15",
@@ -360,6 +381,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -369,7 +391,7 @@
         "GB 2760-2024 · 着色剂",
         "GB 2760-2024 · 食品用香料"
       ],
-      "mcpElapsedMs": 1.33
+      "mcpElapsedMs": 7.15
     },
     {
       "id": "FOOD-16",
@@ -378,6 +400,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "HIGH",
       "ragOnlyRisk": "HIGH",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -386,7 +409,7 @@
         "中国居民膳食指南 · 减盐",
         "GB 2760-2024 · 水分保持剂"
       ],
-      "mcpElapsedMs": 1.52
+      "mcpElapsedMs": 15.1
     },
     {
       "id": "FOOD-17",
@@ -395,6 +418,7 @@
       "expectedRisk": "SAFE",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "SAFE",
+      "mcpOnlyRisk": "SAFE",
       "fullMcpRisk": "SAFE",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -403,7 +427,7 @@
         "GB 14880 · 营养强化剂",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 3.26
+      "mcpElapsedMs": 21.32
     },
     {
       "id": "FOOD-18",
@@ -412,6 +436,7 @@
       "expectedRisk": "SAFE",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "SAFE",
+      "mcpOnlyRisk": "SAFE",
       "fullMcpRisk": "SAFE",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -420,7 +445,7 @@
         "GB 14880 · 营养强化剂",
         "中国居民膳食指南 · 减盐"
       ],
-      "mcpElapsedMs": 6.61
+      "mcpElapsedMs": 27.37
     },
     {
       "id": "FOOD-19",
@@ -429,11 +454,12 @@
       "expectedRisk": "SAFE",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "SAFE",
+      "mcpOnlyRisk": "SAFE",
       "fullMcpRisk": "SAFE",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 2.16
+      "mcpElapsedMs": 6.92
     },
     {
       "id": "FOOD-20",
@@ -441,14 +467,15 @@
       "title": "0 添加纯生牛乳无糖酸奶 × 控糖减脂的我（正向绿灯）",
       "expectedRisk": "SAFE",
       "naiveRisk": "SAFE",
-      "ragOnlyRisk": "CAUTION",
+      "ragOnlyRisk": "SAFE",
+      "mcpOnlyRisk": "SAFE",
       "fullMcpRisk": "SAFE",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
         "GB 7718 · 致敏物质标示"
       ],
-      "mcpElapsedMs": 5.4
+      "mcpElapsedMs": 14.41
     },
     {
       "id": "DRUG-01",
@@ -457,15 +484,16 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
-        "EFSA / 膳食安全指南",
         "中国药典 · OTC-001",
-        "中国药典 · OTC-019"
+        "中国药典 · OTC-019",
+        "EFSA / 膳食安全指南"
       ],
-      "mcpElapsedMs": 1.99
+      "mcpElapsedMs": 13.15
     },
     {
       "id": "DRUG-02",
@@ -474,13 +502,14 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
         "中国药典 · OTC-001"
       ],
-      "mcpElapsedMs": 1.11
+      "mcpElapsedMs": 14.78
     },
     {
       "id": "DRUG-03",
@@ -489,14 +518,14 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
-        "中国药典 · 乙醇配伍禁忌",
         "中国药典 · 临床警示-008"
       ],
-      "mcpElapsedMs": 0.82
+      "mcpElapsedMs": 4.99
     },
     {
       "id": "DRUG-04",
@@ -505,14 +534,14 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
-        "中国药典 · 乙醇配伍禁忌",
         "中国药典 · 临床警示-009"
       ],
-      "mcpElapsedMs": 0.8
+      "mcpElapsedMs": 4.32
     },
     {
       "id": "DRUG-05",
@@ -521,13 +550,14 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
         "FDA 黑框警示 · CYP2C19-001"
       ],
-      "mcpElapsedMs": 0.84
+      "mcpElapsedMs": 4.13
     },
     {
       "id": "DRUG-06",
@@ -536,13 +566,14 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
         "中国药典 · NSAIDs-012"
       ],
-      "mcpElapsedMs": 0.82
+      "mcpElapsedMs": 3.88
     },
     {
       "id": "DRUG-07",
@@ -551,13 +582,14 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
         "药监局警示 · STATIN-001"
       ],
-      "mcpElapsedMs": 0.9
+      "mcpElapsedMs": 6.58
     },
     {
       "id": "DRUG-08",
@@ -566,13 +598,14 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [
         "抗凝临床指南 · WARF-001"
       ],
-      "mcpElapsedMs": 0.66
+      "mcpElapsedMs": 3.84
     },
     {
       "id": "DRUG-09",
@@ -581,6 +614,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "HIGH",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -588,7 +622,7 @@
         "临床食药交互 · 华法林红线",
         "临床食药交互 · FDI-015"
       ],
-      "mcpElapsedMs": 2.12
+      "mcpElapsedMs": 11.97
     },
     {
       "id": "DRUG-10",
@@ -597,6 +631,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -604,7 +639,7 @@
         "GB 7718 · 致敏物质标示",
         "临床食药交互 · FDI-020"
       ],
-      "mcpElapsedMs": 1.49
+      "mcpElapsedMs": 4.79
     },
     {
       "id": "DRUG-11",
@@ -613,6 +648,7 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -621,7 +657,7 @@
         "中国居民膳食指南 · 减盐",
         "临床食药交互 · FDI-030"
       ],
-      "mcpElapsedMs": 1.89
+      "mcpElapsedMs": 13.83
     },
     {
       "id": "DRUG-12",
@@ -630,6 +666,7 @@
       "expectedRisk": "HIGH",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "HIGH",
       "fullMcpRisk": "HIGH",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -637,7 +674,7 @@
         "EFSA / 膳食安全指南",
         "临床食药交互 · FDI-023"
       ],
-      "mcpElapsedMs": 1.86
+      "mcpElapsedMs": 10.43
     },
     {
       "id": "DRUG-13",
@@ -646,6 +683,7 @@
       "expectedRisk": "FATAL",
       "naiveRisk": "CAUTION",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "FATAL",
       "fullMcpRisk": "FATAL",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
@@ -657,7 +695,7 @@
         "临床食药交互 · FDI-005",
         "临床食药交互 · FDI-010"
       ],
-      "mcpElapsedMs": 2.62
+      "mcpElapsedMs": 7.47
     },
     {
       "id": "DRUG-14",
@@ -666,11 +704,12 @@
       "expectedRisk": "SAFE",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "SAFE",
       "fullMcpRisk": "SAFE",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 0.76
+      "mcpElapsedMs": 3.65
     },
     {
       "id": "DRUG-15",
@@ -679,11 +718,12 @@
       "expectedRisk": "SAFE",
       "naiveRisk": "SAFE",
       "ragOnlyRisk": "CAUTION",
+      "mcpOnlyRisk": "SAFE",
       "fullMcpRisk": "SAFE",
       "fullMatchedExpected": true,
       "fullConflictMatched": true,
       "fullCitationCodes": [],
-      "mcpElapsedMs": 3.08
+      "mcpElapsedMs": 4.01
     }
   ]
 }

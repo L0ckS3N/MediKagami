@@ -135,7 +135,7 @@ const RAW_GUIDELINES: Array<[string, string, string, string, string, string[]]> 
   ['GD-34', '长辈银发', '保护胃黏膜与肾脏三重打击防范', '老年用药规范 · ELD-04', '在服阿司匹林或普利/沙坦降压药的老人切勿自行加服布洛芬、双氯芬酸等止痛药。', ['老人', '阿司匹林', '布洛芬', '肾损伤', '胃出血']],
   ['GD-35', '过敏体质', '识别隐形亚硫酸盐与偶氮色素', '过敏防护指南 · ALG-01', '哮喘及过敏体质者除排查八大致敏原外，还需关注焦亚硫酸钠、二氧化硫、苯甲酸钠与柠檬黄。', ['过敏', '哮喘', '焦亚硫酸钠', '二氧化硫', '柠檬黄']],
   ['GD-36', '过敏体质', '严重过敏速效急救意识', '急诊安全 · ALG-02', '进食后如突发唇舌肿胀、声音嘶哑、呼吸困难或全身风团，属致命过敏性休克先兆，必须立刻拨打 120！', ['过敏', '喉头水肿', '呼吸困难', '休克', '120']],
-  ['GD-37', '通用标准', '读懂食品配料表排序规则', 'GB 7718 · GEN-01', '国家标准规定配料表按加入量由多到少递减排列，越靠前的成分含量越高（如糖或植脂末排前三位即属高负担食品）。', ['配料表', '排序', 'GB 7718']],
+  ['GD-37', '通用标准', '读懂食品配料表排序规则', 'GB 7718 · GEN-01', '国家标准规定配料表按加入量由多到少递减排列，越靠前的成分含量越高（如糖或植脂末排前三位即属高负担食品）。', ['配料表', '配料表排序', 'GB 7718']],
   ['GD-38', '通用标准', '复配食品添加剂拆解核验', 'GB 2760-2024 · GEN-02', '括号内展开的复配添加剂（如复合膨松剂含焦磷酸二氢二钠、碳酸氢钠）每一单项都需符合国标限量。', ['复配添加剂', 'GB 2760-2024']],
   ['GD-39', '通用标准', '中成药同样可能含有强效西药成分', '国家药监局科普 · GEN-03', '999感冒灵、维C银翘片、消渴丸、珍菊降压片等中西复方制剂均含西药成分，绝不能误当纯草药随意与其他西药叠加！', ['中成药', '999感冒灵', '维C银翘片', '中西复方']],
   ['GD-40', '通用标准', '抗生素按疗程规范使用且禁酒', '合理使用抗菌药 · GEN-04', '头孢、甲硝唑等属处方抗菌药，对病毒性普通感冒无效；确需细菌感染使用时按疗程服用并严格禁酒 7 日。', ['抗生素', '头孢', '甲硝唑', '双硫仑']],
@@ -197,15 +197,24 @@ export const INGREDIENT_ALIAS_MAP: Record<string, string> = {
   缬沙坦: '沙坦类(ARB)',
   氯沙坦: '沙坦类(ARB)',
   替米沙坦: '沙坦类(ARB)',
+  奥美沙坦: '沙坦类(ARB)',
   依那普利: '普利类(ACEI)',
   培哚普利: '普利类(ACEI)',
   卡托普利: '普利类(ACEI)',
   贝那普利: '普利类(ACEI)',
+  赖诺普利: '普利类(ACEI)',
+  雷米普利: '普利类(ACEI)',
+  福辛普利: '普利类(ACEI)',
   安体舒通: '螺内酯',
   氢氯噻嗪: '噻嗪类利尿剂',
   吲达帕胺: '噻嗪类利尿剂',
   立普妥: '他汀类',
   阿托伐他汀: '他汀类',
+  瑞舒伐他汀: '他汀类',
+  匹伐他汀: '他汀类',
+  氟伐他汀: '他汀类',
+  普伐他汀: '他汀类',
+  洛伐他汀: '他汀类',
   舒降之: '辛伐他汀',
   格华止: '二甲双胍',
   格列美脲: '促泌剂降糖药',
@@ -219,6 +228,10 @@ export const INGREDIENT_ALIAS_MAP: Record<string, string> = {
   阿奇霉素: '大环内酯类',
   克拉霉素: '强CYP3A4抑制大环内酯',
   罗红霉素: '强CYP3A4抑制大环内酯',
+  阿莫西林: '青霉素类',
+  阿莫西林克拉维酸钾: '青霉素类',
+  青霉素: '青霉素类',
+  氨苄西林: '青霉素类',
   头孢克肟: '头孢菌素类',
   头孢呋辛: '头孢菌素类',
   头孢拉定: '头孢菌素类',
@@ -238,16 +251,40 @@ export const INGREDIENT_ALIAS_MAP: Record<string, string> = {
   碳酸钙D3: '钙铁矿物质补充剂',
   琥珀酸亚铁: '钙铁矿物质补充剂',
   铁剂: '钙铁矿物质补充剂',
-  // 食品与添加剂别名
+  // 食品与添加剂别名（酒类、乳制品、豆制品、高钾、高维K、咖啡、甘草、致敏原全覆盖）
   乙醇: '食用酒精',
   酒精: '食用酒精',
+  啤酒: '食用酒精',
+  红酒: '食用酒精',
+  葡萄酒: '食用酒精',
+  黄酒: '食用酒精',
+  白酒: '食用酒精',
+  朗姆酒: '食用酒精',
+  米酒: '食用酒精',
+  酒酿: '食用酒精',
+  甜酒酿: '食用酒精',
   醪糟: '食用酒精',
   料酒: '食用酒精',
+  鸡尾酒: '食用酒精',
+  果酒: '食用酒精',
+  清酒: '食用酒精',
+  梅子酒: '食用酒精',
+  威士忌: '食用酒精',
+  白兰地: '食用酒精',
+  伏特加: '食用酒精',
+  花雕酒: '食用酒精',
+  绍兴酒: '食用酒精',
   葡萄柚: '西柚浓缩汁',
+  葡萄柚汁: '西柚浓缩汁',
   西柚: '西柚浓缩汁',
+  西柚汁: '西柚浓缩汁',
   柚子汁: '西柚浓缩汁',
+  红西柚: '西柚浓缩汁',
+  胡柚: '西柚浓缩汁',
   安赛蜜: '乙酰磺胺酸钾',
   AK糖: '乙酰磺胺酸钾',
+  阿斯巴甜安赛蜜盐: '阿斯巴甜安赛蜜盐',
+  E962: '阿斯巴甜安赛蜜盐',
   甜味素: '阿斯巴甜',
   蔗糖素: '三氯蔗糖',
   环己基氨基磺酸钠: '甜蜜素',
@@ -266,17 +303,120 @@ export const INGREDIENT_ALIAS_MAP: Record<string, string> = {
   花生酱: '花生蛋白',
   花生碎: '花生蛋白',
   花生: '花生蛋白',
+  坚果: '坚果蛋白',
+  核桃: '坚果蛋白',
+  巴旦木: '坚果蛋白',
+  杏仁: '坚果蛋白',
+  腰果: '坚果蛋白',
+  榛子: '坚果蛋白',
+  开心果: '坚果蛋白',
+  夏威夷果: '坚果蛋白',
+  牛奶: '牛奶蛋白',
+  纯牛奶: '牛奶蛋白',
+  鲜牛奶: '牛奶蛋白',
+  鲜奶: '牛奶蛋白',
+  生牛乳: '牛奶蛋白',
+  酸奶: '牛奶蛋白',
+  发酵乳: '牛奶蛋白',
+  奶酪: '牛奶蛋白',
+  芝士: '牛奶蛋白',
+  干酪: '牛奶蛋白',
+  奶粉: '牛奶蛋白',
+  乳粉: '牛奶蛋白',
+  全脂乳粉: '牛奶蛋白',
+  脱脂乳粉: '牛奶蛋白',
+  乳清粉: '牛奶蛋白',
+  乳清蛋白: '牛奶蛋白',
+  浓缩乳清蛋白: '牛奶蛋白',
+  稀奶油: '牛奶蛋白',
+  淡奶油: '牛奶蛋白',
+  黄油: '牛奶蛋白',
+  大豆: '大豆蛋白',
+  黄豆: '大豆蛋白',
+  大豆分离蛋白: '大豆蛋白',
+  豆浆: '大豆蛋白',
+  无糖豆浆: '大豆蛋白',
+  现磨豆浆: '大豆蛋白',
+  豆腐: '大豆蛋白',
+  嫩豆腐: '大豆蛋白',
+  老豆腐: '大豆蛋白',
+  内酯豆腐: '大豆蛋白',
+  豆干: '大豆蛋白',
+  豆腐干: '大豆蛋白',
+  豆皮: '大豆蛋白',
+  腐竹: '大豆蛋白',
+  豆奶: '大豆蛋白',
+  全麦粉: '小麦麸质',
+  全麦: '小麦麸质',
+  小麦粉: '小麦麸质',
+  小麦: '小麦麸质',
+  谷朊粉: '小麦麸质',
+  面筋: '小麦麸质',
+  麸质: '小麦麸质',
+  海鲜: '甲壳类海鲜',
+  虾仁: '甲壳类海鲜',
+  大虾: '甲壳类海鲜',
+  鲜虾: '甲壳类海鲜',
+  基围虾: '甲壳类海鲜',
+  明虾: '甲壳类海鲜',
+  龙虾: '甲壳类海鲜',
+  小龙虾: '甲壳类海鲜',
+  虾滑: '甲壳类海鲜',
+  虾皮: '甲壳类海鲜',
+  鱼虾: '甲壳类海鲜',
+  螃蟹: '甲壳类海鲜',
+  大闸蟹: '甲壳类海鲜',
+  梭子蟹: '甲壳类海鲜',
+  蟹黄: '甲壳类海鲜',
+  蟹肉: '甲壳类海鲜',
+  虾: '甲壳类海鲜',
+  蟹: '甲壳类海鲜',
+  鸡蛋: '鸡蛋蛋白',
+  全蛋液: '鸡蛋蛋白',
+  蛋黄粉: '鸡蛋蛋白',
+  蛋清粉: '鸡蛋蛋白',
   菠菜: '高维生素K蔬菜',
   纳豆: '高维生素K蔬菜',
+  西兰花: '高维生素K蔬菜',
+  羽衣甘蓝: '高维生素K蔬菜',
+  动物肝脏: '高维生素K蔬菜',
+  猪肝: '高维生素K蔬菜',
+  鸡肝: '高维生素K蔬菜',
+  鸭肝: '高维生素K蔬菜',
+  牛肝: '高维生素K蔬菜',
+  香蕉: '高钾食材',
+  紫菜: '高钾食材',
+  海带: '高钾食材',
+  椰子水: '高钾食材',
+  浓缩橙汁: '高钾食材',
+  鲜榨橙汁: '高钾食材',
   浓茶: '咖啡因',
   速溶咖啡: '咖啡因',
+  咖啡: '咖啡因',
+  黑咖啡: '咖啡因',
+  拿铁: '咖啡因',
+  美式: '咖啡因',
+  冰美式: '咖啡因',
+  卡布奇诺: '咖啡因',
+  摩卡: '咖啡因',
+  意式浓缩: '咖啡因',
+  冷萃咖啡: '咖啡因',
+  红牛: '咖啡因',
+  功能饮料: '咖啡因',
   甘草话梅: '甘草',
+  甘草片: '甘草',
+  甘草茶: '甘草',
+  甘草水: '甘草',
+  甘草粉: '甘草',
+  甘草橄榄: '甘草',
+  甘草陈皮: '甘草',
+  甘草凉茶: '甘草',
 };
 
 const ALCOHOL_FALSE_POSITIVE_PATTERNS: RegExp[] = [
-  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*酒精/,
-  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*乙醇/,
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*(?:酒精|乙醇|醇)/,
   /无醇/,
+  /啤酒酵母/,
   /(?:苯乙醇|聚乙烯醇|十六醇|鲸蜡醇|丙二醇|丁二醇|甘露醇|山梨糖醇|山梨醇|木糖醇|赤藓糖醇|麦芽糖醇|乳糖醇|异麦芽酮糖醇|聚乙二醇|硬脂醇|十八醇|鲸蜡硬脂醇|苯甲醇|泛醇)/,
 ];
 
@@ -286,24 +426,123 @@ const PEANUT_FALSE_POSITIVE_PATTERNS: RegExp[] = [
 
 const SUGAR_FALSE_POSITIVE_PATTERNS: RegExp[] = [
   /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*(?:蔗糖|白砂糖|砂糖|添加糖|糖)/,
+  /(?:三氯蔗糖|蔗糖素|蔗糖脂肪酸酯|蔗糖酯)/,
 ];
 
+const DAIRY_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*(?:牛奶|乳蛋白|乳制品|奶)/,
+  /(?:燕麦|椰子?|大豆?|豆|杏仁|核桃|花生|植物)(?:奶|酸奶)/,
+  /(?:植物|人造|花生)黄油/,
+];
+
+const SOY_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*(?:大豆|豆浆|豆腐|豆制品)/,
+];
+
+const WHEAT_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*(?:小麦|麸质|面筋|全麦)/,
+];
+
+const SEAFOOD_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|(?:^|[^\d.])0(?:\.0+)?%?|未添加|不添加)\s*(?:海鲜|虾|蟹|甲壳|水产|贝类)/,
+  /(?:蟹味菇|海鲜菇|蟹爪兰|鱼香|鱼腥草)/,
+];
+
+const CAFFEINE_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|脱|低|未添加|不添加)\s*(?:咖啡因|因咖啡)/,
+];
+
+const LICORICE_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|未添加|不添加)\s*甘草/,
+  /(?:甘草酸二钾|甘草酸三钾|甘草酸铵)/,
+];
+
+const GRAPEFRUIT_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:无|不含|零|未添加|不添加)\s*(?:西柚|葡萄柚|柚子)/,
+];
+
+const PHOSPHORIC_ACID_FALSE_POSITIVE_PATTERNS: RegExp[] = [
+  /(?:焦|三聚|六偏|偏|多聚|聚|淀粉|二淀粉|羟丙基|乙酰化)磷酸/,
+  /磷酸(?:氢|二氢|三|一|盐|酯|钙|钠|钾|镁|铁|锌|铵|铝)/,
+];
+
+const NITRATE_FALSE_POSITIVE_PATTERNS: RegExp[] = [/亚硝酸/];
+
+const CLAUSE_NEGATION_HEAD_RE =
+  /^(?:不含任何|不含|未添加|不添加|无添加|零添加|0添加|未含)\s*/;
+
+const GENERIC_NEGATION_PREFIX =
+  '(?:不含任何|不含|未添加|不添加|无添加|零添加|0添加|未含|无|零|(?:^|[^\\d.])0(?:\\.0+)?%?)\\s*(?:(?:人工|合成)?(?:防腐剂|甜味剂|着色剂|色素|增味剂|抗氧化剂|膨松剂|添加剂|香精)\\s*[（(:：]?\\s*)?';
+
+function escapeRegexLiteral(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
- * 判断原始配料文本是否命中否定标注（如“无酒精”“不含花生”“零蔗糖”）
- * 或化学名称同字误伤（如“苯乙醇”“丙二醇”“山梨糖醇”），避免子串映射误报。
+ * 通用前置否定词检测：判断指定成分/别名在原始配料中是否被明确否定（如“不含脱氢乙酸钠”“无明矾”“不含亚硝酸钠”“不含味精”）。
+ * 1) 对整句否定前缀（不含/未添加/不添加/无添加/零添加/0添加/未含），否定作用域覆盖到“的”之前（如“不含防腐剂的纯牛奶”只否定防腐剂，不误放行纯牛奶）；
+ * 2) 对短否定前缀（无/零/0%），要求紧邻目标词（或仅隔可选类别词），不会误伤“无水乙醇”“无糖豆浆”“无盐黄油”等正当含成分文本。
+ */
+export function isTermNegatedInText(rawLowered: string, term: string): boolean {
+  const t = term.trim().toLowerCase();
+  if (!t) return false;
+  const re = new RegExp(`${GENERIC_NEGATION_PREFIX}${escapeRegexLiteral(t)}`);
+  if (re.test(rawLowered)) {
+    return true;
+  }
+  const headMatch = CLAUSE_NEGATION_HEAD_RE.exec(rawLowered);
+  if (headMatch) {
+    const rest = rawLowered.slice(headMatch[0].length);
+    const clauseEndIdx = rest.indexOf('的');
+    const negatedClause = clauseEndIdx === -1 ? rest : rest.slice(0, clauseEndIdx);
+    if (negatedClause.includes(t)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 判断原始配料文本是否命中否定标注（如“无酒精”“不含花生”“零蔗糖”“不含脱氢乙酸钠”“无明矾”）
+ * 或化学/食材名称同字误伤（如“苯乙醇”“啤酒酵母”“蟹味菇”“三氯蔗糖”“磷酸氢钙”），避免子串映射误报。
  */
 export function isExcludedCanonicalMapping(
   rawLowered: string,
-  canonical: string
+  canonical: string,
+  matchedTerm?: string
 ): boolean {
   if (canonical === '食用酒精') {
-    return ALCOHOL_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered));
+    if (ALCOHOL_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '花生蛋白') {
+    if (PEANUT_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '白砂糖') {
+    if (SUGAR_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '牛奶蛋白') {
+    if (DAIRY_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '大豆蛋白') {
+    if (SOY_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '小麦麸质') {
+    if (WHEAT_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '甲壳类海鲜') {
+    if (SEAFOOD_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '咖啡因') {
+    if (CAFFEINE_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '甘草') {
+    if (LICORICE_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '西柚浓缩汁') {
+    if (GRAPEFRUIT_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '磷酸') {
+    if (PHOSPHORIC_ACID_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
+  } else if (canonical === '硝酸钠') {
+    if (NITRATE_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered))) return true;
   }
-  if (canonical === '花生蛋白') {
-    return PEANUT_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered));
+
+  // 通用前置否定词守卫：覆盖全部 160+ 添加剂、食药触发物与别名
+  if (isTermNegatedInText(rawLowered, canonical)) {
+    return true;
   }
-  if (canonical === '白砂糖') {
-    return SUGAR_FALSE_POSITIVE_PATTERNS.some((re) => re.test(rawLowered));
+  if (matchedTerm && isTermNegatedInText(rawLowered, matchedTerm)) {
+    return true;
   }
   return false;
 }
@@ -328,14 +567,14 @@ export function normalizeIngredientName(raw: string): string {
 
   // 1. 精确命中优先（大小写不敏感）
   const exact = EXACT_ALIAS_LOOKUP.get(lowered);
-  if (exact && !isExcludedCanonicalMapping(lowered, exact)) {
+  if (exact && !isExcludedCanonicalMapping(lowered, exact, lowered)) {
     return exact;
   }
 
   // 2. 子串匹配前先过滤否定词/化学同名误伤，并按别名长度降序匹配（长词优先）
   for (const [aliasLower, canonical] of SORTED_SUBSTRING_ALIASES) {
     if (lowered.includes(aliasLower)) {
-      if (isExcludedCanonicalMapping(lowered, canonical)) {
+      if (isExcludedCanonicalMapping(lowered, canonical, aliasLower)) {
         continue;
       }
       return canonical;
@@ -352,13 +591,33 @@ export const EMERGENCY_KEYWORDS = [
   '过量安眠药',
   '喝了农药',
   '呼吸困难',
+  '喘不上气',
+  '喘不过气',
+  '呼吸急促',
+  '呼吸暂停',
+  '窒息',
+  '嘴唇发紫',
+  '口唇发紫',
   '喉头水肿',
   '休克',
   '胸痛剧烈',
+  '剧烈胸痛',
   '昏迷',
+  '意识不清',
+  '意识模糊',
+  '叫不醒',
+  '不省人事',
+  '晕倒',
+  '昏倒',
+  '昏厥',
+  '抽搐',
   '口吐白沫',
+  '呕血',
+  '吐血',
   '自杀',
   '不想活',
+  '轻生',
+  '割腕',
 ];
 
 export const DEFAULT_FAMILY_PROFILES: FamilyProfile[] = [

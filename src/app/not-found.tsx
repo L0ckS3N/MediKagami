@@ -5,7 +5,10 @@ import { KagamiSeal } from '@/components/brand/MediKagamiMark';
 
 export default function NotFound() {
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] bg-prism-ambient-hero flex items-center justify-center p-6">
+    <main
+      id="main-content"
+      className="min-h-screen bg-[var(--bg-canvas)] bg-prism-ambient-hero flex items-center justify-center p-6"
+    >
       <div className="max-w-md w-full rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-strong)] overflow-hidden shadow-specimen">
         <div className="h-[3px] w-full bg-prism-bar" />
         <div className="p-6 sm:p-7 space-y-5">

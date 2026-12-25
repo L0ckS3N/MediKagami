@@ -3,10 +3,10 @@
 import React, { useRef } from 'react';
 import {
   motion,
-  useReducedMotion,
   useScroll,
   useTransform,
 } from 'framer-motion';
+import { useHydratedReducedMotion } from '@/lib/use-hydrated-reduced-motion';
 import { cn } from '@/lib/utils';
 
 interface ScrollDepthSectionProps {
@@ -109,7 +109,7 @@ export function ScrollDepthSection({
   disableBottomExit = false,
   children,
 }: ScrollDepthSectionProps) {
-  const prefersReducedMotion = Boolean(useReducedMotion());
+  const prefersReducedMotion = useHydratedReducedMotion();
 
   if ((disableTopExit && disableBottomExit) || prefersReducedMotion) {
     return (

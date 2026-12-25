@@ -3,17 +3,83 @@
  * 仅用于服务端公开展示样本图，用户实拍照片永不上传至云端对象存储。
  */
 
-const VALID_REMOTE_PREFIX = /^https?:\/\/[^/\s]+/i;
+const HAS_CONTROL_OR_SPACE = /[\s\u0000-\u001f\u007f]/;
+
+function hasTraversalSegment(pathPart: string): boolean {
+  const segments = pathPart.split('/').filter(Boolean);
+  for (const seg of segments) {
+    if (seg === '.' || seg === '..') return true;
+    try {
+      const decoded = decodeURIComponent(seg);
+      if (
+        decoded === '.' ||
+        decoded === '..' ||
+        decoded.includes('/') ||
+        decoded.includes('\\')
+      ) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function normalizeAssetBaseUrl(raw?: string | null): string {
   const trimmed = (raw ?? '').trim().replace(/\/+$/, '');
   if (!trimmed) return '';
-  if (VALID_REMOTE_PREFIX.test(trimmed)) {
-    return trimmed;
+  // 禁止反斜杠（阻止 /\evil.com 被浏览器归一化为协议相对 //evil.com）、空白符、控制字符与 query/hash
+  if (
+    trimmed.includes('\\') ||
+    trimmed.includes('?') ||
+    trimmed.includes('#') ||
+    HAS_CONTROL_OR_SPACE.test(trimmed)
+  ) {
+    return '';
   }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return '';
+      }
+      if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+        return '';
+      }
+      const rawAfterScheme = trimmed.replace(/^https?:\/\//i, '');
+      const firstSlash = rawAfterScheme.indexOf('/');
+      const rawPath = firstSlash === -1 ? '' : rawAfterScheme.slice(firstSlash);
+      if (hasTraversalSegment(rawPath)) {
+        return '';
+      }
+      const cleanPath = parsed.pathname.replace(/\/+$/, '');
+      return `${parsed.origin}${cleanPath}`;
+    } catch {
+      return '';
+    }
+  }
+
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    return trimmed;
+    if (hasTraversalSegment(trimmed)) {
+      return '';
+    }
+    try {
+      const parsed = new URL(trimmed, 'https://medikagami.invalid');
+      if (
+        parsed.origin !== 'https://medikagami.invalid' ||
+        parsed.search ||
+        parsed.hash
+      ) {
+        return '';
+      }
+      return parsed.pathname.replace(/\/+$/, '');
+    } catch {
+      return '';
+    }
   }
+
   return '';
 }
 
@@ -30,13 +96,47 @@ export function resolveServerAssetBaseUrl(): string {
   );
 }
 
+/**
+ * 编码相对资源路径并严格拦截 `.`、`..`、反斜杠与控制字符路径穿越
+ */
 export function encodeAssetPath(filename: string): string {
-  return filename
+  if (
+    !filename ||
+    filename.includes('\\') ||
+    /[\u0000-\u001f\u007f]/.test(filename)
+  ) {
+    return '';
+  }
+
+  const rawSegments = filename
     .replace(/^\/+/, '')
     .split('/')
-    .filter(Boolean)
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
+    .filter(Boolean);
+
+  if (rawSegments.length === 0) return '';
+
+  const encodedSegments: string[] = [];
+  for (const segment of rawSegments) {
+    if (segment === '.' || segment === '..') {
+      return '';
+    }
+    try {
+      const decoded = decodeURIComponent(segment);
+      if (
+        decoded === '.' ||
+        decoded === '..' ||
+        decoded.includes('/') ||
+        decoded.includes('\\')
+      ) {
+        return '';
+      }
+    } catch {
+      // 允许未转义百分号等普通字符直接交由 encodeURIComponent 编码
+    }
+    encodedSegments.push(encodeURIComponent(segment));
+  }
+
+  return encodedSegments.join('/');
 }
 
 export function resolveShowcaseAssetUrl(
@@ -49,6 +149,14 @@ export function resolveShowcaseAssetUrl(
   hostingLabel: string;
 } {
   const encodedFile = encodeAssetPath(filename);
+  if (!encodedFile) {
+    return {
+      primaryUrl: null,
+      fallbackUrl: '',
+      candidateUrls: [],
+      hostingLabel: '本地静态样本库',
+    };
+  }
   const fallbackUrl = `/samples/${encodedFile}`;
 
   const rawBase =
@@ -87,7 +195,9 @@ export function resolveStaticAssetCandidates(
   relativePath: string,
   assetBaseUrl?: string | null
 ): string[] {
-  const normalizedRel = `/${relativePath.replace(/^\/+/, '')}`;
+  const encodedPath = encodeAssetPath(relativePath);
+  if (!encodedPath) return [];
+  const normalizedRel = `/${encodedPath}`;
   const rawBase =
     assetBaseUrl !== undefined
       ? assetBaseUrl

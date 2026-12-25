@@ -12,16 +12,24 @@ export default function GlobalError({
   reset: () => void;
 }) {
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center p-6">
+    <main
+      id="main-content"
+      className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center p-6"
+    >
       <div className="max-w-md w-full rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-strong)] overflow-hidden">
         <div className="h-[3px] w-full bg-risk-caution" />
         <div className="p-6 sm:p-7 space-y-4">
-          <h2 className="font-serif text-[22px] font-bold text-[var(--ink-primary)] leading-[1.3]">
+          <h1 className="font-serif text-[22px] font-bold text-[var(--ink-primary)] leading-[1.3]">
             页面遇到临时异常
-          </h2>
+          </h1>
           <p className="text-[13px] text-[var(--ink-secondary)] leading-[1.6] prose-pretty">
-            {error.message || '系统已自动拦截异常，您的本地人群档案与检测记录均安全无损。'}
+            系统已自动拦截临时渲染异常，您的本地人群档案与检测记录均安全无损，请点击下方按钮重新加载。
           </p>
+          {error.digest && (
+            <p className="font-mono text-[11px] tabular-num text-[var(--ink-secondary)]">
+              参考编号：{error.digest}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[var(--border-hairline)]">
             <button
               type="button"
@@ -40,6 +48,6 @@ export default function GlobalError({
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

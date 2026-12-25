@@ -2,11 +2,12 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { motion, useInView, useReducedMotion } from 'framer-motion';
+import { motion, useInView } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import { ScrollDepthSection } from '@/components/landing/ScrollDepthSection';
 import { KNOWLEDGE_BASE_STATS } from '@/data/knowledge-base';
 import { PRESET_SAMPLES } from '@/data/preset-samples';
+import { useHydratedReducedMotion } from '@/lib/use-hydrated-reduced-motion';
 
 const DISPATCH_SPECIMENS = [
   {
@@ -18,7 +19,7 @@ const DISPATCH_SPECIMENS = [
   {
     code: '02',
     sampleId: 'sample-cold-meds',
-    title: '999 感冒灵 × 泰诺',
+    title: '999 感冒灵 × 泰诺林',
     note: '复方解热成分叠加核验',
   },
   {
@@ -42,19 +43,30 @@ function AnimatedMetricCount({
   delayMs?: number;
   durationMs?: number;
 }) {
-  const [displayValue, setDisplayValue] = useState(0);
+  // SSR 与首帧水合直接渲染真实指标数值，避免与 prefers-reduced-motion 客户端首帧文本不一致
+  const [displayValue, setDisplayValue] = useState(target);
+  const hasAnimatedRef = useRef(false);
 
   useEffect(() => {
-    if (prefersReducedMotion || !active) return;
+    if (prefersReducedMotion) {
+      setDisplayValue(target);
+      return;
+    }
+    if (!active || hasAnimatedRef.current) return;
+    hasAnimatedRef.current = true;
 
     let rafId = 0;
     const timeoutId = window.setTimeout(() => {
       const startTime = performance.now();
+      const startValue = Math.max(0, Math.round(target * 0.2));
+      setDisplayValue(startValue);
       const tick = (now: number) => {
         const elapsed = now - startTime;
         const progress = Math.min(1, elapsed / durationMs);
         const eased = 1 - Math.pow(1 - progress, 3);
-        setDisplayValue(Math.round(target * eased));
+        setDisplayValue(
+          Math.round(startValue + (target - startValue) * eased)
+        );
         if (progress < 1) {
           rafId = window.requestAnimationFrame(tick);
         }
@@ -72,7 +84,7 @@ function AnimatedMetricCount({
 }
 
 export function ArchitectureBento() {
-  const prefersReducedMotion = Boolean(useReducedMotion());
+  const prefersReducedMotion = useHydratedReducedMotion();
   const ledgerRef = useRef<HTMLDListElement | null>(null);
   const diagramRef = useRef<HTMLDivElement | null>(null);
   const ledgerInView = useInView(ledgerRef, { once: true, amount: 0.2 });

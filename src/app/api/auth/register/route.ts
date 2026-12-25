@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
   attachSessionCookie,
   createSessionForUser,
+  deleteSessionByToken,
+  extractSessionTokenFromRequest,
   getUserQuotaInfo,
   registerUserAccount,
 } from '@/lib/server/auth';
@@ -10,6 +12,7 @@ import { listUserProfiles, listUserScanHistory } from '@/lib/server/profile-repo
 import {
   checkSlidingWindowRateLimit,
   getClientIp,
+  verifyMutationRequestOrigin,
 } from '@/lib/server/security-gateway';
 
 export const runtime = 'nodejs';
@@ -23,6 +26,14 @@ const RegisterSchema = z.object({
 });
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const originCheck = verifyMutationRequestOrigin(request, { requireJson: true });
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.error },
+      { status: originCheck.status }
+    );
+  }
+
   const ip = getClientIp(request);
   const rate = checkSlidingWindowRateLimit(`auth:register:${ip}`, 8, 10 * 60 * 1000);
   if (!rate.allowed) {
@@ -54,6 +65,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       { status: outcome.status ?? 400 }
     );
   }
+
+  deleteSessionByToken(extractSessionTokenFromRequest(request));
 
   const session = createSessionForUser(
     outcome.user.id,

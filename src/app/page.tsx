@@ -9,7 +9,7 @@ import { FooterSection } from '@/components/landing/FooterSection';
 export default function HomePage() {
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] flex flex-col">
-      <Navbar variant="landing" />
+      <Navbar />
       <main id="main-content" className="flex-1">
         <HeroParallax />
         <FamilyScrollytelling />

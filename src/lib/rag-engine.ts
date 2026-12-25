@@ -1,9 +1,11 @@
+import { isTermNegatedInText } from '@/data/kb-food-drug-and-profiles';
 import {
   DRUG_CONFLICT_DB,
   FOOD_DRUG_INTERACTION_DB,
   GB2760_ADDITIVES_DB,
   HEALTH_GUIDELINES_DB,
   OTC_DRUG_CATALOG,
+  POPULATION_DRUG_CONTRAINDICATION_DB,
   normalizeIngredientName,
 } from '@/data/knowledge-base';
 import type { RagReference, RiskLevel } from '@/types/medilens';
@@ -33,7 +35,14 @@ export interface RagHit {
   exactScore: number;
   vectorScore?: number;
   rrfScore: number;
-  matchedChannel: 'exact+bm25+vector' | 'exact+bm25' | 'bm25+vector' | 'bm25' | 'exact' | 'vector';
+  matchedChannel:
+    | 'exact+bm25+vector'
+    | 'exact+vector'
+    | 'exact+bm25'
+    | 'bm25+vector'
+    | 'bm25'
+    | 'exact'
+    | 'vector';
 }
 
 export interface RagSearchResponse {
@@ -52,6 +61,60 @@ export type RagVectorScorer = (
   query: string,
   candidates: RagDocument[]
 ) => Promise<Map<string, number>>;
+
+const PURE_ASCII_ALNUM_RE = /^[a-z0-9.+-]+$/i;
+
+function isAsciiWordChar(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) // a-z
+  );
+}
+
+/**
+ * 词边界安全子串匹配：对纯 ASCII/数字词（如 ye / pg / 120）要求前后不紧邻其他字母或数字，
+ * 彻底杜绝 hello yes 误命中 ye、photo.jpg 误命中 pg、12000元 误命中 120 急救条款，
+ * 同时保留中文语境紧邻匹配（如 拨打120急救、含PG抗氧化剂、TBHQ）。
+ */
+function containsWithBoundary(haystack: string, needle: string): boolean {
+  if (!needle || needle.length < 2) return false;
+  if (!PURE_ASCII_ALNUM_RE.test(needle)) {
+    return haystack.includes(needle);
+  }
+  let from = 0;
+  while (from <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, from);
+    if (idx === -1) return false;
+    const prev = idx > 0 ? haystack[idx - 1] : undefined;
+    const next =
+      idx + needle.length < haystack.length
+        ? haystack[idx + needle.length]
+        : undefined;
+    if (!isAsciiWordChar(prev) && !isAsciiWordChar(next)) {
+      return true;
+    }
+    from = idx + 1;
+  }
+  return false;
+}
+
+/**
+ * 针对检索查询做安全的别名归一化：跳过被否定修饰的整句（如“不含味精的纯鸡汤”），
+ * 防止把整句查询替换成被否定实体引发误召回。
+ */
+function resolveSafeRagNormalizedQuery(query: string): string {
+  const cleaned = query.trim();
+  if (!cleaned) return '';
+  const normalized = normalizeIngredientName(cleaned);
+  if (normalized === cleaned) return cleaned;
+  if (isTermNegatedInText(cleaned.toLowerCase(), normalized.toLowerCase())) {
+    return cleaned;
+  }
+  return normalized;
+}
 
 /**
  * 中英文混合分词器（词元 + 中文 2-gram 切分），零外部依赖，极低内存，专为 2C4G 轻量环境优化
@@ -99,6 +162,8 @@ const MAX_COLD_START_CANDIDATES = 96;
 
 class HybridRagEngine {
   private readonly docs: RagDocument[];
+  private readonly docIdSet: Set<string>;
+  private readonly docByCode: Map<string, RagDocument>;
   private readonly docTermFreqs: Array<Map<string, number>>;
   private readonly docLengths: number[];
   private readonly avgDocLength: number;
@@ -106,6 +171,13 @@ class HybridRagEngine {
 
   constructor() {
     this.docs = this.buildCorpus();
+    this.docIdSet = new Set(this.docs.map((d) => d.id));
+    this.docByCode = new Map();
+    for (const d of this.docs) {
+      if (!this.docByCode.has(d.code)) {
+        this.docByCode.set(d.code, d);
+      }
+    }
     this.docTermFreqs = [];
     this.docLengths = [];
 
@@ -199,6 +271,34 @@ class HybridRagEngine {
       });
     }
 
+    for (const popRule of POPULATION_DRUG_CONTRAINDICATION_DB) {
+      const popLabel =
+        popRule.population === 'child'
+          ? '儿童 未成年'
+          : popRule.population === 'pregnant'
+          ? '孕妇 妊娠'
+          : popRule.population === 'hypertension'
+          ? '高血压'
+          : '痛风 高尿酸';
+      corpus.push({
+        id: `pop-${popRule.id}`,
+        code: popRule.ragRef.code,
+        title: popRule.headline,
+        category: 'drug_conflict',
+        riskLevel: popRule.severity,
+        excerpt: `${popRule.ragRef.excerpt} ${popRule.actionAdvice}`,
+        searchText: [
+          popRule.drugActive,
+          popLabel,
+          popRule.headline,
+          popRule.mechanism,
+          popRule.actionAdvice,
+          popRule.ragRef.code,
+        ].join(' '),
+        exactKeys: [popRule.drugActive.toLowerCase()],
+      });
+    }
+
     for (const fd of FOOD_DRUG_INTERACTION_DB) {
       corpus.push({
         id: `fd-${fd.id}`,
@@ -245,37 +345,51 @@ class HybridRagEngine {
     return this.docs;
   }
 
-  /**
-   * 混合检索：通道 1（归一化实体精确/别名匹配）+ 通道 2（中文 2-gram BM25 词频逆文档打分）
-   * 经 Reciprocal Rank Fusion (RRF, k=60) 融合排序，并执行低置信度阈值拒引！
-   */
-  public search(
-    query: string,
-    options?: {
-      topK?: number;
-      categories?: RagCorpusCategory[];
-      minBm25Threshold?: number;
-    }
-  ): RagSearchResponse {
-    const t0 = performance.now();
-    const topK = options?.topK ?? 5;
-    const minBm25Threshold = options?.minBm25Threshold ?? 2.6;
-    const normalizedQuery = normalizeIngredientName(query);
+  public getDocumentIdSet(): ReadonlySet<string> {
+    return this.docIdSet;
+  }
 
+  public getDocumentByCode(code: string): RagDocument | undefined {
+    return this.docByCode.get(code);
+  }
+
+  private computeLexicalScores(
+    query: string,
+    allowedCategories: Set<RagCorpusCategory> | null
+  ): {
+    normalizedQuery: string;
+    exactCandidates: Array<{ idx: number; score: number }>;
+    bm25Candidates: Array<{ idx: number; score: number; coverage: number }>;
+    rawByDocId: Map<
+      string,
+      {
+        exactScore: number;
+        bm25Score: number;
+        coverage: number;
+        exactRank: number;
+        bm25Rank: number;
+      }
+    >;
+  } {
+    const normalizedQuery = resolveSafeRagNormalizedQuery(query);
     const queryLower = query.trim().toLowerCase();
     const normLower = normalizedQuery.trim().toLowerCase();
     const queryTokens = Array.from(
       new Set([...tokenizeZhEn(query), ...tokenizeZhEn(normalizedQuery)])
     );
 
-    const allowedCategories = options?.categories
-      ? new Set(options.categories)
-      : null;
-
-    // 通道 1: 精确别名与实体键匹配
     const exactCandidates: Array<{ idx: number; score: number }> = [];
-    // 通道 2: BM25 相关性检索（附带词元覆盖率门控，杜绝偶发单字撞词引发虚假引用）
     const bm25Candidates: Array<{ idx: number; score: number; coverage: number }> = [];
+    const rawByDocId = new Map<
+      string,
+      {
+        exactScore: number;
+        bm25Score: number;
+        coverage: number;
+        exactRank: number;
+        bm25Rank: number;
+      }
+    >();
 
     const k1 = 1.5;
     const b = 0.75;
@@ -287,12 +401,22 @@ class HybridRagEngine {
       let exactScore = 0;
       for (const key of doc.exactKeys) {
         if (!key) continue;
+        if (isTermNegatedInText(queryLower, key)) {
+          continue;
+        }
         if (key === queryLower || key === normLower) {
           exactScore = Math.max(exactScore, 1.0);
         } else if (
-          (queryLower.length >= 2 && key.includes(queryLower)) ||
-          (normLower.length >= 2 && key.includes(normLower)) ||
-          (key.length >= 2 && (queryLower.includes(key) || normLower.includes(key)))
+          (queryLower.length >= 2 &&
+            queryLower.length <= 16 &&
+            containsWithBoundary(key, queryLower)) ||
+          (normLower !== queryLower &&
+            normLower.length >= 2 &&
+            normLower.length <= 16 &&
+            containsWithBoundary(key, normLower)) ||
+          (key.length >= 2 &&
+            (containsWithBoundary(queryLower, key) ||
+              (normLower !== queryLower && containsWithBoundary(normLower, key))))
         ) {
           exactScore = Math.max(exactScore, 0.72);
         }
@@ -310,16 +434,62 @@ class HybridRagEngine {
         if (!tf) continue;
         matchedTokens += 1;
         const idf = this.idfMap.get(tok) || 0;
-        bm25 += (idf * (tf * (k1 + 1))) / (tf + k1 * (1 - b + (b * dl) / this.avgDocLength));
+        bm25 +=
+          (idf * (tf * (k1 + 1))) /
+          (tf + k1 * (1 - b + (b * dl) / this.avgDocLength));
       }
       const coverage = queryTokens.length > 0 ? matchedTokens / queryTokens.length : 0;
       if (bm25 > 0) {
         bm25Candidates.push({ idx: i, score: bm25, coverage });
       }
+      if (exactScore > 0 || bm25 > 0) {
+        rawByDocId.set(doc.id, {
+          exactScore,
+          bm25Score: bm25,
+          coverage,
+          exactRank: -1,
+          bm25Rank: -1,
+        });
+      }
     }
 
     exactCandidates.sort((a, b) => b.score - a.score);
     bm25Candidates.sort((a, b) => b.score - a.score);
+
+    exactCandidates.forEach((cand, rank) => {
+      const entry = rawByDocId.get(this.docs[cand.idx].id);
+      if (entry) entry.exactRank = rank;
+    });
+    bm25Candidates.forEach((cand, rank) => {
+      const entry = rawByDocId.get(this.docs[cand.idx].id);
+      if (entry) entry.bm25Rank = rank;
+    });
+
+    return { normalizedQuery, exactCandidates, bm25Candidates, rawByDocId };
+  }
+
+  /**
+   * 混合检索：通道 1（归一化实体精确/别名匹配）+ 通道 2（中文 2-gram BM25 词频逆文档打分）
+   * 经 Reciprocal Rank Fusion (RRF, k=60) 融合排序，并执行低置信度阈值拒引！
+   */
+  public search(
+    query: string,
+    options?: {
+      topK?: number;
+      categories?: RagCorpusCategory[];
+      minBm25Threshold?: number;
+    }
+  ): RagSearchResponse {
+    const t0 = performance.now();
+    const topK = options?.topK ?? 5;
+    const minBm25Threshold = options?.minBm25Threshold ?? 2.6;
+
+    const allowedCategories = options?.categories
+      ? new Set(options.categories)
+      : null;
+
+    const { normalizedQuery, exactCandidates, bm25Candidates } =
+      this.computeLexicalScores(query, allowedCategories);
 
     // Reciprocal Rank Fusion (RRF) 融合
     const rrfK = 60;
@@ -509,6 +679,10 @@ class HybridRagEngine {
     const allowedCategories = options?.categories
       ? new Set(options.categories)
       : null;
+    const rawLexicalByDocId = this.computeLexicalScores(
+      query,
+      allowedCategories
+    ).rawByDocId;
     const candidateDocs =
       options?.candidatePool === 'all'
         ? this.docs.filter((doc) => !allowedCategories || allowedCategories.has(doc.category))
@@ -555,12 +729,44 @@ class HybridRagEngine {
       };
     }
 
-    // 3 路 RRF 融合：Lexical RRF + Semantic Vector Rank
+    const isUntrustedClientHint = options?.vectorSource === 'browser-onnx';
+    const lexicalHitIds = new Set(lexicalRes.hits.map((h) => h.doc.id));
+
+    // 安全信任边界：客户端提交的 browser-onnx hints 属于不可信外部信号，
+    // 1) 必须通过阈值且仅可对服务端已命中项或具备真实词法锚定（rawExact > 0 或 rawBm25 >= 1.5）的文档生效，
+    //    彻底阻断纯噪声/无关查询伪造任意 doc.id（如 add-三聚氰胺）污染可信引用；
+    // 2) RRF 权重严格低于服务端精确/BM25（0.55 < 1.0 < 1.35），只能辅助重排与协同提权，不可凌驾服务端词法命中。
     const vectorRanked = candidateDocs
       .map((doc) => ({ doc, score: vectorScores?.get(doc.id) ?? 0 }))
-      .filter((item) => item.score >= minVectorThreshold)
+      .filter((item) => {
+        if (!Number.isFinite(item.score) || item.score < minVectorThreshold) {
+          return false;
+        }
+        if (!isUntrustedClientHint) {
+          return true;
+        }
+        if (lexicalHitIds.has(item.doc.id)) {
+          return true;
+        }
+        const rawLex = rawLexicalByDocId.get(item.doc.id);
+        return Boolean(rawLex && (rawLex.exactScore > 0 || rawLex.bm25Score >= 1.5));
+      })
       .sort((a, b) => b.score - a.score);
 
+    if (vectorRanked.length === 0) {
+      return {
+        ...lexicalRes,
+        hits: lexicalRes.hits.slice(0, topK),
+        vectorUsed: !isUntrustedClientHint,
+        vectorSource: isUntrustedClientHint ? undefined : options?.vectorSource,
+        vectorTimedOut: false,
+        elapsedMs: Number((performance.now() - t0).toFixed(2)),
+      };
+    }
+
+    const vectorWeight = isUntrustedClientHint ? 0.55 : 1.15;
+
+    // 3 路 RRF 融合：Lexical RRF + Semantic Vector Rank
     const rrfK = 60;
     const mergedMap = new Map<
       string,
@@ -574,32 +780,48 @@ class HybridRagEngine {
     >();
 
     lexicalRes.hits.forEach((hit, rank) => {
+      const trustedVecScore = vectorRanked.find((v) => v.doc.id === hit.doc.id)?.score ?? 0;
       mergedMap.set(hit.doc.id, {
         doc: hit.doc,
         bm25Score: hit.bm25Score,
         exactScore: hit.exactScore,
-        vectorScore: vectorScores?.get(hit.doc.id) ?? 0,
+        vectorScore: trustedVecScore,
         fusedRaw: (hit.exactScore > 0 ? 1.35 : 1.0) / (rrfK + rank + 1),
       });
     });
 
+    const minBm25Threshold = options?.minBm25Threshold ?? 2.6;
     vectorRanked.forEach((item, rank) => {
       const existing = mergedMap.get(item.doc.id);
       if (existing) {
         existing.vectorScore = item.score;
-        existing.fusedRaw += 1.15 / (rrfK + rank + 1);
+        existing.fusedRaw += vectorWeight / (rrfK + rank + 1);
       } else {
+        const rawLex = rawLexicalByDocId.get(item.doc.id);
+        let lexicalRrfBonus = 0;
+        if (
+          rawLex &&
+          (rawLex.exactScore >= 0.7 ||
+            (rawLex.bm25Score >= minBm25Threshold && rawLex.coverage >= 0.25))
+        ) {
+          if (rawLex.exactRank >= 0) {
+            lexicalRrfBonus += 1.35 / (rrfK + rawLex.exactRank + 1);
+          }
+          if (rawLex.bm25Rank >= 0) {
+            lexicalRrfBonus += 1.0 / (rrfK + rawLex.bm25Rank + 1);
+          }
+        }
         mergedMap.set(item.doc.id, {
           doc: item.doc,
-          bm25Score: 0,
-          exactScore: 0,
+          bm25Score: rawLex ? Number(rawLex.bm25Score.toFixed(2)) : 0,
+          exactScore: rawLex ? rawLex.exactScore : 0,
           vectorScore: item.score,
-          fusedRaw: 1.15 / (rrfK + rank + 1),
+          fusedRaw: lexicalRrfBonus + vectorWeight / (rrfK + rank + 1),
         });
       }
     });
 
-    const maxFused = 1.35 / (rrfK + 1) + 1.15 / (rrfK + 1);
+    const maxFused = 1.35 / (rrfK + 1) + vectorWeight / (rrfK + 1);
     const hits: RagHit[] = Array.from(mergedMap.values())
       .map((entry) => {
         const normalizedRrf = Math.min(
@@ -609,8 +831,10 @@ class HybridRagEngine {
         const hasLex = entry.exactScore > 0 || entry.bm25Score > 0;
         const hasVec = entry.vectorScore >= minVectorThreshold;
         const matchedChannel: RagHit['matchedChannel'] =
-          entry.exactScore > 0 && hasVec
+          entry.exactScore > 0 && entry.bm25Score > 0 && hasVec
             ? 'exact+bm25+vector'
+            : entry.exactScore > 0 && hasVec
+            ? 'exact+vector'
             : entry.bm25Score > 0 && hasVec
             ? 'bm25+vector'
             : hasLex

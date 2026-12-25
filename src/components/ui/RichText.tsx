@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { parseOrderedListLine } from '@/lib/rich-text-parser';
 import { cn } from '@/lib/utils';
 
 interface RichTextProps {
@@ -8,19 +9,23 @@ interface RichTextProps {
   className?: string;
 }
 
+const STANDARD_CODE_BADGE_RE =
+  /^\[(?:GB(?:\s*\d+(?:-\d+)?(?:\s*·[^\]\s]{1,24})?)|WS\/T\s*\d+(?:\s*·[^\]\s]{1,24})?|中国药典(?:\s*·[^\]]{1,24})?|临床食药交互(?:\s*·[^\]]{1,24})?|药典[^\]]{0,20}\d[^\]]{0,12}|食药交互[^\]]{0,20})\]$/;
+
 /**
  * 轻量零依赖 Markdown 富文本渲染器（支持加粗、行内代码、国标角标、标题行与项目符号列表）
  * 专为流式 AI 解读与追问回复设计，彻底消除裸露 ** / ### 符号。
  */
 function renderInlineNodes(line: string, keyPrefix: string): React.ReactNode[] {
-  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[(?:GB|中国药典|药典|食药)[^\]]+\])/g;
+  const tokenRegex =
+    /(\*\*[^*]+\*\*|`[^`]+`|\[(?:GB\s*\d+(?:-\d+)?(?:\s*·[^\]\s]{1,24})?|WS\/T\s*\d+(?:\s*·[^\]\s]{1,24})?|中国药典(?:\s*·[^\]]{1,24})?|临床食药交互(?:\s*·[^\]]{1,24})?|药典[^\]]{0,20}\d[^\]]{0,12}|食药交互[^\]]{0,20})\])/g;
   const parts = line.split(tokenRegex);
 
   return parts.map((part, idx) => {
     const key = `${keyPrefix}-${idx}`;
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={key} className="font-semibold text-[var(--ink-primary)]">
+        <strong key={key} className="font-semibold">
           {part.slice(2, -2)}
         </strong>
       );
@@ -29,13 +34,13 @@ function renderInlineNodes(line: string, keyPrefix: string): React.ReactNode[] {
       return (
         <code
           key={key}
-          className="rounded-[2px] bg-[var(--ink-primary)]/[0.07] px-1 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
+          className="rounded-[2px] bg-[#0F1916]/[0.07] px-1 py-0.5 font-mono text-[12px]"
         >
           {part.slice(1, -1)}
         </code>
       );
     }
-    if (part.startsWith('[') && part.endsWith(']')) {
+    if (STANDARD_CODE_BADGE_RE.test(part)) {
       return (
         <span
           key={key}
@@ -49,6 +54,8 @@ function renderInlineNodes(line: string, keyPrefix: string): React.ReactNode[] {
   });
 }
 
+export { parseOrderedListLine };
+
 export function RichText({ text, className }: RichTextProps) {
   const normalized = text.replace(/\r\n/g, '\n').trim();
   if (!normalized) return null;
@@ -61,8 +68,10 @@ export function RichText({ text, className }: RichTextProps) {
     if (listItems.length === 0) return;
     const current = listItems;
     listItems = [];
+    const isOrdered = current[0]?.ordered ?? false;
+    const ListTag = isOrdered ? 'ol' : 'ul';
     blocks.push(
-      <ul key={`list-${keySeed}`} className="space-y-1.5">
+      <ListTag key={`list-${keySeed}`} className="space-y-1.5 list-none">
         {current.map((item, idx) => (
           <li key={idx} className="flex items-start gap-2">
             <span className="shrink-0 font-mono text-[12px] font-semibold text-emeraldLab-700 mt-[1px]">
@@ -73,7 +82,7 @@ export function RichText({ text, className }: RichTextProps) {
             </span>
           </li>
         ))}
-      </ul>
+      </ListTag>
     );
   };
 
@@ -96,7 +105,7 @@ export function RichText({ text, className }: RichTextProps) {
         <p
           key={`h-${idx}`}
           className={cn(
-            'text-[13px] font-bold text-[var(--ink-primary)] border-l-2 border-emeraldLab-600 pl-2.5',
+            'text-[13px] font-bold border-l-2 border-emeraldLab-600 pl-2.5',
             blocks.length > 0 && 'mt-2.5'
           )}
         >
@@ -108,13 +117,19 @@ export function RichText({ text, className }: RichTextProps) {
 
     const ulMatch = line.match(/^[-*•]\s+(.+)$/);
     if (ulMatch) {
+      if (listItems.length > 0 && listItems[0].ordered) {
+        flushList(idx);
+      }
       listItems.push({ ordered: false, marker: '—', content: ulMatch[1] });
       return;
     }
 
-    const olMatch = line.match(/^(\d+[.、])\s*(.+)$/);
+    const olMatch = parseOrderedListLine(line);
     if (olMatch) {
-      listItems.push({ ordered: true, marker: olMatch[1], content: olMatch[2] });
+      if (listItems.length > 0 && !listItems[0].ordered) {
+        flushList(idx);
+      }
+      listItems.push({ ordered: true, marker: olMatch.marker, content: olMatch.content });
       return;
     }
 

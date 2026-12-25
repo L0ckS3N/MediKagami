@@ -55,7 +55,7 @@ const PROVIDER_PRESETS = [
   },
   {
     id: '5',
-    label: '暂不配置 API Key（演示保护模式：0 费用体验 334 条国标 RAG + 5 大 MCP 工具）',
+    label: '暂不配置 API Key（演示保护模式：0 费用体验全量国标/药典 RAG + 5 大 MCP 工具）',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     visionModel: 'qwen-vl-plus',
     chatModel: 'qwen-plus',
@@ -102,11 +102,14 @@ function renderEnvContent(cfg, forDocker) {
     `DEMO_USER_PASSWORD=${cfg.DEMO_USER_PASSWORD}`,
     `DEMO_DAILY_AI_LIMIT=${cfg.DEMO_DAILY_AI_LIMIT}`,
     '',
-    '# 4. API 防刷限流与每日配额熔断',
+    '# 4. API 防刷限流、反向代理信任与每日配额熔断',
     `USER_DAILY_AI_LIMIT=${cfg.USER_DAILY_AI_LIMIT}`,
     `DAILY_REQUEST_LIMIT=${cfg.DAILY_REQUEST_LIMIT}`,
     `RATE_LIMIT_PER_MINUTE=${cfg.RATE_LIMIT_PER_MINUTE}`,
     `CHAT_RATE_LIMIT_PER_MINUTE=${cfg.CHAT_RATE_LIMIT_PER_MINUTE}`,
+    '# 若部署在 Nginx / Caddy / Cloudflare 等反向代理之后，请开启 TRUST_PROXY=true（可按需配置 TRUST_PROXY_HEADER 与 COOKIE_SECURE）',
+    `TRUST_PROXY=${cfg.TRUST_PROXY}`,
+    `COOKIE_SECURE=${cfg.COOKIE_SECURE}`,
     '',
     '# 5. 可选：静态示例图对象存储 / CDN 域名（留空默认回退本地 /samples，远端失败自动回退本地）',
     `ASSET_BASE_URL=${cfg.ASSET_BASE_URL}`,
@@ -187,7 +190,7 @@ async function testConnectivity(cfg) {
     }
   } catch (err) {
     console.log(
-      `[提示] 连通性探测未通过（${err instanceof Error ? err.message : '超时'}），配置仍已保存，可启动后在页面右上角设置弹窗再次测试。`
+      `[提示] 连通性探测未通过（${err instanceof Error ? err.message : '超时'}），配置仍已保存，可核对 .env.local / .env 后重新运行 npm run setup 测试。`
     );
   }
 }
@@ -231,6 +234,8 @@ async function main() {
     DAILY_REQUEST_LIMIT: existing.DAILY_REQUEST_LIMIT || '300',
     RATE_LIMIT_PER_MINUTE: existing.RATE_LIMIT_PER_MINUTE || '6',
     CHAT_RATE_LIMIT_PER_MINUTE: existing.CHAT_RATE_LIMIT_PER_MINUTE || '20',
+    TRUST_PROXY: existing.TRUST_PROXY || 'false',
+    COOKIE_SECURE: existing.COOKIE_SECURE || '',
     ASSET_BASE_URL:
       existing.ASSET_BASE_URL ||
       existing.NEXT_PUBLIC_ASSET_BASE_URL ||
@@ -288,7 +293,7 @@ async function main() {
       cfg.AI_VISION_MODEL = preset.visionModel;
       cfg.AI_CHAT_MODEL = preset.chatModel;
       cfg.AI_EMBEDDING_MODEL = '';
-      console.log('-> 已选择演示保护模式（后续可随时重新运行 setup 或在网页设置中填 BYOK Key）。');
+      console.log('-> 已选择演示保护模式（后续可随时重新运行 npm run setup 或编辑 .env.local / .env 填入服务端 API Key）。');
     } else {
       cfg.AI_BASE_URL = await ask(
         'OpenAI 兼容 Base URL',

@@ -29,26 +29,42 @@ export function useShowcaseAssetFallback({
     return list;
   }, [primaryUrl, fallbackUrl, hasLocalFile]);
 
-  const [attemptIdx, setAttemptIdx] = useState(0);
-  const [imgLoaded, setImgLoaded] = useState(false);
+  const candidateKey = candidateUrls.join('|');
+  // 将尝试索引与加载状态绑定到 candidateKey，切图时同步归零，彻底消除旧 attemptIdx 滞留导致的闪烁与二次请求
+  const [loadState, setLoadState] = useState<{
+    key: string;
+    attemptIdx: number;
+    imgLoaded: boolean;
+  }>({
+    key: candidateKey,
+    attemptIdx: 0,
+    imgLoaded: false,
+  });
   const imgRef = useRef<HTMLImageElement | null>(null);
 
+  const attemptIdx = loadState.key === candidateKey ? loadState.attemptIdx : 0;
+  const imgLoaded = loadState.key === candidateKey ? loadState.imgLoaded : false;
   const activeSrc = candidateUrls[attemptIdx] ?? null;
-  const candidateKey = candidateUrls.join('|');
-
-  useEffect(() => {
-    setAttemptIdx(0);
-    setImgLoaded(false);
-  }, [filename, candidateKey]);
 
   const advanceFallback = useCallback(() => {
-    setImgLoaded(false);
-    setAttemptIdx((prev) => (prev === attemptIdx ? prev + 1 : prev));
-  }, [attemptIdx]);
+    setLoadState((prev) => {
+      const baseIdx = prev.key === candidateKey ? prev.attemptIdx : 0;
+      const nextIdx = baseIdx === attemptIdx ? baseIdx + 1 : baseIdx;
+      return {
+        key: candidateKey,
+        attemptIdx: nextIdx,
+        imgLoaded: false,
+      };
+    });
+  }, [candidateKey, attemptIdx]);
 
   const handleLoad = useCallback(() => {
-    setImgLoaded(true);
-  }, []);
+    setLoadState((prev) => ({
+      key: candidateKey,
+      attemptIdx: prev.key === candidateKey ? prev.attemptIdx : 0,
+      imgLoaded: true,
+    }));
+  }, [candidateKey]);
 
   // 检测 SSR 水合前已完成加载或已失败的图片，防止漏接 onLoad / onError
   useEffect(() => {
@@ -58,12 +74,12 @@ export function useShowcaseAssetFallback({
 
     if (el.complete) {
       if (el.naturalWidth > 0) {
-        setImgLoaded(true);
+        handleLoad();
       } else {
         advanceFallback();
       }
     }
-  }, [activeSrc, advanceFallback]);
+  }, [activeSrc, advanceFallback, handleLoad]);
 
   // 当远端节点无响应或丢包挂起，且存在本地兜底图时，超时自动切换至本地副本
   useEffect(() => {
@@ -80,7 +96,7 @@ export function useShowcaseAssetFallback({
     const timer = window.setTimeout(() => {
       const el = imgRef.current;
       if (el && el.complete && el.naturalWidth > 0) {
-        setImgLoaded(true);
+        handleLoad();
         return;
       }
       advanceFallback();
@@ -94,6 +110,7 @@ export function useShowcaseAssetFallback({
     candidateUrls.length,
     fallbackTimeoutMs,
     advanceFallback,
+    handleLoad,
   ]);
 
   return {
